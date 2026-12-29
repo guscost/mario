@@ -1,0 +1,452 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { chrBytes, TitleScreenData, TITLE_SCREEN_DATA_OFFSET, loadChrBytes } from '../../src/constants/chrBytes'
+import { loadRomData, parseInesRom } from '../../src/romLoader'
+import { findAreaPointer, getAreaDataAddrs, hasAreaData, resolveAreaData } from '../../src/areaPointer'
+import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
+import { Bowser } from '../../src/constants/enemyIds'
+import { decodeTile } from '../../src/chrDecoder'
+import { evaluateSpriteScanlines } from '../../src/spriteEvaluation'
+import { GameAudio } from '../../src/gameAudio'
+import { areaMusicTracks, eventMusicTracks } from '../../src/constants/musicData'
+import { formatRandomRegisterHex, parseRandomRegisterHex, WorldOneGame } from '../../src/worldOneGame'
+import { isZipArchive, parseBk2File, parseBk2Header, parseBk2InputLog } from '../../src/bk2'
+import { isFm2Content, parseFm2File, parseFm2Header, parseFm2Text } from '../../src/fm2'
+import { MoviePlayer, movieBootFrames, parseMovieFile } from '../../src/movie'
+import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, quicksaveStorageKey, replayQuicksave, saveQuicksaveSlot } from '../../src/quicksave'
+import { TEST_ROM_BYTES } from './helpers'
+
+test('all 34 extracted area and enemy streams resolve for every world area', () => {
+  for (let world = 0; world < 8; world++) {
+    for (let area = 0; area < (world === 2 || world === 7 ? 4 : 5); area++) {
+      const pointer = findAreaPointer(world, area)
+      assert.equal(hasAreaData(pointer), true, `World ${world + 1}-${area + 1} pointer $${pointer.toString(16)}`)
+      const resolved = getAreaDataAddrs(pointer)
+      assert.equal(resolved.areaData.at(-1), 0xfd, `World ${world + 1}-${area + 1} area terminator`)
+      assert.equal(resolved.enemyData.at(-1), 0xff, `World ${world + 1}-${area + 1} enemy terminator`)
+    }
+  }
+})
+
+test('ROM loader consolidates TitleScreenData into chrBytes, handles trainers, and invalidates tile cache', () => {
+  assert.equal(TitleScreenData.buffer, chrBytes.buffer)
+  assert.equal(TitleScreenData.byteOffset, chrBytes.byteOffset + TITLE_SCREEN_DATA_OFFSET)
+
+  // Verify a ROM with a 512-byte iNES trainer extracts identical PRG and CHR banks.
+  const trainerRom = new Uint8Array(TEST_ROM_BYTES.length + 512)
+  trainerRom.set(TEST_ROM_BYTES.subarray(0, 16), 0)
+  trainerRom[6] |= 0x04
+  trainerRom.set(TEST_ROM_BYTES.subarray(16), 16 + 512)
+  const parsedPlain = parseInesRom(TEST_ROM_BYTES)
+  const parsedTrainer = parseInesRom(trainerRom)
+  assert.deepEqual(parsedTrainer.prgRom, parsedPlain.prgRom)
+  assert.deepEqual(parsedTrainer.chrRom, parsedPlain.chrRom)
+
+  // Reloading CHR invalidates decodeTile's cache.
+  const originalTile0 = decodeTile(0).slice()
+  const modifiedChr = parsedPlain.chrRom.slice()
+  modifiedChr.fill(0xff, 0, 16)
+  loadChrBytes(modifiedChr)
+  try {
+    assert.deepEqual(decodeTile(0), new Uint8Array(64).fill(3))
+  } finally {
+    loadChrBytes(parsedPlain.chrRom)
+  }
+  assert.deepEqual(decodeTile(0), originalTile0)
+})
+
+test('ROM loader rejects invalid or non-SMB1 ROM files without corrupting loaded data', () => {
+  const snapshotChr = chrBytes.slice()
+
+  assert.throws(() => loadRomData(new Uint8Array([0x00, 0x01, 0x02])), /missing iNES header/)
+
+  const wrongBanks = TEST_ROM_BYTES.slice()
+  wrongBanks[4] = 4
+  assert.throws(() => loadRomData(wrongBanks), /Unsupported NES ROM/)
+
+  const truncated = TEST_ROM_BYTES.slice(0, 20000)
+  assert.throws(() => loadRomData(truncated), /Truncated NES ROM/)
+
+  const badTitleChr = TEST_ROM_BYTES.slice()
+  badTitleChr.fill(0xff, 16 + 0x8000 + TITLE_SCREEN_DATA_OFFSET, 16 + 0x8000 + 0x2000)
+  assert.throws(() => loadRomData(badTitleChr), /title screen data/)
+
+  const badMusicPrg = TEST_ROM_BYTES.slice()
+  badMusicPrg[16 + 0x790d] = 0x00
+  assert.throws(() => loadRomData(badMusicPrg), /music header offset/)
+
+  const badAreaPrg = TEST_ROM_BYTES.slice()
+  badAreaPrg[16 + 0x1d4e] = 0x00
+  assert.throws(() => loadRomData(badAreaPrg), /area stream address/)
+
+  assert.deepEqual(chrBytes, snapshotChr)
+})
+
+test('parseBk2File extracts and parses Super_Mario_Bros_crash_1105f.bk2 and runs on WorldOneGame', async () => {
+  const bk2Path = path.resolve(__dirname, '../../Super_Mario_Bros_crash_1105f.bk2')
+  const bytes = new Uint8Array(fs.readFileSync(bk2Path))
+  const movie = await parseBk2File(bytes)
+
+  assert.equal(movie.frames.length, 1105)
+  assert.equal(movie.header.GameName, 'Super Mario Bros')
+  assert.equal(movie.header.Platform, 'NES')
+  assert.deepEqual(movie.frames[0], { buttons: 0, buttons2: 0, power: false, reset: false })
+  assert.equal(movie.frames[37].buttons, Start_Button)
+  assert.equal(movie.frames[196].buttons, Left_Dir | Right_Dir)
+  assert.equal(movie.frames[197].buttons, Right_Dir | A_Button)
+
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.screen = 'title'
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  for (const frame of movie.frames) {
+    game.stepWithAudio(frame.buttons, audio, frame.buttons2)
+  }
+  assert.equal(game.screen, 'playing')
+  assert.ok(game.attempt.player.x > 40)
+})
+
+test('BK2 parser handles custom LogKey layouts, P2 inputs, Power/Reset, plain text, and invalid files', async () => {
+  const log = [
+    '[Input]',
+    'LogKey:#Reset|Power|#P1 A|P1 B|P1 Start|P1 Right|#P2 Up|P2 Select|',
+    '|..|....|..|',
+    '|r.|A..R|Us|',
+    '|.P|.BS.|..|',
+    '[/Input]',
+  ].join('\r\n')
+
+  const frames = parseBk2InputLog(log)
+  assert.deepEqual(frames, [
+    { buttons: 0, buttons2: 0, power: false, reset: false },
+    { buttons: A_Button | Right_Dir, buttons2: Up_Dir | Select_Button, power: false, reset: true },
+    { buttons: B_Button | Start_Button, buttons2: 0, power: true, reset: false },
+  ])
+
+  const plainMovie = await parseBk2File(new TextEncoder().encode(log))
+  assert.equal(plainMovie.frames.length, 3)
+
+  await assert.rejects(() => parseBk2File(new Uint8Array([1, 2, 3, 4])), /Invalid BK2 file/)
+  assert.throws(() => parseBk2InputLog('[Input]\nLogKey:#Power|Reset|\n[/Input]'), /no input frames/)
+})
+
+test('FM2 parser decodes text, binary, fourscore, zapper ports, length caps, and rejects savestates/invalid input', async () => {
+  const fm2Text = [
+    'version 3',
+    'emuVersion 22020',
+    'romFilename Super Mario Bros. (W) [!]',
+    'port0 1',
+    'port1 1',
+    'port2 0',
+    '|0|........|........||',
+    '|0|RLDUTSBA|..D.T..A||',
+    '|1|R      A|        ||',
+    '|2|....T...|..D.....||',
+    '|3|........|||',
+  ].join('\r\n')
+
+  const parsed = parseFm2Text(fm2Text)
+  assert.equal(parsed.header.version, '3')
+  assert.equal(parsed.header.romFilename, 'Super Mario Bros. (W) [!]')
+  assert.deepEqual(parsed.frames, [
+    { buttons: 0, buttons2: 0, power: false, reset: false },
+    {
+      buttons: Right_Dir | Left_Dir | Down_Dir | Up_Dir | Start_Button | Select_Button | B_Button | A_Button,
+      buttons2: Down_Dir | Start_Button | A_Button,
+      power: false,
+      reset: false,
+    },
+    { buttons: Right_Dir | A_Button, buttons2: 0, power: false, reset: true },
+    { buttons: Start_Button, buttons2: Down_Dir, power: true, reset: false },
+    { buttons: 0, buttons2: 0, power: true, reset: true },
+  ])
+
+  const zapperAndLength = parseFm2Text([
+    'version 3',
+    'port0 1',
+    'port1 2',
+    'length 1',
+    '|0|R......A|120 080 1 0 0||',
+    '|0|.L......|000 000 0 0 0||',
+  ].join('\n'))
+  assert.deepEqual(zapperAndLength.frames, [
+    { buttons: Right_Dir | A_Button, buttons2: 0, power: false, reset: false },
+  ])
+
+  const fourscoreMovie = parseFm2Text([
+    'version 3',
+    'fourscore 1',
+    'port0 0',
+    'port1 0',
+    '|0|R.......|.L......|..D.....|...U....||',
+  ].join('\n'))
+  assert.deepEqual(fourscoreMovie.frames, [
+    { buttons: Right_Dir, buttons2: Left_Dir, power: false, reset: false },
+  ])
+
+  const binaryHeader = new TextEncoder().encode([
+    'version 3',
+    'port0 1',
+    'port1 1',
+    'binary 1',
+    'length 2',
+    '',
+  ].join('\n') + '|')
+  // Binary gamepad bit order: bit0=A, bit1=B, bit2=Select, bit3=Start, bit4=Up, bit5=Down, bit6=Left, bit7=Right
+  const binaryRecords = Uint8Array.of(
+    0x00, 0x80 | 0x01, 0x08 | 0x20, // frame 0: P1 Right+A, P2 Start+Down
+    0x03, 0x02 | 0x40, 0x04 | 0x10, // frame 1: Reset+Power, P1 B+Left, P2 Select+Up
+    0x00, 0xff, 0xff,               // frame 2: excluded by length 2
+  )
+  const binaryBytes = new Uint8Array(binaryHeader.byteLength + binaryRecords.byteLength)
+  binaryBytes.set(binaryHeader, 0)
+  binaryBytes.set(binaryRecords, binaryHeader.byteLength)
+
+  const binaryMovie = parseFm2File(binaryBytes)
+  assert.deepEqual(binaryMovie.frames, [
+    { buttons: Right_Dir | A_Button, buttons2: Start_Button | Down_Dir, power: false, reset: false },
+    { buttons: B_Button | Left_Dir, buttons2: Select_Button | Up_Dir, power: true, reset: true },
+  ])
+
+  assert.throws(() => parseFm2Text('version 3\nsavestate 0x1234\n|0|........|||'), /savestate/)
+  assert.throws(() => parseFm2File(new TextEncoder().encode('version 3\n')), /missing input log/)
+  assert.throws(() => parseFm2Text('version 3\n|bad|........|||'), /no input frames/)
+})
+
+test('parseMovieFile dispatches BK2 and FM2 files and FM2 replays identically to BK2 on WorldOneGame', async () => {
+  const bk2Path = path.resolve(__dirname, '../../Super_Mario_Bros_crash_1105f.bk2')
+  const bk2Bytes = new Uint8Array(fs.readFileSync(bk2Path))
+  const bk2Movie = await parseMovieFile(bk2Bytes, 'Super_Mario_Bros_crash_1105f.bk2')
+
+  const fm2Lines = [
+    'version 3',
+    'emuVersion 22020',
+    'port0 1',
+    'port1 0',
+    'port2 0',
+  ]
+  const buttonSpec: Array<[number, string]> = [
+    [Right_Dir, 'R'], [Left_Dir, 'L'], [Down_Dir, 'D'], [Up_Dir, 'U'],
+    [Start_Button, 'T'], [Select_Button, 'S'], [B_Button, 'B'], [A_Button, 'A'],
+  ]
+  for (const frame of bk2Movie.frames) {
+    const cmd = (frame.reset ? 1 : 0) | (frame.power ? 2 : 0)
+    const p1 = buttonSpec.map(([bit, ch]) => (frame.buttons & bit) ? ch : '.').join('')
+    fm2Lines.push(`|${cmd}|${p1}|||`)
+  }
+  const fm2Bytes = new TextEncoder().encode(fm2Lines.join('\n'))
+
+  const fm2ByExt = await parseMovieFile(fm2Bytes, 'run.fm2')
+  const fm2ByContent = await parseMovieFile(fm2Bytes)
+  assert.deepEqual(fm2ByExt.frames, bk2Movie.frames)
+  assert.deepEqual(fm2ByContent.frames, bk2Movie.frames)
+
+  const bk2Game = new WorldOneGame(resolveAreaData(0, 0))
+  bk2Game.screen = 'title'
+  const fm2Game = new WorldOneGame(resolveAreaData(0, 0))
+  fm2Game.screen = 'title'
+  for (let i = 0; i < bk2Movie.frames.length; i++) {
+    bk2Game.step(bk2Movie.frames[i].buttons, bk2Movie.frames[i].buttons2)
+    fm2Game.step(fm2ByExt.frames[i].buttons, fm2ByExt.frames[i].buttons2)
+  }
+  assert.equal(fm2Game.screen, bk2Game.screen)
+  assert.equal(fm2Game.attempt.player.x, bk2Game.attempt.player.x)
+  assert.equal(fm2Game.attempt.player.y, bk2Game.attempt.player.y)
+
+  await assert.rejects(() => parseMovieFile(new Uint8Array([1, 2, 3, 4])), /Unsupported movie file/)
+})
+
+test('MoviePlayer replays SMB1-45403-updated.fm2 to Bowser axe and handles boot/area-init timing', async () => {
+  assert.equal(movieBootFrames({ Core: 'NesHawk', MovieVersion: 'BizHawk v2.0.0' }), 7)
+  assert.equal(movieBootFrames({ version: '3', NewPPU: '1' }), 7)
+  assert.equal(movieBootFrames({ version: '3', NewPPU: '0' }), 8)
+  assert.equal(movieBootFrames({ version: '3' }), 8)
+
+  const fm2Path = path.resolve(__dirname, '../../SMB1-45403-updated.fm2')
+  const fm2Movie = await parseMovieFile(new Uint8Array(fs.readFileSync(fm2Path)), 'SMB1-45403-updated.fm2')
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.preparePowerOnTitle()
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const player = new MoviePlayer(fm2Movie)
+  let axeFrame = -1
+  while (!player.finished) {
+    player.step(game, audio)
+    if (axeFrame < 0 && game.attempt.castleEndTask === 'bridgeCollapse') {
+      axeFrame = player.frameIndex
+    }
+  }
+  assert.equal(game.worldNumber, 7)
+  assert.equal(game.levelNumber, 3)
+  assert.equal(game.attempt.castleEndTask, 'bridgeCollapse')
+  assert.equal(axeFrame, 17867)
+  assert.deepEqual([game.attempt.player.x, game.attempt.player.y], [4804, 110])
+
+  // Custom MoviePlayer timing overrides and power-on hardware state hooks.
+  const customBoot = new WorldOneGame(resolveAreaData(0, 0))
+  const customSeed = parseRandomRegisterHex('deadbeef010203')
+  assert.ok(customSeed)
+  assert.equal(parseRandomRegisterHex('bad'), undefined)
+  customBoot.preparePowerOnTitle({
+    intervalControl: 7,
+    frameCounter: 42,
+    prngSeed: customSeed,
+    prngInitialShifts: 0,
+    worldSelectUnlocked: true,
+  })
+  assert.equal(customBoot.intervalControlValue, 7)
+  assert.equal(customBoot.frameCounterValue, 42)
+  assert.equal(customBoot.randomRegisterHex, 'deadbeef010203')
+  assert.equal(customBoot.worldSelectUnlocked, true)
+
+  const customMovie = new MoviePlayer({
+    header: { version: '3', NewPPU: '0' },
+    frames: Array.from({ length: 6 }, () => ({ buttons: 0, buttons2: 0, power: false, reset: false })),
+  }, { bootFrames: 2, areaInitLagFrames: 0 })
+  assert.equal(customMovie.resolvedBootFrames, 2)
+  assert.equal(customMovie.resolvedAreaInitLagFrames, 0)
+  const ranFlags = []
+  while (!customMovie.finished) {
+    ranFlags.push(customMovie.step(customBoot)?.ranNmi)
+  }
+  assert.deepEqual(ranFlags, [false, false, true, true, true, true])
+
+  // Unlimited scanline sprite evaluation bypasses the 8-sprite hardware cap.
+  const tenSprites = Array.from({ length: 10 }, (_, i) => ({ oamOffset: i * 4, y: 40 }))
+  const limited = evaluateSpriteScanlines(tenSprites)
+  assert.equal(limited[8], 0)
+  assert.equal(limited[9], 0)
+  const unlimited = evaluateSpriteScanlines(tenSprites, 0)
+  assert.equal(unlimited[8], 0xff)
+  assert.equal(unlimited[9], 0xff)
+})
+
+test('quicksave supports 9 storage slots and replays deterministic game and audio state', () => {
+  const store = new Map<string, string>()
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value) },
+  }
+
+  const titleArea = resolveAreaData(0, 0)
+  const game = new WorldOneGame(titleArea)
+  game.screen = 'title'
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const history = new InputHistory()
+
+  const stepAndRecord = (buttons: number, frames = 1, buttons2 = 0) => {
+    for (let i = 0; i < frames; i++) {
+      game.stepWithAudio(buttons, audio, buttons2)
+      history.recordFrame(buttons, buttons2)
+    }
+  }
+
+  stepAndRecord(0, 10)
+  stepAndRecord(Start_Button, 1)
+  stepAndRecord(0, 175)
+  stepAndRecord(Right_Dir | B_Button, 40)
+  stepAndRecord(Right_Dir | B_Button | A_Button, 15)
+  stepAndRecord(Right_Dir, 25)
+
+  assert.equal(game.screen, 'playing')
+  const savedSnapshot = {
+    x: game.attempt.player.x,
+    y: game.attempt.player.y,
+    scrollX: game.attempt.scrollX,
+    score: game.score,
+    coins: game.coins,
+    lives: game.lives,
+    world: game.worldNumber,
+    level: game.levelNumber,
+    time: game.time,
+    eventMusicActive: audio.eventMusicActive,
+  }
+
+  for (let slot = 1; slot <= QUICKSAVE_SLOT_COUNT; slot++) {
+    saveQuicksaveSlot(slot, history, { world: game.worldNumber, level: game.levelNumber }, mockStorage)
+  }
+  assert.throws(() => saveQuicksaveSlot(0, history, { world: 0, level: 0 }, mockStorage), RangeError)
+  assert.throws(() => saveQuicksaveSlot(10, history, { world: 0, level: 0 }, mockStorage), RangeError)
+
+  // Continue playing and reset so live state diverges from slot 1.
+  stepAndRecord(Left_Dir, 30)
+  game.reset()
+  history.recordReset()
+  stepAndRecord(0, 5)
+  assert.equal(game.screen, 'title')
+
+  // Save the post-reset state in slot 9 and verify slot 1 still restores the mid-level state.
+  saveQuicksaveSlot(9, history, { world: game.worldNumber, level: game.levelNumber }, mockStorage)
+
+  const loaded1 = loadQuicksaveSlot(1, mockStorage)
+  assert.ok(loaded1)
+  assert.equal(loaded1.frames, 266)
+  const restored1 = replayQuicksave(loaded1, titleArea, areaMusicTracks, eventMusicTracks)
+  assert.deepEqual({
+    x: restored1.game.attempt.player.x,
+    y: restored1.game.attempt.player.y,
+    scrollX: restored1.game.attempt.scrollX,
+    score: restored1.game.score,
+    coins: restored1.game.coins,
+    lives: restored1.game.lives,
+    world: restored1.game.worldNumber,
+    level: restored1.game.levelNumber,
+    time: restored1.game.time,
+    eventMusicActive: restored1.audio.eventMusicActive,
+  }, savedSnapshot)
+
+  const loaded9 = loadQuicksaveSlot(9, mockStorage)
+  assert.ok(loaded9)
+  const restored9 = replayQuicksave(loaded9, titleArea, areaMusicTracks, eventMusicTracks)
+  assert.equal(restored9.game.screen, 'title')
+
+  const powerOnHistory = new InputHistory()
+  const bootOpts = {
+    intervalControl: 11,
+    frameCounter: 5,
+    prngSeed: parseRandomRegisterHex('a5123456789abc')!,
+    prngInitialShifts: 2,
+    worldSelectUnlocked: true,
+  }
+  powerOnHistory.clear(true, bootOpts)
+  const powerOnGame = new WorldOneGame(titleArea)
+  powerOnGame.preparePowerOnTitle(bootOpts)
+  const powerOnAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  for (const [buttons, count] of [[0, 29], [Start_Button, 1], [0, 175]] as const) {
+    for (let i = 0; i < count; i++) {
+      powerOnGame.stepWithAudio(buttons, powerOnAudio)
+      powerOnHistory.recordFrame(buttons)
+    }
+  }
+  saveQuicksaveSlot(2, powerOnHistory, { world: powerOnGame.worldNumber, level: powerOnGame.levelNumber }, mockStorage)
+  const loaded2 = loadQuicksaveSlot(2, mockStorage)
+  assert.ok(loaded2?.powerOnBoot)
+  assert.equal(loaded2?.bootOptions?.prngSeedHex, formatRandomRegisterHex(bootOpts.prngSeed))
+  const restored2 = replayQuicksave(loaded2, titleArea, areaMusicTracks, eventMusicTracks)
+  assert.equal(restored2.game.intervalControlValue, powerOnGame.intervalControlValue)
+  assert.equal(restored2.game.frameCounterValue, powerOnGame.frameCounterValue)
+  assert.equal(restored2.game.randomRegisterHex, powerOnGame.randomRegisterHex)
+  assert.equal(restored2.game.worldSelectUnlocked, true)
+
+  assert.throws(() => parseQuicksaveData('not json'), /Corrupt quicksave/)
+  assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 2, entries: [] })), /Unsupported quicksave/)
+  assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 1, entries: [[0, -1]] })), /Corrupt quicksave/)
+})
+
+test('BK2/FM2 header helpers, format detectors, and quicksaveStorageKey validate inputs', () => {
+  assert.equal(isZipArchive(Uint8Array.of(0x50, 0x4b, 0x03, 0x04)), true)
+  assert.equal(isZipArchive(Uint8Array.of(0x50, 0x4b, 0x01, 0x02)), false)
+  assert.deepEqual(parseBk2Header('GameName Super Mario Bros\r\nPlatform NES\r\n\r\n'), {
+    GameName: 'Super Mario Bros',
+    Platform: 'NES',
+  })
+
+  const fm2Sample = 'version 3\r\nemuVersion 22020\r\n|0|........|||\r\n'
+  assert.equal(isFm2Content(new TextEncoder().encode(fm2Sample)), true)
+  assert.equal(isFm2Content(new TextEncoder().encode('not an fm2 file')), false)
+  assert.deepEqual(parseFm2Header(fm2Sample), { version: '3', emuVersion: '22020' })
+
+  assert.equal(quicksaveStorageKey(1), 'smb-quicksave-slot-1')
+  assert.throws(() => quicksaveStorageKey(0), RangeError)
+  assert.throws(() => quicksaveStorageKey(10), RangeError)
+})
