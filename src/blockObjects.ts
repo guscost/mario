@@ -1,0 +1,361 @@
+import { AreaType } from './areaParser'
+import { STRUCK_BLOCK_METATILE, type BlockBuffer } from './blockBuffer'
+import { Sfx_BrickShatter, Sfx_CoinGrab, Sfx_GrowPowerUp, Sfx_GrowVine, type NoiseCue, type SquareTwoCue } from './constants/bitmasks'
+import { INTERVAL_TIMER_RELOAD } from './constants/gameTimers'
+import { MiscObjects } from './miscObjects'
+import { isCoinMetatile, resolveMetatileTilePair } from './metatileResolver'
+import type { Nametable } from './nametableModel'
+import { imposeGravity, moveObjectHorizontally } from './objectMotion'
+import { PowerUpSlot, type RetainedSlotKoopa } from './powerUps'
+import type { VramBuffer1Budget } from './vramBuffer1Budget'
+
+const WATER_BLANK_METATILE = 0x0a
+
+interface BlockTile {
+  column: number
+  row: number
+  metatile: number
+}
+
+interface BlockReplacement extends BlockTile {
+  pending: boolean
+}
+
+interface BlockSprite {
+  x: number
+  y: number
+  used: boolean
+  oamOffset?: number
+}
+
+interface BrickChunkSprite {
+  screenX: number
+  y: number
+  flipH: boolean
+  flipV: boolean
+  endOfLevel: boolean
+  oamOffset?: number
+}
+
+function reflectedChunkX(origin: number, left: number): number {
+  const difference = origin - left
+  const sum = (difference & 0xff) + origin + Number(difference >= 0)
+  return (sum + 6 + (sum >> 8)) & 0xff
+}
+
+class BrickChunkPair {
+  xSpeed = -0x10
+  xPositionFraction = 0
+  yMoveForce = 0
+
+  constructor(public x: number, public y: number, public ySpeed: number, public yPositionFraction: number) {}
+
+  step(): void {
+    imposeGravity(this, 0x50, 8)
+    moveObjectHorizontally(this)
+  }
+}
+
+class ShatteredBrick {
+  readonly top: BrickChunkPair
+  readonly bottom: BrickChunkPair
+
+  constructor(readonly x: number, y: number, topFraction: number, bottomFraction: number) {
+    this.top = new BrickChunkPair(x, y, -6, topFraction)
+    this.bottom = new BrickChunkPair(x, y + 8, -4, bottomFraction)
+  }
+}
+
+class BouncingBlock {
+  readonly x: number
+  y: number
+  ySpeed = -2
+  yMoveForce = 0
+  settled = false
+
+  constructor(readonly replacement: BlockReplacement, readonly slot: number, public yPositionFraction: number) {
+    this.x = replacement.column * 16
+    this.y = replacement.row * 16 + 32
+  }
+}
+
+export class BlockObjects {
+  readonly miscObjects = new MiscObjects()
+  readonly powerUp: PowerUpSlot
+  private active?: BouncingBlock
+  private readonly pendingTiles: BlockTile[] = []
+  private pendingRemoval?: BlockTile
+  private nextSprite?: BlockSprite
+  private visibleSprite?: BlockSprite
+  private readonly replacements: [BlockReplacement?, BlockReplacement?] = []
+  private readonly shatteredBricks: (ShatteredBrick | undefined)[] = [undefined, undefined]
+  // SprObject_YMF_Dummy: bounce/upper pairs at slot, lower pairs at slot + 2.
+  private readonly yPositionFractions = [0, 0, 0, 0]
+  private nextSlot = 0
+  private nextChunks: BrickChunkSprite[] = []
+  private visibleChunks: BrickChunkSprite[] = []
+  private readonly stagedOamGroups: number[] = []
+  private cooldown = 0
+  private intervalControl = 0
+  private brickCoinTimer = 0
+  private brickCoinTimerStarted = false
+  private _coins = 0
+  private _score = 0
+  private squareTwoCue?: SquareTwoCue
+  private noiseCue?: NoiseCue
+
+  constructor(
+    private readonly blocks: BlockBuffer, private readonly world: Nametable,
+    private readonly spawnVine?: (x: number, y: number) => void,
+    private readonly areaType: number = AreaType.Ground,
+    private readonly vramBuffer1?: VramBuffer1Budget,
+    claimPowerUpSlot?: () => RetainedSlotKoopa | undefined,
+  ) {
+    this.powerUp = new PowerUpSlot(blocks, areaType === AreaType.Water, claimPowerUpSlot)
+  }
+
+  get coins(): number {
+    return this._coins
+  }
+
+  get score(): number {
+    return this._score
+  }
+
+  get hasPendingRemoval(): boolean {
+    return this.pendingRemoval !== undefined
+  }
+
+  takeSquareTwoCue(): SquareTwoCue | undefined {
+    const cue = this.squareTwoCue
+    this.squareTwoCue = undefined
+    return cue
+  }
+
+  queueSquareTwoCue(cue: SquareTwoCue): void {
+    this.squareTwoCue = cue
+  }
+
+  takeNoiseCue(): NoiseCue | undefined {
+    const cue = this.noiseCue
+    this.noiseCue = undefined
+    return cue
+  }
+
+  get sprite(): BlockSprite | undefined {
+    return this.visibleSprite
+  }
+
+  get chunks(): readonly BrickChunkSprite[] {
+    return this.visibleChunks
+  }
+
+  overwritesOamGroup(offset: number): boolean {
+    return this.stagedOamGroups.includes(offset)
+  }
+
+  get alternateOamSlot(): number {
+    return this.nextSlot
+  }
+
+  resetBrickCoinTimerFlag(): void {
+    this.brickCoinTimerStarted = false
+  }
+
+  tryHit(column: number, row: number, metatile: number, big = false): 'bumped' | 'shattered' | undefined {
+    if (this.cooldown !== 0 || this.active !== undefined) return
+    const slot = this.nextSlot
+    this.nextSlot ^= 1
+    const coinBrick = metatile === 0x58 || metatile === 0x5d
+    const coinBlock = metatile === 0xc0 || metatile === 0x5f || coinBrick
+    const growthBlock = metatile === 0xc1 || metatile === 0x55 || metatile === 0x5a
+    const starBlock = metatile === 0x57 || metatile === 0x5c
+    const vineBlock = metatile === 0x56 || metatile === 0x5b
+    const extraLifeBlock = metatile === 0x60 || metatile === 0x59 || metatile === 0x5e
+    this.queueBlankMetatile(column, row)
+    this.blocks.setMetatile(column, row, STRUCK_BLOCK_METATILE)
+    this.cooldown = 0x10
+    const x = column * 16
+    const y = row * 16 + 32
+    if (row > 0 && this.blocks.getMetatile(column, row - 1) === 0xc2 && this.tryCollectCoin(column, row - 1)) {
+      this.miscObjects.spawnCoin(x, y)
+    }
+
+    if (coinBrick && !this.brickCoinTimerStarted) {
+      this.brickCoinTimer = 0x0b
+      this.brickCoinTimerStarted = true
+    }
+    const shattered = big && (metatile === 0x51 || metatile === 0x52)
+    const used = growthBlock || starBlock || vineBlock || extraLifeBlock || (coinBlock && (!coinBrick || this.brickCoinTimer === 0))
+    const replacement: BlockReplacement = {
+      column,
+      row,
+      metatile: shattered ? 0 : used ? 0xc4 : metatile,
+      // A new hit overwrites the slot's destination, but a bump doesn't clear Block_RepFlag.
+      pending: shattered || (this.replacements[slot]?.pending ?? false),
+    }
+    this.replacements[slot] = replacement
+    if (shattered) {
+      this.shatteredBricks[slot] = new ShatteredBrick(x, y, this.yPositionFractions[slot], this.yPositionFractions[slot + 2])
+      this.noiseCue = Sfx_BrickShatter
+      this._score += 50
+      this.vramBuffer1?.addScoreAndCoinWrite()
+      return 'shattered'
+    }
+
+    this.shatteredBricks[slot] = undefined
+    this.active = new BouncingBlock(replacement, slot, this.yPositionFractions[slot])
+    if (coinBlock) {
+      this.miscObjects.spawnCoin(x, y)
+      this.awardCoin()
+    } else if (vineBlock) {
+      this.spawnVine?.(x, y)
+      this.queueSquareTwoCue(Sfx_GrowVine)
+    } else if (starBlock || growthBlock || extraLifeBlock) {
+      this.powerUp.spawn(x, y, starBlock ? 'star' : extraLifeBlock ? 'extraLife' : big ? 'flower' : 'mushroom')
+      this.queueSquareTwoCue(Sfx_GrowPowerUp)
+    }
+    return 'bumped'
+  }
+
+  tryCollectCoin(column: number, row: number): boolean {
+    if (!isCoinMetatile(this.blocks.getMetatile(column, row))) return false
+    this.clearMetatile(column, row)
+    this.awardCoin()
+    return true
+  }
+
+  clearMetatile(column: number, row: number): void {
+    this.blocks.setMetatile(column, row, 0)
+    this.pendingRemoval = { column, row, metatile: this.areaType === AreaType.Water ? WATER_BLANK_METATILE : 0 }
+  }
+
+  queueBlankMetatile(column: number, row: number): void {
+    this.queueBlockTile(column, row, 0)
+  }
+
+  private queueBlockTile(column: number, row: number, metatile: number): void {
+    this.pendingTiles.push({ column, row, metatile })
+    this.vramBuffer1?.addTilePairWrites()
+  }
+
+  private awardCoin(): void {
+    this.queueSquareTwoCue(Sfx_CoinGrab)
+    this._coins++
+    this._score += 200
+    this.vramBuffer1?.addScoreAndCoinWrite()
+  }
+
+  upload(buffer?: 1 | 2): void {
+    if (buffer !== 1 && this.pendingRemoval) {
+      this.uploadTile(this.pendingRemoval)
+      this.pendingRemoval = undefined
+    }
+    if (buffer !== 2) {
+      for (const tile of this.pendingTiles) this.uploadTile(tile)
+      this.pendingTiles.length = 0
+    }
+    this.visibleSprite = this.nextSprite
+    this.visibleChunks = this.nextChunks
+  }
+
+  private uploadTile({ column, row, metatile }: BlockTile): void {
+    const pageBase = (column & 0x10) === 0 ? 0x2080 : 0x2480
+    const address = pageBase + row * 0x40 + (column & 0x0f) * 2
+    const [tl, bl] = resolveMetatileTilePair(metatile, 0)
+    const [tr, br] = resolveMetatileTilePair(metatile, 2)
+    this.world.applyVramUpdates(Uint8Array.of(
+      address >> 8, address & 0xff, 2, tl, tr,
+      (address + 0x20) >> 8, (address + 0x20) & 0xff, 2, bl, br,
+      0,
+    ))
+  }
+
+  tickTimers(frozen: boolean, sharedIntervalTick?: boolean): boolean {
+    if (frozen) return false
+    if (this.cooldown > 0) this.cooldown--
+    if (sharedIntervalTick === undefined) {
+      if (--this.intervalControl >= 0) return false
+      this.intervalControl = INTERVAL_TIMER_RELOAD
+    } else if (!sharedIntervalTick) return false
+    if (this.brickCoinTimer > 0) this.brickCoinTimer--
+    return true
+  }
+
+  step(frame: number, scrollX = 0, endOfLevel = false, spriteOffsets?: Uint8Array): void {
+    this.restorePendingBlock()
+    this.stagedOamGroups.length = 0
+    this.stepChunks(frame, scrollX, endOfLevel, spriteOffsets)
+    this.nextSprite = undefined
+    const block = this.active
+    if (block === undefined) return
+    if (block.settled) {
+      this.active = undefined
+      return
+    }
+    imposeGravity(block, 0x50, 8)
+    this.yPositionFractions[block.slot] = block.yPositionFraction
+    this.nextSprite = { x: block.x - scrollX, y: block.y, used: block.replacement.metatile === 0xc4 }
+    const offset = spriteOffsets?.[block.slot]
+    if (offset !== undefined) {
+      this.nextSprite.oamOffset = offset
+      this.stagedOamGroups.push(offset)
+    }
+    if ((block.y & 0x0f) < 5) {
+      block.settled = true
+      block.replacement.pending = true
+    }
+  }
+
+  private restorePendingBlock(): void {
+    if (this.pendingTiles.length !== 0 || this.vramBuffer1?.offset) return
+    // BlockObjMT_Updater checks slot 1 first; its write makes buffer 1 busy.
+    const [first, second] = this.replacements
+    const replacement = second?.pending ? second : first
+    if (!replacement?.pending) return
+    const { column, row, metatile } = replacement
+    this.blocks.setMetatile(column, row, metatile)
+    this.queueBlockTile(column, row, metatile)
+    replacement.pending = false
+  }
+
+  private stepChunks(frame: number, scrollX: number, endOfLevel: boolean, spriteOffsets?: Uint8Array): void {
+    this.nextChunks = []
+    const flipH = (frame & 4) !== 0
+    const flipV = (frame & 8) !== 0
+    for (let slot = 0; slot < this.shatteredBricks.length; slot++) {
+      const brick = this.shatteredBricks[slot]
+      if (brick === undefined) continue
+      const base = spriteOffsets?.[slot]
+      if (base !== undefined) this.stagedOamGroups.push(base)
+      brick.top.step()
+      brick.bottom.step()
+      this.yPositionFractions[slot] = brick.top.yPositionFraction
+      this.yPositionFractions[slot + 2] = brick.bottom.yPositionFraction
+      const origin = (brick.x - scrollX) & 0xff
+      const topX = brick.top.x - scrollX
+      const topLeft = topX & 0xff
+      const showLeft = topX > 0 && topX <= 255
+      // ChnkOfs compares unsigned sprite X bytes and uses the top pair for both rows.
+      const showRight = (origin & 0x80) === 0 || topLeft < reflectedChunkX(origin, topLeft)
+      const showTop = brick.top.y > -8 && brick.top.y < 0xf8
+      const pushChunk = (screenX: number, y: number, offset: number) => {
+        const sprite: BrickChunkSprite = { screenX, y, flipH, flipV, endOfLevel }
+        if (base !== undefined) sprite.oamOffset = base + offset
+        this.nextChunks.push(sprite)
+      }
+      for (const [row, pair] of [brick.top, brick.bottom].entries()) {
+        if (pair === brick.top && !showTop) continue
+        const left = (pair.x - scrollX) & 0xff
+        const y = pair.y & 0xff
+        if (showLeft) pushChunk(left, y, row * 8)
+        if (showRight) pushChunk(reflectedChunkX(origin, left), y, row * 8 + 4)
+      }
+      // On Y page 0, UpdSte keeps the debris state and skips the bottom checks.
+      if (brick.top.y < 0) continue
+      const bottomY = brick.bottom.y & 0xff
+      if (bottomY > 0xf0) brick.bottom.y -= bottomY - 0xf0
+      if ((brick.top.y & 0xff) >= 0xf0) this.shatteredBricks[slot] = undefined
+    }
+  }
+}

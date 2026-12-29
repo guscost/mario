@@ -1,0 +1,46 @@
+import type { AreaParserTaskHandler } from './areaParserTasks'
+import type { Nametable } from './nametableModel'
+
+export function getScrollAmount(previousSpriteX: number, displacement: number, sideCollisionTimer: number): number {
+  if (previousSpriteX < 0x50 || displacement <= 0 || sideCollisionTimer !== 0) return 0
+  return previousSpriteX < 0x70 && displacement > 1 ? displacement - 1 : displacement
+}
+
+export class AreaColumnStream {
+  private scrollSinceSet = 0
+  private preloadSetsRemaining = 12
+
+  constructor(private tasks: AreaParserTaskHandler, private nametable: Nametable) {}
+
+  preload(): void {
+    while (this.queuePreloadSet()) this.upload()
+  }
+
+  queuePreloadSet(): boolean {
+    if (this.preloadSetsRemaining === 0) return false
+    if (this.tasks.remainingTasks !== 0 || this.tasks.hasPendingVramUpdates) {
+      throw new Error('Finish parser tasks and upload pending VRAM before queuing the next preload set')
+    }
+    // InitializeArea seeds ColumnSets with 11; startup runs through set zero.
+    while (this.tasks.step() !== 0) { /* queue the full set before upload */ }
+    this.preloadSetsRemaining--
+    return true
+  }
+
+  upload(): boolean {
+    const updates = this.tasks.takeVramUpdates()
+    if (updates[0] === 0) return false
+    this.nametable.applyVramUpdates(updates)
+    return true
+  }
+
+  step(scrollAmount: number, runParser = true): void {
+    this.scrollSinceSet += scrollAmount
+    if (!runParser) return
+    if (this.tasks.remainingTasks === 0) {
+      if (this.scrollSinceSet < 0x20) return
+      this.scrollSinceSet -= 0x20
+    }
+    this.tasks.step()
+  }
+}

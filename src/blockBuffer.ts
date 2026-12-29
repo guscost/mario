@@ -1,0 +1,66 @@
+import { toBlockBufferMetatile } from './metatileResolver'
+
+const PAGE_WIDTH = 16
+const PLAYFIELD_ROWS = 13
+const PAGE_SIZE = PAGE_WIDTH * PLAYFIELD_ROWS
+export const STRUCK_BLOCK_METATILE = 0x23
+export const VINE_METATILE = 0x26
+export const AXE_METATILE = 0xc5
+export const JUMPSPRING_TOP = 0x67
+export const JUMPSPRING_BOTTOM = 0x68
+
+export function isJumpspringMetatile(metatile: number): boolean {
+  return metatile === JUMPSPRING_TOP || metatile === JUMPSPRING_BOTTOM
+}
+
+function columnOffset(column: number): number {
+  return ((column >> 4) & 1) * PAGE_SIZE + (column & 0x0f)
+}
+
+/** Two 16-column banks. World columns alias every 32 columns. */
+export class BlockBuffer {
+  private readonly metatiles = new Uint8Array(2 * PAGE_SIZE)
+
+  writeColumn(column: number, metatiles: Uint8Array): void {
+    if (metatiles.length !== PLAYFIELD_ROWS) throw new RangeError('A block buffer column must contain 13 metatiles')
+
+    const start = columnOffset(column)
+    for (let row = 0; row < PLAYFIELD_ROWS; row++) {
+      this.metatiles[start + row * PAGE_WIDTH] = toBlockBufferMetatile(metatiles[row])
+    }
+  }
+
+  getMetatile(column: number, row: number): number {
+    return this.metatiles[this.index(column, row)]
+  }
+
+  setMetatile(column: number, row: number, metatile: number): void {
+    this.metatiles[this.index(column, row)] = metatile
+  }
+
+  getMetatileAtPixel(worldX: number, screenY: number): number {
+    return this.getMetatile(worldX >> 4, (screenY - 0x20) >> 4)
+  }
+
+  readProbeByteAtPixel(worldX: number, screenY: number): number | undefined {
+    const address = this.probeAddress(worldX, screenY)
+    return address < this.metatiles.length ? this.metatiles[address] : undefined
+  }
+
+  clearProbeByteAtPixel(worldX: number, screenY: number): void {
+    const address = this.probeAddress(worldX, screenY)
+    if (address >= this.metatiles.length) throw new RangeError('Probe address outside the block buffer')
+    this.metatiles[address] = 0
+  }
+
+  private probeAddress(worldX: number, screenY: number): number {
+    const yOffset = ((screenY & 0xf0) - 0x20) & 0xff
+    // The NES adds the byte offset to the bank address, which can cross into the next bank.
+    return columnOffset(worldX >> 4) + yOffset
+  }
+
+  private index(column: number, row: number): number {
+    if (!Number.isInteger(row) || row < 0 || row >= PLAYFIELD_ROWS) throw new RangeError('Block buffer row outside the playfield')
+    return columnOffset(column) + row * PAGE_WIDTH
+  }
+}

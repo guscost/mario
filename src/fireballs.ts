@@ -1,0 +1,137 @@
+import type { BlockBuffer } from './blockBuffer'
+import { Sfx_Bump } from './constants/bitmasks'
+import { B_Button } from './constants/gameConstants'
+import type { EnemySystem } from './enemies'
+import { blocksEnemy } from './metatileResolver'
+import { imposeGravity, moveObjectHorizontally } from './objectMotion'
+import { PlayerState, type MarioPlayer } from './player'
+
+export type FireballSprite = (
+  | { kind: 'fireball'; x: number; y: number; alternate: boolean; flip: boolean }
+  | { kind: 'explosion'; x: number; y: number; frame: number }
+) & { oamOffset?: number }
+
+// Facing $00 and $03 read the LDA #$18 and STX zp opcodes outside FireballXSpdData.
+const launchSpeedsByFacing = [0xa9 - 0x100, 0x40, -0x40, 0x86 - 0x100]
+
+class Fireball {
+  state = 0
+  x = 0
+  y = 0
+  xSpeed = 0
+  ySpeed = 0
+  xPositionFraction = 0
+  yPositionFraction = 0
+  yMoveForce = 0
+  private bouncing = false
+
+  launch(player: MarioPlayer): void {
+    const xSpeed = launchSpeedsByFacing[player.facingBits]
+    if (xSpeed === undefined) throw new RangeError(`Unsupported fireball facing byte: ${player.facingBits}`)
+    // FireballObjCore reuses the slot's motion fractions and bounce latch.
+    this.state = 1
+    this.x = player.x + 4
+    this.y = player.y
+    this.xSpeed = xSpeed
+    this.ySpeed = 4
+  }
+
+  step(blocks: BlockBuffer, scrollX: number, frame: number, player: MarioPlayer): FireballSprite | undefined {
+    if (this.state === 0) return
+    if (this.state >= 0x80) {
+      const explosionFrame = (this.state++ & 0x07) >> 1
+      if (explosionFrame < 3) return { kind: 'explosion', x: this.x, y: this.y, frame: explosionFrame }
+      this.state = 0
+      return
+    }
+
+    imposeGravity(this, 0x50, 3)
+    moveObjectHorizontally(this)
+    const { x, y } = this
+    const screenX = x - scrollX
+    const metatile = (y & 0xff) >= 0x18 ? blocks.readProbeByteAtPixel(x + 4, y + 8) : undefined
+    if (metatile !== undefined && blocksEnemy(metatile)) {
+      if (this.ySpeed < 0 || this.bouncing) {
+        this.state = 0x80
+        player.queueSquareOneCue(Sfx_Bump)
+      } else {
+        this.ySpeed = -3
+        this.y &= ~7
+        this.bouncing = true
+      }
+    } else {
+      this.bouncing = false
+    }
+
+    // FBall_OffscreenBits & $cc uses the pre-snap position, but erases after the terrain probe.
+    if (screenX <= 0 || screenX >= 248 || y <= -8 || y >= 240) {
+      this.state = 0
+      return
+    }
+
+    // The impact tick still draws the ordinary projectile at its pre-snap position.
+    return { kind: 'fireball', x, y, alternate: (frame & 4) !== 0, flip: (frame & 8) !== 0 }
+  }
+}
+
+export class FireballSystem {
+  private readonly slots = [new Fireball(), new Fireball()]
+  private readonly visible: FireballSprite[] = []
+  private _spriteScrollX = 0
+  private nextSlot = 0
+  private previousBHeld = false
+
+  constructor(private readonly blocks: BlockBuffer, private readonly enemies?: Pick<EnemySystem, 'hitByFireball'>) {}
+
+  get sprites(): readonly FireballSprite[] {
+    return this.visible
+  }
+
+  get spriteScrollX(): number {
+    return this._spriteScrollX
+  }
+
+  get secondSlotY(): number {
+    return this.slots[1].y
+  }
+
+  hideSprites(): void {
+    this.visible.length = 0
+  }
+
+  step(
+    frame: number, scrollX: number, sampledButtons: number | undefined, player: MarioPlayer,
+    spriteOffsets?: { fireball: Uint8Array; explosion: Uint8Array },
+  ): void {
+    this._spriteScrollX = scrollX
+    let bPressed = false
+    if (sampledButtons !== undefined) {
+      const bHeld = (sampledButtons & B_Button) !== 0
+      bPressed = bHeld && !this.previousBHeld
+      this.previousBHeld = bHeld
+    }
+    this.hideSprites()
+    // Non-fiery Mario skips both slot updates; no fireball sprites are composed this tick.
+    if (!player.isFiery) return
+
+    const slot = this.slots[this.nextSlot]
+    if (bPressed && !player.isFrozen && !player.isCrouching
+      && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 0x100 && slot.state === 0) {
+      slot.launch(player)
+      player.startFireballThrow()
+      this.nextSlot ^= 1
+    }
+
+    for (const [index, fireball] of this.slots.entries()) {
+      const sprite = fireball.step(this.blocks, scrollX, frame, player)
+      if (sprite?.kind === 'fireball' && fireball.state === 1 && (frame & 1) === 0
+        && this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
+        fireball.state = 0x80
+      }
+      if (sprite !== undefined) {
+        if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index]
+        this.visible.push(sprite)
+      }
+    }
+  }
+}

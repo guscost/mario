@@ -1,0 +1,61 @@
+/**
+ * Resolves a raw metatile byte (bits 7-6 = palette group, bits 5-0 = metatile id
+ * within that group's PaletteN_MTiles table) into a placeable Metatile4 + palette
+ * index, per docs/FACTS.md "Object Layout and Palette Facts".
+ */
+import { BG_TILE_BANK_OFFSET } from './chrDecoder'
+import { Metatile4 } from './nametableModel'
+import { Palette0_MTiles, Palette1_MTiles, Palette2_MTiles, Palette3_MTiles } from './constants/metatileGraphics'
+
+const PALETTE_TABLES = [Palette0_MTiles, Palette1_MTiles, Palette2_MTiles, Palette3_MTiles]
+
+export interface ResolvedMetatile {
+  tiles: Metatile4
+  paletteIndex: number
+}
+
+export function resolveMetatileTilePair(byte: number, pairOffset: 0 | 2): [number, number] {
+  const table = PALETTE_TABLES[(byte & 0xc0) >> 6]
+  const offset = (byte & 0x3f) * 4 + pairOffset
+  return [table[offset] ?? 0, table[offset + 1] ?? 0]
+}
+
+export function resolveMetatileByte(byte: number): ResolvedMetatile {
+  const paletteIndex = (byte & 0xc0) >> 6
+  const [tl, bl] = resolveMetatileTilePair(byte, 0)
+  const [tr, br] = resolveMetatileTilePair(byte, 2)
+  const tiles: Metatile4 = [
+    BG_TILE_BANK_OFFSET + tl,
+    BG_TILE_BANK_OFFSET + bl,
+    BG_TILE_BANK_OFFSET + tr,
+    BG_TILE_BANK_OFFSET + br,
+  ]
+  return { tiles, paletteIndex }
+}
+
+// AreaParserCore compares the full metatile byte against its palette group's inclusive bound.
+const BlockBuffLowBounds = new Uint8Array(4)
+
+export function loadMetatileBoundsData(prgRom: Uint8Array): void {
+  BlockBuffLowBounds.set(prgRom.subarray(0x1504, 0x1508))
+}
+
+export function toBlockBufferMetatile(byte: number): number {
+  return byte >= BlockBuffLowBounds[byte >> 6] ? byte : 0
+}
+
+/** True if the metatile can block movement; climbable tiles are handled separately. */
+export function isSolidMetatileByte(byte: number): boolean {
+  if (byte === 0x24 || byte === 0x25 || byte === 0x26) return false
+  return toBlockBufferMetatile(byte) !== 0
+}
+
+export function isCoinMetatile(metatile: number): boolean {
+  return metatile === 0xc2 || metatile === 0xc3
+}
+
+export function blocksEnemy(metatile: number | undefined): boolean {
+  return metatile !== undefined && metatile !== 0 && metatile !== 0x26 && metatile !== 0xc2
+    && metatile !== 0xc3 && metatile !== 0x5f && metatile !== 0x60
+}
+
