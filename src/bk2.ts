@@ -175,7 +175,7 @@ async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
   return output
 }
 
-function isZipArchive(bytes: Uint8Array): boolean {
+export function isZipArchive(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 4
     && bytes[0] === 0x50 && bytes[1] === 0x4b
     && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06))

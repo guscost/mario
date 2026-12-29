@@ -41,6 +41,8 @@ import { areaMusicTracks, eventMusicTracks } from '../src/constants/musicData'
 import { WorldOneGame } from '../src/worldOneGame'
 import { VramBuffer1Budget } from '../src/vramBuffer1Budget'
 import { parseBk2File, parseBk2InputLog } from '../src/bk2'
+import { parseFm2File, parseFm2Text } from '../src/fm2'
+import { parseMovieFile } from '../src/movie'
 import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, replayQuicksave, saveQuicksaveSlot } from '../src/quicksave'
 
 function resolveTestRomPath(): string {
@@ -33125,6 +33127,132 @@ test('BK2 parser handles custom LogKey layouts, P2 inputs, Power/Reset, plain te
 
   await assert.rejects(() => parseBk2File(new Uint8Array([1, 2, 3, 4])), /Invalid BK2 file/)
   assert.throws(() => parseBk2InputLog('[Input]\nLogKey:#Power|Reset|\n[/Input]'), /no input frames/)
+})
+
+test('FM2 parser decodes text, binary, fourscore, zapper ports, length caps, and rejects savestates/invalid input', async () => {
+  const fm2Text = [
+    'version 3',
+    'emuVersion 22020',
+    'romFilename Super Mario Bros. (W) [!]',
+    'port0 1',
+    'port1 1',
+    'port2 0',
+    '|0|........|........||',
+    '|0|RLDUTSBA|..D.T..A||',
+    '|1|R      A|        ||',
+    '|2|....T...|..D.....||',
+    '|3|........|||',
+  ].join('\r\n')
+
+  const parsed = parseFm2Text(fm2Text)
+  assert.equal(parsed.header.version, '3')
+  assert.equal(parsed.header.romFilename, 'Super Mario Bros. (W) [!]')
+  assert.deepEqual(parsed.frames, [
+    { buttons: 0, buttons2: 0, power: false, reset: false },
+    {
+      buttons: Right_Dir | Left_Dir | Down_Dir | Up_Dir | Start_Button | Select_Button | B_Button | A_Button,
+      buttons2: Down_Dir | Start_Button | A_Button,
+      power: false,
+      reset: false,
+    },
+    { buttons: Right_Dir | A_Button, buttons2: 0, power: false, reset: true },
+    { buttons: Start_Button, buttons2: Down_Dir, power: true, reset: false },
+    { buttons: 0, buttons2: 0, power: true, reset: true },
+  ])
+
+  const zapperAndLength = parseFm2Text([
+    'version 3',
+    'port0 1',
+    'port1 2',
+    'length 1',
+    '|0|R......A|120 080 1 0 0||',
+    '|0|.L......|000 000 0 0 0||',
+  ].join('\n'))
+  assert.deepEqual(zapperAndLength.frames, [
+    { buttons: Right_Dir | A_Button, buttons2: 0, power: false, reset: false },
+  ])
+
+  const fourscoreMovie = parseFm2Text([
+    'version 3',
+    'fourscore 1',
+    'port0 0',
+    'port1 0',
+    '|0|R.......|.L......|..D.....|...U....||',
+  ].join('\n'))
+  assert.deepEqual(fourscoreMovie.frames, [
+    { buttons: Right_Dir, buttons2: Left_Dir, power: false, reset: false },
+  ])
+
+  const binaryHeader = new TextEncoder().encode([
+    'version 3',
+    'port0 1',
+    'port1 1',
+    'binary 1',
+    'length 2',
+    '',
+  ].join('\n') + '|')
+  // Binary gamepad bit order: bit0=A, bit1=B, bit2=Select, bit3=Start, bit4=Up, bit5=Down, bit6=Left, bit7=Right
+  const binaryRecords = Uint8Array.of(
+    0x00, 0x80 | 0x01, 0x08 | 0x20, // frame 0: P1 Right+A, P2 Start+Down
+    0x03, 0x02 | 0x40, 0x04 | 0x10, // frame 1: Reset+Power, P1 B+Left, P2 Select+Up
+    0x00, 0xff, 0xff,               // frame 2: excluded by length 2
+  )
+  const binaryBytes = new Uint8Array(binaryHeader.byteLength + binaryRecords.byteLength)
+  binaryBytes.set(binaryHeader, 0)
+  binaryBytes.set(binaryRecords, binaryHeader.byteLength)
+
+  const binaryMovie = parseFm2File(binaryBytes)
+  assert.deepEqual(binaryMovie.frames, [
+    { buttons: Right_Dir | A_Button, buttons2: Start_Button | Down_Dir, power: false, reset: false },
+    { buttons: B_Button | Left_Dir, buttons2: Select_Button | Up_Dir, power: true, reset: true },
+  ])
+
+  assert.throws(() => parseFm2Text('version 3\nsavestate 0x1234\n|0|........|||'), /savestate/)
+  assert.throws(() => parseFm2File(new TextEncoder().encode('version 3\n')), /missing input log/)
+  assert.throws(() => parseFm2Text('version 3\n|bad|........|||'), /no input frames/)
+})
+
+test('parseMovieFile dispatches BK2 and FM2 files and FM2 replays identically to BK2 on WorldOneGame', async () => {
+  const bk2Path = path.resolve(__dirname, '../Super_Mario_Bros_crash_1105f.bk2')
+  const bk2Bytes = new Uint8Array(fs.readFileSync(bk2Path))
+  const bk2Movie = await parseMovieFile(bk2Bytes, 'Super_Mario_Bros_crash_1105f.bk2')
+
+  const fm2Lines = [
+    'version 3',
+    'emuVersion 22020',
+    'port0 1',
+    'port1 0',
+    'port2 0',
+  ]
+  const buttonSpec: Array<[number, string]> = [
+    [Right_Dir, 'R'], [Left_Dir, 'L'], [Down_Dir, 'D'], [Up_Dir, 'U'],
+    [Start_Button, 'T'], [Select_Button, 'S'], [B_Button, 'B'], [A_Button, 'A'],
+  ]
+  for (const frame of bk2Movie.frames) {
+    const cmd = (frame.reset ? 1 : 0) | (frame.power ? 2 : 0)
+    const p1 = buttonSpec.map(([bit, ch]) => (frame.buttons & bit) ? ch : '.').join('')
+    fm2Lines.push(`|${cmd}|${p1}|||`)
+  }
+  const fm2Bytes = new TextEncoder().encode(fm2Lines.join('\n'))
+
+  const fm2ByExt = await parseMovieFile(fm2Bytes, 'run.fm2')
+  const fm2ByContent = await parseMovieFile(fm2Bytes)
+  assert.deepEqual(fm2ByExt.frames, bk2Movie.frames)
+  assert.deepEqual(fm2ByContent.frames, bk2Movie.frames)
+
+  const bk2Game = new WorldOneGame(resolveAreaData(0, 0))
+  bk2Game.screen = 'title'
+  const fm2Game = new WorldOneGame(resolveAreaData(0, 0))
+  fm2Game.screen = 'title'
+  for (let i = 0; i < bk2Movie.frames.length; i++) {
+    bk2Game.step(bk2Movie.frames[i].buttons, bk2Movie.frames[i].buttons2)
+    fm2Game.step(fm2ByExt.frames[i].buttons, fm2ByExt.frames[i].buttons2)
+  }
+  assert.equal(fm2Game.screen, bk2Game.screen)
+  assert.equal(fm2Game.attempt.player.x, bk2Game.attempt.player.x)
+  assert.equal(fm2Game.attempt.player.y, bk2Game.attempt.player.y)
+
+  await assert.rejects(() => parseMovieFile(new Uint8Array([1, 2, 3, 4])), /Unsupported movie file/)
 })
 
 test('quicksave supports 9 storage slots and replays deterministic game and audio state', () => {

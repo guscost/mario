@@ -1,7 +1,7 @@
 import { AreaType } from './areaParser'
 import { resolveAreaData, type ResolvedAreaData } from './areaPointer'
 import { isBackgroundPixelOpaque, renderBackground, restoreOccludedBackground } from './backgroundRenderer'
-import { parseBk2File, type Bk2Movie } from './bk2'
+import { parseMovieFile, type Movie } from './movie'
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from './constants/gameConstants'
 import { NTSC_FRAME_RATE } from './constants/gameTimers'
@@ -32,7 +32,7 @@ const romOverlay = document.getElementById('rom-overlay')
 const romUploadButton = document.getElementById('rom-upload-button') as HTMLButtonElement | null
 const romFileInput = document.getElementById('rom-file-input') as HTMLInputElement | null
 const romError = document.getElementById('rom-error')
-const bk2FileInput = document.getElementById('bk2-file-input') as HTMLInputElement | null
+const movieFileInput = document.getElementById('movie-file-input') as HTMLInputElement | null
 const statusMessage = document.getElementById('status-message')
 
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
@@ -115,13 +115,13 @@ function startGame(activateAudio = false): void {
   const hud = { nametable: statusBar, tileRows: 4 }
 
   const inputHistory = new InputHistory()
-  let activeBk2: { name: string; movie: Bk2Movie; frameIndex: number } | undefined
+  let activeMovie: { name: string; movie: Movie; frameIndex: number } | undefined
   let statusTimeout: number | undefined
   let lastStatusText = ''
 
   function updatePlaybackStatus(): void {
-    if (!statusMessage || !activeBk2 || statusTimeout !== undefined) return
-    const text = `Playing ${activeBk2.name} (${activeBk2.frameIndex} / ${activeBk2.movie.frames.length}) · Esc to stop`
+    if (!statusMessage || !activeMovie || statusTimeout !== undefined) return
+    const text = `Playing ${activeMovie.name} (${activeMovie.frameIndex} / ${activeMovie.movie.frames.length}) · Esc to stop`
     if (text !== lastStatusText) {
       statusMessage.textContent = text
       lastStatusText = text
@@ -143,7 +143,7 @@ function startGame(activateAudio = false): void {
     if (!options.persist && text.length > 0) {
       statusTimeout = window.setTimeout(() => {
         statusTimeout = undefined
-        if (activeBk2) {
+        if (activeMovie) {
           updatePlaybackStatus()
         } else if (statusMessage) {
           statusMessage.textContent = ''
@@ -179,24 +179,24 @@ function startGame(activateAudio = false): void {
     syncRendererState()
   }
 
-  function stopBk2(message?: string): void {
-    if (!activeBk2) return
-    activeBk2 = undefined
+  function stopMovie(message?: string): void {
+    if (!activeMovie) return
+    activeMovie = undefined
     showStatus(message ?? '')
   }
 
-  async function handleBk2File(file: File): Promise<void> {
+  async function handleMovieFile(file: File): Promise<void> {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
-      const movie = await parseBk2File(bytes)
+      const movie = await parseMovieFile(bytes, file.name)
       coldBootGame()
-      activeBk2 = { name: file.name, movie, frameIndex: 0 }
+      activeMovie = { name: file.name, movie, frameIndex: 0 }
       elapsed = 0
       previousFrameTime = performance.now()
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       showStatus(`Playing ${file.name} (0 / ${movie.frames.length}) · Esc to stop`, { persist: true })
     } catch (error) {
-      showStatus(error instanceof Error ? error.message : 'Failed to load BK2 script.', { error: true })
+      showStatus(error instanceof Error ? error.message : 'Failed to load movie file.', { error: true })
     }
   }
 
@@ -219,7 +219,7 @@ function startGame(activateAudio = false): void {
         showStatus(`Slot ${slot} is empty`)
         return
       }
-      stopBk2()
+      stopMovie()
       const replayed = replayQuicksave(saved, titleArea, areaMusicTracks, eventMusicTracks)
       replayed.audio.transferAudioContextFrom(gameAudio)
       game = replayed.game
@@ -234,10 +234,10 @@ function startGame(activateAudio = false): void {
     }
   }
 
-  bk2FileInput?.addEventListener('change', () => {
-    const file = bk2FileInput.files?.[0]
-    bk2FileInput.value = ''
-    if (file) void handleBk2File(file)
+  movieFileInput?.addEventListener('change', () => {
+    const file = movieFileInput.files?.[0]
+    movieFileInput.value = ''
+    if (file) void handleMovieFile(file)
   })
   gameContainer?.addEventListener('dragover', event => {
     event.preventDefault()
@@ -250,7 +250,7 @@ function startGame(activateAudio = false): void {
     event.preventDefault()
     gameContainer.classList.remove('drag-over')
     const file = event.dataTransfer?.files?.[0]
-    if (file) void handleBk2File(file)
+    if (file) void handleMovieFile(file)
   })
 
   const pressedKeys = new Map<string, number>()
@@ -272,7 +272,7 @@ function startGame(activateAudio = false): void {
     if (event.repeat || event.altKey || event.metaKey) return
     if (event.code === 'KeyR' && !event.ctrlKey) {
       event.preventDefault()
-      stopBk2()
+      stopMovie()
       game.reset()
       inputHistory.recordReset()
       return
@@ -280,12 +280,12 @@ function startGame(activateAudio = false): void {
     if (event.code === 'KeyM' && !event.ctrlKey) {
       event.preventDefault()
       if (event.isTrusted) void gameAudio.activate().catch(() => {})
-      bk2FileInput?.click()
+      movieFileInput?.click()
       return
     }
-    if (event.code === 'Escape' && !event.ctrlKey && activeBk2) {
+    if (event.code === 'Escape' && !event.ctrlKey && activeMovie) {
       event.preventDefault()
-      stopBk2(`Stopped ${activeBk2.name} at frame ${activeBk2.frameIndex}`)
+      stopMovie(`Stopped ${activeMovie.name} at frame ${activeMovie.frameIndex}`)
       return
     }
     const slotMatch = /^Digit([1-9])$/.exec(event.code)
@@ -313,9 +313,9 @@ function startGame(activateAudio = false): void {
   for (const button of pressedKeys.values()) buttons |= button
   for (const button of pressedKeys2.values()) buttons2 |= button
   while (elapsed >= gameFrameMs) {
-    if (activeBk2) {
-      if (activeBk2.frameIndex < activeBk2.movie.frames.length) {
-        const frame = activeBk2.movie.frames[activeBk2.frameIndex++]
+    if (activeMovie) {
+      if (activeMovie.frameIndex < activeMovie.movie.frames.length) {
+        const frame = activeMovie.movie.frames[activeMovie.frameIndex++]
         if (frame.power) {
           coldBootGame()
         } else if (frame.reset) {
@@ -325,10 +325,10 @@ function startGame(activateAudio = false): void {
         game.stepWithAudio(frame.buttons, gameAudio, frame.buttons2)
         inputHistory.recordFrame(frame.buttons, frame.buttons2)
       }
-      if (activeBk2.frameIndex >= activeBk2.movie.frames.length) {
-        const { name, movie } = activeBk2
-        activeBk2 = undefined
-        showStatus(`BK2 finished: ${name} (${movie.frames.length} frames)`)
+      if (activeMovie.frameIndex >= activeMovie.movie.frames.length) {
+        const { name, movie } = activeMovie
+        activeMovie = undefined
+        showStatus(`Movie finished: ${name} (${movie.frames.length} frames)`)
       } else {
         updatePlaybackStatus()
       }
