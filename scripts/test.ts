@@ -40,6 +40,8 @@ import { MusicSequencer } from '../src/musicSequencer'
 import { areaMusicTracks, eventMusicTracks } from '../src/constants/musicData'
 import { WorldOneGame } from '../src/worldOneGame'
 import { VramBuffer1Budget } from '../src/vramBuffer1Budget'
+import { parseBk2File, parseBk2InputLog } from '../src/bk2'
+import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, replayQuicksave, saveQuicksaveSlot } from '../src/quicksave'
 
 function resolveTestRomPath(): string {
   const args = process.argv.slice(2)
@@ -33076,4 +33078,135 @@ test('ROM loader rejects invalid or non-SMB1 ROM files without corrupting loaded
   assert.throws(() => loadRomData(badAreaPrg), /area stream address/)
 
   assert.deepEqual(chrBytes, snapshotChr)
+})
+
+test('parseBk2File extracts and parses Super_Mario_Bros_crash_1105f.bk2 and runs on WorldOneGame', async () => {
+  const bk2Path = path.resolve(__dirname, '../Super_Mario_Bros_crash_1105f.bk2')
+  const bytes = new Uint8Array(fs.readFileSync(bk2Path))
+  const movie = await parseBk2File(bytes)
+
+  assert.equal(movie.frames.length, 1105)
+  assert.equal(movie.header.GameName, 'Super Mario Bros')
+  assert.equal(movie.header.Platform, 'NES')
+  assert.deepEqual(movie.frames[0], { buttons: 0, buttons2: 0, power: false, reset: false })
+  assert.equal(movie.frames[37].buttons, Start_Button)
+  assert.equal(movie.frames[196].buttons, Left_Dir | Right_Dir)
+  assert.equal(movie.frames[197].buttons, Right_Dir | A_Button)
+
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.screen = 'title'
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  for (const frame of movie.frames) {
+    game.stepWithAudio(frame.buttons, audio, frame.buttons2)
+  }
+  assert.equal(game.screen, 'playing')
+  assert.ok(game.attempt.player.x > 40)
+})
+
+test('BK2 parser handles custom LogKey layouts, P2 inputs, Power/Reset, plain text, and invalid files', async () => {
+  const log = [
+    '[Input]',
+    'LogKey:#Reset|Power|#P1 A|P1 B|P1 Start|P1 Right|#P2 Up|P2 Select|',
+    '|..|....|..|',
+    '|r.|A..R|Us|',
+    '|.P|.BS.|..|',
+    '[/Input]',
+  ].join('\r\n')
+
+  const frames = parseBk2InputLog(log)
+  assert.deepEqual(frames, [
+    { buttons: 0, buttons2: 0, power: false, reset: false },
+    { buttons: A_Button | Right_Dir, buttons2: Up_Dir | Select_Button, power: false, reset: true },
+    { buttons: B_Button | Start_Button, buttons2: 0, power: true, reset: false },
+  ])
+
+  const plainMovie = await parseBk2File(new TextEncoder().encode(log))
+  assert.equal(plainMovie.frames.length, 3)
+
+  await assert.rejects(() => parseBk2File(new Uint8Array([1, 2, 3, 4])), /Invalid BK2 file/)
+  assert.throws(() => parseBk2InputLog('[Input]\nLogKey:#Power|Reset|\n[/Input]'), /no input frames/)
+})
+
+test('quicksave supports 9 storage slots and replays deterministic game and audio state', () => {
+  const store = new Map<string, string>()
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value) },
+  }
+
+  const titleArea = resolveAreaData(0, 0)
+  const game = new WorldOneGame(titleArea)
+  game.screen = 'title'
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const history = new InputHistory()
+
+  const stepAndRecord = (buttons: number, frames = 1, buttons2 = 0) => {
+    for (let i = 0; i < frames; i++) {
+      game.stepWithAudio(buttons, audio, buttons2)
+      history.recordFrame(buttons, buttons2)
+    }
+  }
+
+  stepAndRecord(0, 10)
+  stepAndRecord(Start_Button, 1)
+  stepAndRecord(0, 175)
+  stepAndRecord(Right_Dir | B_Button, 40)
+  stepAndRecord(Right_Dir | B_Button | A_Button, 15)
+  stepAndRecord(Right_Dir, 25)
+
+  assert.equal(game.screen, 'playing')
+  const savedSnapshot = {
+    x: game.attempt.player.x,
+    y: game.attempt.player.y,
+    scrollX: game.attempt.scrollX,
+    score: game.score,
+    coins: game.coins,
+    lives: game.lives,
+    world: game.worldNumber,
+    level: game.levelNumber,
+    time: game.time,
+    eventMusicActive: audio.eventMusicActive,
+  }
+
+  for (let slot = 1; slot <= QUICKSAVE_SLOT_COUNT; slot++) {
+    saveQuicksaveSlot(slot, history, { world: game.worldNumber, level: game.levelNumber }, mockStorage)
+  }
+  assert.throws(() => saveQuicksaveSlot(0, history, { world: 0, level: 0 }, mockStorage), RangeError)
+  assert.throws(() => saveQuicksaveSlot(10, history, { world: 0, level: 0 }, mockStorage), RangeError)
+
+  // Continue playing and reset so live state diverges from slot 1.
+  stepAndRecord(Left_Dir, 30)
+  game.reset()
+  history.recordReset()
+  stepAndRecord(0, 5)
+  assert.equal(game.screen, 'title')
+
+  // Save the post-reset state in slot 9 and verify slot 1 still restores the mid-level state.
+  saveQuicksaveSlot(9, history, { world: game.worldNumber, level: game.levelNumber }, mockStorage)
+
+  const loaded1 = loadQuicksaveSlot(1, mockStorage)
+  assert.ok(loaded1)
+  assert.equal(loaded1.frames, 266)
+  const restored1 = replayQuicksave(loaded1, titleArea, areaMusicTracks, eventMusicTracks)
+  assert.deepEqual({
+    x: restored1.game.attempt.player.x,
+    y: restored1.game.attempt.player.y,
+    scrollX: restored1.game.attempt.scrollX,
+    score: restored1.game.score,
+    coins: restored1.game.coins,
+    lives: restored1.game.lives,
+    world: restored1.game.worldNumber,
+    level: restored1.game.levelNumber,
+    time: restored1.game.time,
+    eventMusicActive: restored1.audio.eventMusicActive,
+  }, savedSnapshot)
+
+  const loaded9 = loadQuicksaveSlot(9, mockStorage)
+  assert.ok(loaded9)
+  const restored9 = replayQuicksave(loaded9, titleArea, areaMusicTracks, eventMusicTracks)
+  assert.equal(restored9.game.screen, 'title')
+
+  assert.throws(() => parseQuicksaveData('not json'), /Corrupt quicksave/)
+  assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 2, entries: [] })), /Unsupported quicksave/)
+  assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 1, entries: [[0, -1]] })), /Corrupt quicksave/)
 })

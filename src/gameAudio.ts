@@ -390,6 +390,25 @@ export class GameAudio {
     if (context.state !== 'running') await context.resume()
   }
 
+  transferAudioContextFrom(previous: GameAudio): void {
+    const context = previous.context
+    if (!context) return
+    const now = context.currentTime
+    stopVoice(previous.triangle, now)
+    for (const voice of [previous.squareOne, previous.squareTwo, previous.noise]) {
+      stopVoice(voice, now)
+      voice.playingMusic = false
+      voice.effectUntil = 0
+    }
+    previous.squareOnePlayback = undefined
+    previous.squareTwoLockedUntil = 0
+    previous.context = undefined
+    this.context = context
+    this.nextAudioTick = 0
+    this.squareTwoLockedUntil = 0
+    this.squareOnePlayback = undefined
+  }
+
   step(cues?: GameSoundCues, musicArea?: MusicArea, gamePaused = false): void {
     const musicEnabled = this.musicTracks !== undefined || this.eventTracks !== undefined
     // The sound pass consumes the pause state queued by the previous input tick.

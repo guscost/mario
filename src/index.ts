@@ -1,6 +1,7 @@
 import { AreaType } from './areaParser'
 import { resolveAreaData, type ResolvedAreaData } from './areaPointer'
 import { isBackgroundPixelOpaque, renderBackground, restoreOccludedBackground } from './backgroundRenderer'
+import { parseBk2File, type Bk2Movie } from './bk2'
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from './constants/gameConstants'
 import { NTSC_FRAME_RATE } from './constants/gameTimers'
@@ -10,6 +11,7 @@ import { resolvePalettes } from './paletteModel'
 import { SMALL_PLAYER_SPRITE_Y_OFFSET } from './player'
 import { GameAudio } from './gameAudio'
 import { areaMusicTracks, eventMusicTracks } from './constants/musicData'
+import { InputHistory, loadQuicksaveSlot, replayQuicksave, saveQuicksaveSlot } from './quicksave'
 import { loadRomData } from './romLoader'
 import {
   bowserDisguiseBankY, bowserFlameTileX, bowserHalfOffscreenY, composeCastleFlagTiles, composeFlagpoleTiles, composePlatformTiles, composePowerUpTiles, composeSpriteQuad, composeVineTiles, GoombaPose, hammerTileYs, renderAirBubble, renderBigMario, renderBlockBounce, renderBloober, renderBowserDisguise, renderBowserFlameTile, renderBowserHalf, renderBrickChunk,
@@ -30,6 +32,8 @@ const romOverlay = document.getElementById('rom-overlay')
 const romUploadButton = document.getElementById('rom-upload-button') as HTMLButtonElement | null
 const romFileInput = document.getElementById('rom-file-input') as HTMLInputElement | null
 const romError = document.getElementById('rom-error')
+const bk2FileInput = document.getElementById('bk2-file-input') as HTMLInputElement | null
+const statusMessage = document.getElementById('status-message')
 
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
 const defaultRomUrl = new URL('smb.nes', scriptSrc || window.location.href).href
@@ -70,7 +74,7 @@ function startGame(activateAudio = false): void {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 
   const titleArea = resolveAreaData(0, 0)
-  const game = new WorldOneGame(titleArea)
+  let game = new WorldOneGame(titleArea)
   const titleBackground = new Nametable()
   for (let tileY = 0; tileY < titleBackground.heightTiles; tileY++) {
     for (let tileX = 0; tileX < titleBackground.widthTiles; tileX++) {
@@ -83,7 +87,7 @@ function startGame(activateAudio = false): void {
     }
   }
   game.screen = 'title'
-  const gameAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  let gameAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
   if (activateAudio) void gameAudio.activate().catch(() => {})
 
   const statusBar = new Nametable()
@@ -110,6 +114,145 @@ function startGame(activateAudio = false): void {
   let displayedScreen: WorldOneGame['screen'] | undefined
   const hud = { nametable: statusBar, tileRows: 4 }
 
+  const inputHistory = new InputHistory()
+  let activeBk2: { name: string; movie: Bk2Movie; frameIndex: number } | undefined
+  let statusTimeout: number | undefined
+  let lastStatusText = ''
+
+  function updatePlaybackStatus(): void {
+    if (!statusMessage || !activeBk2 || statusTimeout !== undefined) return
+    const text = `Playing ${activeBk2.name} (${activeBk2.frameIndex} / ${activeBk2.movie.frames.length}) · Esc to stop`
+    if (text !== lastStatusText) {
+      statusMessage.textContent = text
+      lastStatusText = text
+    }
+    statusMessage.classList.remove('error')
+  }
+
+  function showStatus(text: string, options: { error?: boolean; persist?: boolean } = {}): void {
+    if (!statusMessage) return
+    if (statusTimeout !== undefined) {
+      window.clearTimeout(statusTimeout)
+      statusTimeout = undefined
+    }
+    if (text !== lastStatusText) {
+      statusMessage.textContent = text
+      lastStatusText = text
+    }
+    statusMessage.classList.toggle('error', options.error === true)
+    if (!options.persist && text.length > 0) {
+      statusTimeout = window.setTimeout(() => {
+        statusTimeout = undefined
+        if (activeBk2) {
+          updatePlaybackStatus()
+        } else if (statusMessage) {
+          statusMessage.textContent = ''
+          statusMessage.classList.remove('error')
+          lastStatusText = ''
+        }
+      }, 3000)
+    }
+  }
+
+  function syncRendererState(): void {
+    statusValues = game.displayHud
+    renderStatusBar(statusBar, statusValues)
+    displayedArea = game.attempt.area
+    playfieldPalettes = resolvePlayfieldPalettes(displayedArea)
+    displayedLives = undefined
+    displayedLevel = undefined
+    displayedWorld = undefined
+    displayedPlayers = undefined
+    displayedTopScore = undefined
+    displayedPlayerName = undefined
+    displayedScreen = undefined
+  }
+
+  function coldBootGame(): void {
+    const nextGame = new WorldOneGame(titleArea)
+    nextGame.screen = 'title'
+    const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+    nextAudio.transferAudioContextFrom(gameAudio)
+    game = nextGame
+    gameAudio = nextAudio
+    inputHistory.clear()
+    syncRendererState()
+  }
+
+  function stopBk2(message?: string): void {
+    if (!activeBk2) return
+    activeBk2 = undefined
+    showStatus(message ?? '')
+  }
+
+  async function handleBk2File(file: File): Promise<void> {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const movie = await parseBk2File(bytes)
+      coldBootGame()
+      activeBk2 = { name: file.name, movie, frameIndex: 0 }
+      elapsed = 0
+      previousFrameTime = performance.now()
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      showStatus(`Playing ${file.name} (0 / ${movie.frames.length}) · Esc to stop`, { persist: true })
+    } catch (error) {
+      showStatus(error instanceof Error ? error.message : 'Failed to load BK2 script.', { error: true })
+    }
+  }
+
+  function handleQuickSave(slot: number): void {
+    try {
+      const saved = saveQuicksaveSlot(slot, inputHistory, {
+        world: game.worldNumber,
+        level: game.levelNumber,
+      })
+      showStatus(`Saved slot ${slot} (World ${saved.world + 1}-${saved.level + 1}, ${saved.frames}f)`)
+    } catch (error) {
+      showStatus(error instanceof Error ? `Failed to save slot ${slot}: ${error.message}` : `Failed to save slot ${slot}.`, { error: true })
+    }
+  }
+
+  function handleQuickLoad(slot: number): void {
+    try {
+      const saved = loadQuicksaveSlot(slot)
+      if (!saved) {
+        showStatus(`Slot ${slot} is empty`)
+        return
+      }
+      stopBk2()
+      const replayed = replayQuicksave(saved, titleArea, areaMusicTracks, eventMusicTracks)
+      replayed.audio.transferAudioContextFrom(gameAudio)
+      game = replayed.game
+      gameAudio = replayed.audio
+      inputHistory.restore(saved.entries)
+      syncRendererState()
+      elapsed = 0
+      previousFrameTime = performance.now()
+      showStatus(`Loaded slot ${slot} (World ${saved.world + 1}-${saved.level + 1}, ${saved.frames}f)`)
+    } catch (error) {
+      showStatus(error instanceof Error ? `Failed to load slot ${slot}: ${error.message}` : `Failed to load slot ${slot}.`, { error: true })
+    }
+  }
+
+  bk2FileInput?.addEventListener('change', () => {
+    const file = bk2FileInput.files?.[0]
+    bk2FileInput.value = ''
+    if (file) void handleBk2File(file)
+  })
+  gameContainer?.addEventListener('dragover', event => {
+    event.preventDefault()
+    gameContainer.classList.add('drag-over')
+  })
+  gameContainer?.addEventListener('dragleave', () => {
+    gameContainer.classList.remove('drag-over')
+  })
+  gameContainer?.addEventListener('drop', event => {
+    event.preventDefault()
+    gameContainer.classList.remove('drag-over')
+    const file = event.dataTransfer?.files?.[0]
+    if (file) void handleBk2File(file)
+  })
+
   const pressedKeys = new Map<string, number>()
   const pressedKeys2 = new Map<string, number>()
   window.addEventListener('keydown', event => {
@@ -126,9 +269,35 @@ function startGame(activateAudio = false): void {
     pressedKeys2.delete(event.code)
   })
   window.addEventListener('keydown', event => {
-    if (event.code === 'KeyR' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (event.repeat || event.altKey || event.metaKey) return
+    if (event.code === 'KeyR' && !event.ctrlKey) {
       event.preventDefault()
+      stopBk2()
       game.reset()
+      inputHistory.recordReset()
+      return
+    }
+    if (event.code === 'KeyM' && !event.ctrlKey) {
+      event.preventDefault()
+      if (event.isTrusted) void gameAudio.activate().catch(() => {})
+      bk2FileInput?.click()
+      return
+    }
+    if (event.code === 'Escape' && !event.ctrlKey && activeBk2) {
+      event.preventDefault()
+      stopBk2(`Stopped ${activeBk2.name} at frame ${activeBk2.frameIndex}`)
+      return
+    }
+    const slotMatch = /^Digit([1-9])$/.exec(event.code)
+    if (slotMatch) {
+      const slot = Number(slotMatch[1])
+      event.preventDefault()
+      if (event.ctrlKey) {
+        handleQuickSave(slot)
+      } else {
+        if (event.isTrusted) void gameAudio.activate().catch(() => {})
+        handleQuickLoad(slot)
+      }
     }
   })
   window.addEventListener('blur', () => { pressedKeys.clear(); pressedKeys2.clear() })
@@ -144,7 +313,29 @@ function startGame(activateAudio = false): void {
   for (const button of pressedKeys.values()) buttons |= button
   for (const button of pressedKeys2.values()) buttons2 |= button
   while (elapsed >= gameFrameMs) {
-    game.stepWithAudio(buttons, gameAudio, buttons2)
+    if (activeBk2) {
+      if (activeBk2.frameIndex < activeBk2.movie.frames.length) {
+        const frame = activeBk2.movie.frames[activeBk2.frameIndex++]
+        if (frame.power) {
+          coldBootGame()
+        } else if (frame.reset) {
+          game.reset()
+          inputHistory.recordReset()
+        }
+        game.stepWithAudio(frame.buttons, gameAudio, frame.buttons2)
+        inputHistory.recordFrame(frame.buttons, frame.buttons2)
+      }
+      if (activeBk2.frameIndex >= activeBk2.movie.frames.length) {
+        const { name, movie } = activeBk2
+        activeBk2 = undefined
+        showStatus(`BK2 finished: ${name} (${movie.frames.length} frames)`)
+      } else {
+        updatePlaybackStatus()
+      }
+    } else {
+      game.stepWithAudio(buttons, gameAudio, buttons2)
+      inputHistory.recordFrame(buttons, buttons2)
+    }
     elapsed -= gameFrameMs
   }
   const nextHud = game.displayHud
