@@ -1303,6 +1303,7 @@ export class WorldOneGame {
   private uploadedPlayfield: PlayfieldView | undefined = 'full'
   private outgoingPlayfieldDisplay?: { attempt: AreaAttempt; hud: StatusBarValues; uploadPending: boolean }
   private areaInitializationSilencePending = false
+  private areaInitializedSinceStep = false
   private areaPreload?: 'pending' | 'loading'
   private postPreloadScreenTicks = 0
   private timeUpExitPending = false
@@ -1543,7 +1544,22 @@ export class WorldOneGame {
     return cues
   }
 
+  get initializedAreaOnLastStep(): boolean {
+    return this.areaInitializedSinceStep
+  }
+
+  /** Sets post-InitializeGame title state right before the first ScreenRoutines NMI on hardware power-on. */
+  preparePowerOnTitle(): void {
+    this.screen = 'title'
+    this.intervalControl = INTERVAL_TIMER_RELOAD
+    this.frameCounter = 0
+    this.randomRegister.set(createRandomRegister())
+    advanceRandomRegister(this.randomRegister)
+    this.areaInitializedSinceStep = false
+  }
+
   private advance(buttons: number, buttons2 = 0): GameSoundCues | undefined {
+    this.areaInitializedSinceStep = false
     const cues = this.advanceGameplay(buttons, buttons2)
     if (!cues) return
     // A hold is not a queue write, and GameAudio already stages standalone area silence.
@@ -1811,6 +1827,7 @@ export class WorldOneGame {
   private initializeAreaTiming(): Pick<GameSoundCues, 'areaMusic'> {
     this.frameCounter = 0
     this.joypadMenuMask = 0
+    this.areaInitializedSinceStep = true
     return { areaMusic: Silence }
   }
 

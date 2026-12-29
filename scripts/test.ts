@@ -42,7 +42,7 @@ import { WorldOneGame } from '../src/worldOneGame'
 import { VramBuffer1Budget } from '../src/vramBuffer1Budget'
 import { parseBk2File, parseBk2InputLog } from '../src/bk2'
 import { parseFm2File, parseFm2Text } from '../src/fm2'
-import { parseMovieFile } from '../src/movie'
+import { MoviePlayer, movieBootFrames, parseMovieFile } from '../src/movie'
 import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, replayQuicksave, saveQuicksaveSlot } from '../src/quicksave'
 
 function resolveTestRomPath(): string {
@@ -10198,7 +10198,7 @@ test('short firebar rotation uses the packed offscreen gate and master freeze', 
   const player = new MarioPlayer(80, 176)
   enemies.step(50, 0, player)
   const [bar] = enemies.shortFirebars
-  for (const [camera, expected] of [[68, 0], [76, 0], [77, 40], [331, 80], [332, 80]]) {
+  for (const [camera, expected] of [[68, 0], [69, 40], [323, 80], [324, 80]]) {
     enemies.step(camera, 0, player, true)
     assert.equal(bar.spinState, expected, `camera X=${camera}`)
   }
@@ -10229,6 +10229,8 @@ test('short firebars draw five lookup-table offsets from the post-spin angle and
   enemies.step(77, 0)
   assert.deepEqual(positions(), [[255, 100]])
   enemies.step(76, 0)
+  assert.deepEqual(positions(), [])
+  enemies.step(68, 0)
   assert.deepEqual(enemies.sprites, [])
 })
 
@@ -16737,8 +16739,8 @@ test('an untouched shell warns before reviving on the interval clock', () => {
 
 test('staged shells revive at the same interval edge but choose direction from the initialized frame', () => {
   for (const [id, intervals, wakePhase, fraction, speed, movedX, movedFraction] of [
-    [GreenKoopa, 1, 189, 0x40, -8, 351, 0xc0],
-    [BuzzyBeetle, 2, 210, 0xa0, 8, 353, 0x20],
+    [GreenKoopa, 1, 192, 0xa0, 8, 353, 0x20],
+    [BuzzyBeetle, 2, 213, 0x40, -8, 351, 0xc0],
   ] as const) {
     const game = stagedStandingRetry({
       ...resolveAreaData(0, 0), enemyData: Uint8Array.of(0x6b, 0x80 | id, 0xff),
@@ -16758,7 +16760,7 @@ test('staged shells revive at the same interval edge but choose direction from t
     game.step()
     assert.deepEqual([game['frameCounter'], shell.intervalTimer, shell.state, shell.x, shell.xPositionFraction, shell.xSpeed],
       [wakePhase, 0, 'walking', 352, fraction, speed])
-    assert.deepEqual([enemies.sprites[0].x, enemies.sprites[0].koopa], [224, 'shell'])
+    assert.deepEqual([enemies.sprites[0].x, enemies.sprites[0].koopa], [224, id === GreenKoopa ? 'wakingShell' : 'shell'])
 
     game.step()
     assert.deepEqual([enemies.sprites[0].x, enemies.sprites[0].flipH, shell.x, shell.xPositionFraction],
@@ -33255,6 +33257,32 @@ test('parseMovieFile dispatches BK2 and FM2 files and FM2 replays identically to
   await assert.rejects(() => parseMovieFile(new Uint8Array([1, 2, 3, 4])), /Unsupported movie file/)
 })
 
+test('MoviePlayer replays SMB1-45403-updated.fm2 to Bowser axe and handles boot/area-init timing', async () => {
+  assert.equal(movieBootFrames({ Core: 'NesHawk', MovieVersion: 'BizHawk v2.0.0' }), 7)
+  assert.equal(movieBootFrames({ version: '3', NewPPU: '1' }), 7)
+  assert.equal(movieBootFrames({ version: '3', NewPPU: '0' }), 8)
+  assert.equal(movieBootFrames({ version: '3' }), 8)
+
+  const fm2Path = path.resolve(__dirname, '../SMB1-45403-updated.fm2')
+  const fm2Movie = await parseMovieFile(new Uint8Array(fs.readFileSync(fm2Path)), 'SMB1-45403-updated.fm2')
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.preparePowerOnTitle()
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const player = new MoviePlayer(fm2Movie)
+  let axeFrame = -1
+  while (!player.finished) {
+    player.step(game, audio)
+    if (axeFrame < 0 && game.attempt.castleEndTask === 'bridgeCollapse') {
+      axeFrame = player.frameIndex
+    }
+  }
+  assert.equal(game.worldNumber, 7)
+  assert.equal(game.levelNumber, 3)
+  assert.equal(game.attempt.castleEndTask, 'bridgeCollapse')
+  assert.equal(axeFrame, 17867)
+  assert.deepEqual([game.attempt.player.x, game.attempt.player.y], [4804, 110])
+})
+
 test('quicksave supports 9 storage slots and replays deterministic game and audio state', () => {
   const store = new Map<string, string>()
   const mockStorage = {
@@ -33333,6 +33361,24 @@ test('quicksave supports 9 storage slots and replays deterministic game and audi
   assert.ok(loaded9)
   const restored9 = replayQuicksave(loaded9, titleArea, areaMusicTracks, eventMusicTracks)
   assert.equal(restored9.game.screen, 'title')
+
+  const powerOnHistory = new InputHistory()
+  powerOnHistory.clear(true)
+  const powerOnGame = new WorldOneGame(titleArea)
+  powerOnGame.preparePowerOnTitle()
+  const powerOnAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  for (const [buttons, count] of [[0, 29], [Start_Button, 1], [0, 175]] as const) {
+    for (let i = 0; i < count; i++) {
+      powerOnGame.stepWithAudio(buttons, powerOnAudio)
+      powerOnHistory.recordFrame(buttons)
+    }
+  }
+  saveQuicksaveSlot(2, powerOnHistory, { world: powerOnGame.worldNumber, level: powerOnGame.levelNumber }, mockStorage)
+  const loaded2 = loadQuicksaveSlot(2, mockStorage)
+  assert.ok(loaded2?.powerOnBoot)
+  const restored2 = replayQuicksave(loaded2, titleArea, areaMusicTracks, eventMusicTracks)
+  assert.equal(restored2.game['intervalControl'], powerOnGame['intervalControl'])
+  assert.deepEqual(restored2.game['randomRegister'], powerOnGame['randomRegister'])
 
   assert.throws(() => parseQuicksaveData('not json'), /Corrupt quicksave/)
   assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 2, entries: [] })), /Unsupported quicksave/)

@@ -16,6 +16,7 @@ export interface QuicksaveData {
   savedAt: number
   world: number
   level: number
+  powerOnBoot?: boolean
   entries: HistoryEntry[]
 }
 
@@ -31,6 +32,7 @@ export function quicksaveStorageKey(slot: number): string {
 export class InputHistory {
   private entries: HistoryEntry[] = []
   private totalFrames = 0
+  powerOnBoot = false
 
   get frameCount(): number {
     return this.totalFrames
@@ -53,22 +55,24 @@ export class InputHistory {
     }
   }
 
-  clear(): void {
+  clear(powerOnBoot = false): void {
     this.entries = []
     this.totalFrames = 0
+    this.powerOnBoot = powerOnBoot
   }
 
   cloneEntries(): HistoryEntry[] {
     return this.entries.map(entry => entry === 'R' ? 'R' : [entry[0], entry[1]])
   }
 
-  restore(entries: readonly HistoryEntry[]): void {
+  restore(entries: readonly HistoryEntry[], powerOnBoot = false): void {
     this.entries = entries.map(entry => entry === 'R' ? 'R' : [entry[0], entry[1]])
     let frames = 0
     for (const entry of this.entries) {
       if (entry !== 'R') frames += entry[1]
     }
     this.totalFrames = frames
+    this.powerOnBoot = powerOnBoot
   }
 }
 
@@ -112,6 +116,7 @@ export function parseQuicksaveData(raw: string): QuicksaveData {
     savedAt: typeof record.savedAt === 'number' ? record.savedAt : 0,
     world: typeof record.world === 'number' ? record.world : 0,
     level: typeof record.level === 'number' ? record.level : 0,
+    ...(record.powerOnBoot === true ? { powerOnBoot: true } : {}),
     entries,
   }
 }
@@ -128,6 +133,7 @@ export function saveQuicksaveSlot(
     savedAt: Date.now(),
     world: meta.world,
     level: meta.level,
+    ...(history.powerOnBoot ? { powerOnBoot: true } : {}),
     entries: history.cloneEntries(),
   }
   storage.setItem(quicksaveStorageKey(slot), JSON.stringify(data))
@@ -150,7 +156,8 @@ export function replayQuicksave(
   eventTracks?: Readonly<Partial<Record<Exclude<EventMusicTrack, typeof Silence>, MusicData>>>,
 ): { game: WorldOneGame; audio: GameAudio } {
   const game = new WorldOneGame(titleArea)
-  game.screen = 'title'
+  if (data.powerOnBoot) game.preparePowerOnTitle()
+  else game.screen = 'title'
   const audio = new GameAudio(areaTracks, eventTracks)
   for (const entry of data.entries) {
     if (entry === 'R') {

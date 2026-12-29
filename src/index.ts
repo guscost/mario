@@ -1,7 +1,7 @@
 import { AreaType } from './areaParser'
 import { resolveAreaData, type ResolvedAreaData } from './areaPointer'
 import { isBackgroundPixelOpaque, renderBackground, restoreOccludedBackground } from './backgroundRenderer'
-import { parseMovieFile, type Movie } from './movie'
+import { MoviePlayer, parseMovieFile } from './movie'
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from './constants/gameConstants'
 import { NTSC_FRAME_RATE } from './constants/gameTimers'
@@ -115,13 +115,13 @@ function startGame(activateAudio = false): void {
   const hud = { nametable: statusBar, tileRows: 4 }
 
   const inputHistory = new InputHistory()
-  let activeMovie: { name: string; movie: Movie; frameIndex: number } | undefined
+  let activeMovie: { name: string; player: MoviePlayer } | undefined
   let statusTimeout: number | undefined
   let lastStatusText = ''
 
   function updatePlaybackStatus(): void {
     if (!statusMessage || !activeMovie || statusTimeout !== undefined) return
-    const text = `Playing ${activeMovie.name} (${activeMovie.frameIndex} / ${activeMovie.movie.frames.length}) · Esc to stop`
+    const text = `Playing ${activeMovie.name} (${activeMovie.player.frameIndex} / ${activeMovie.player.movie.frames.length}) · Esc to stop`
     if (text !== lastStatusText) {
       statusMessage.textContent = text
       lastStatusText = text
@@ -170,12 +170,12 @@ function startGame(activateAudio = false): void {
 
   function coldBootGame(): void {
     const nextGame = new WorldOneGame(titleArea)
-    nextGame.screen = 'title'
+    nextGame.preparePowerOnTitle()
     const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
     nextAudio.transferAudioContextFrom(gameAudio)
     game = nextGame
     gameAudio = nextAudio
-    inputHistory.clear()
+    inputHistory.clear(true)
     syncRendererState()
   }
 
@@ -190,7 +190,7 @@ function startGame(activateAudio = false): void {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const movie = await parseMovieFile(bytes, file.name)
       coldBootGame()
-      activeMovie = { name: file.name, movie, frameIndex: 0 }
+      activeMovie = { name: file.name, player: new MoviePlayer(movie) }
       elapsed = 0
       previousFrameTime = performance.now()
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -224,7 +224,7 @@ function startGame(activateAudio = false): void {
       replayed.audio.transferAudioContextFrom(gameAudio)
       game = replayed.game
       gameAudio = replayed.audio
-      inputHistory.restore(saved.entries)
+      inputHistory.restore(saved.entries, saved.powerOnBoot === true)
       syncRendererState()
       elapsed = 0
       previousFrameTime = performance.now()
@@ -285,7 +285,7 @@ function startGame(activateAudio = false): void {
     }
     if (event.code === 'Escape' && !event.ctrlKey && activeMovie) {
       event.preventDefault()
-      stopMovie(`Stopped ${activeMovie.name} at frame ${activeMovie.frameIndex}`)
+      stopMovie(`Stopped ${activeMovie.name} at frame ${activeMovie.player.frameIndex}`)
       return
     }
     const slotMatch = /^Digit([1-9])$/.exec(event.code)
@@ -314,21 +314,17 @@ function startGame(activateAudio = false): void {
   for (const button of pressedKeys2.values()) buttons2 |= button
   while (elapsed >= gameFrameMs) {
     if (activeMovie) {
-      if (activeMovie.frameIndex < activeMovie.movie.frames.length) {
-        const frame = activeMovie.movie.frames[activeMovie.frameIndex++]
-        if (frame.power) {
-          coldBootGame()
-        } else if (frame.reset) {
-          game.reset()
-          inputHistory.recordReset()
-        }
-        game.stepWithAudio(frame.buttons, gameAudio, frame.buttons2)
-        inputHistory.recordFrame(frame.buttons, frame.buttons2)
+      const result = activeMovie.player.step(game, gameAudio, {
+        onPower: coldBootGame,
+        onReset: () => inputHistory.recordReset(),
+      })
+      if (result?.ranNmi) {
+        inputHistory.recordFrame(result.frame.buttons, result.frame.buttons2)
       }
-      if (activeMovie.frameIndex >= activeMovie.movie.frames.length) {
-        const { name, movie } = activeMovie
+      if (activeMovie.player.finished) {
+        const { name, player } = activeMovie
         activeMovie = undefined
-        showStatus(`Movie finished: ${name} (${movie.frames.length} frames)`)
+        showStatus(`Movie finished: ${name} (${player.movie.frames.length} frames)`)
       } else {
         updatePlaybackStatus()
       }

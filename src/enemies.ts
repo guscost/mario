@@ -113,6 +113,15 @@ function nearFirebarPoint(a: number, b: number): boolean {
   return Math.abs(((a - b + 0x80) & 0xff) - 0x80) < 8
 }
 
+function limitedLeftBound(screenLeftX: number): number {
+  const low = screenLeftX & 0xff
+  const page = screenLeftX >> 8
+  // OffscreenBoundsCheck LimitB (HammerBro/PiranhaPlant): C=1, adc #$38; ExtendLB: sbc #$48.
+  const added = low + 0x39
+  const sub = (added & 0xff) - 0x48 - (added > 0xff ? 0 : 1)
+  return ((page - (sub < 0 ? 1 : 0)) << 8) | (sub & 0xff)
+}
+
 function koopaBox(x: number, y: number): CollisionBox {
   return { left: x + 2, top: y + 9, right: x + 14, bottom: y + 21 }
 }
@@ -316,7 +325,7 @@ class NormalEnemy {
         return
       }
       this.falling = true
-      if (this.state === 'upsideDown') this.state = 'knocked'
+      if (this.state === 'upsideDown' || this.state === 'stunned') this.state = 'knocked'
     } else if (this.falling) {
       if (this.state === 'walking' && this.id !== Goomba && playerX !== undefined
         && (this.retainedStateOne
@@ -375,10 +384,8 @@ class NormalEnemy {
   }
 
   stomp(revivalTimer: number): void {
-    if (this.retainedStateOne) {
-      this.retainedStateOne = false
-      this.falling = false
-    }
+    this.retainedStateOne = false
+    this.falling = false
     this.state = 'stunned'
     this.intervalTimer = revivalTimer
   }
@@ -2405,7 +2412,7 @@ export class EnemySystem {
     let platformDisplacement = 0
     this.lastScreenLeftX = screenLeftX
     let screenRightX = screenLeftX + 255
-    const outsideOrdinaryBounds = (x: number) => x < screenLeftX - 0x48 || x >= screenRightX + 0x48
+    const outsideOrdinaryBounds = (x: number, leftMargin = 0x48) => x < screenLeftX - leftMargin || x >= screenRightX + 0x48
     this.frame++
     const phase = nmiFrame ?? this.frame
     const evenContactFrame = (phase & 1) === 0
@@ -2975,7 +2982,7 @@ export class EnemySystem {
             : undefined
           enemy.move(phase, playerX, random, this.randomBits[slot + 2], this.secondaryHardMode, spawnHammer)
         }
-        if (enemy.x < screenLeftX - 16 || enemy.x >= screenRightX + 0x48 || enemy.y >= 0x100) this.eraseSlot(slot)
+        if (enemy.x < limitedLeftBound(screenLeftX) || enemy.x >= screenRightX + 0x48 || enemy.y >= 0x100) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, popupAlternateOffset)
         continue
       }
@@ -3036,8 +3043,8 @@ export class EnemySystem {
       }
       if (enemy instanceof FirebarEnemy) {
         const x = enemy.x - screenLeftX
-        // ProcFirebar tests bit 3 of the packed offscreen mask, not the pivot alone.
-        if (x >= -7 && x <= 247) {
+        // ProcFirebar tests bit 3 of Enemy_OffscreenBits (bit 7 of XOffscreenBitsData): clear for 1 <= x <= 255.
+        if (x >= 1 && x <= 255) {
           this.projectEnemyX(enemy.x, screenLeftX)
           enemy.stepRotation(areaPlayer?.isFrozen ?? false)
           this.enemyGraphicsScratch = enemy.spinState >> 8
@@ -3177,7 +3184,7 @@ export class EnemySystem {
           this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox))
         }
         if (!enemy.defeated && areaPlayer) enemy.step(phase, areaPlayer)
-        if (enemy.x < screenLeftX - 0x10) this.eraseSlot(slot)
+        if (enemy.x < limitedLeftBound(screenLeftX)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, ownOffset, linked)
         continue
       }
@@ -3185,7 +3192,7 @@ export class EnemySystem {
         if (!special) this.inheritReleasedDuplicateScore(slot, enemy)
         const freezeSource = special ? areaPlayer : player
         this.enemyGraphicsScratch = enemy.id
-        if (!special && intervalTick && enemy.intervalTimer > 0) enemy.intervalTimer--
+        if (!special && (sharedIntervalTick ?? intervalTick) && enemy.intervalTimer > 0) enemy.intervalTimer--
         // RunNormalEnemies writes its sprites before checking terrain and moving.
         const sprite = enemy.sprite(screenLeftX, phase, freezeSource?.isFrozen ?? false)
         this.enemyRelativeX = sprite.x & 0xff
@@ -3215,7 +3222,7 @@ export class EnemySystem {
         // Direct slot-five dispatch checks terrain and enemy pairs before the master movement gate.
         if (special || !freezeSource?.isFrozen) {
           const beforeTerrainY = enemy.y
-          const backgroundHit = !enemy.flattened && enemy.state !== 'defeated'
+          const backgroundHit = enemy.state !== 'defeated'
             ? enemy.checkBackground(this.blocks, areaPlayer?.x, special && this.areaType === AreaType.Water) : undefined
           if (backgroundHit === 'struckBlock') {
             if (enemy.id === Goomba) this.queueSquareOneCue?.(Sfx_EnemySmack)
@@ -3231,11 +3238,12 @@ export class EnemySystem {
               this.checkPlayerContact(enemy, enemy.collisionBox, player, special)
             }
           }
-          if (!enemy.flattened && !freezeSource?.isFrozen) enemy.move(phase)
+          if (!freezeSource?.isFrozen) enemy.move(phase)
         }
         const outsideBounds = special || enemy.id === DummyEnemy
-          ? outsidePowerUpBounds(enemy.x, screenLeftX, special) : outsideOrdinaryBounds(enemy.x)
-        if (erasedByBottomMask || (!player?.isFrozen && enemy.flattened && enemy.intervalTimer === 0x0e)
+          ? outsidePowerUpBounds(enemy.x, screenLeftX, special)
+          : outsideOrdinaryBounds(enemy.x, enemy.id < PiranhaPlant ? 0x49 : 0x48)
+        if (erasedByBottomMask || (!player?.isFrozen && enemy.id === Goomba && enemy.restingShell && enemy.intervalTimer === 0x0e)
           || outsideBounds || (!special && enemy.y >= 0x100)) {
           this.eraseSlot(slot)
         } else this.composeNormalEnemyScore(slot, enemy, ownOffset, popupAlternateOffset)
@@ -3381,7 +3389,10 @@ export class EnemySystem {
           continue
         }
         if (record.kind === 'enemy' && record.id >= FirstShortFirebar && record.id <= LastShortFirebar) {
-          this.slots[slot] = new FirebarEnemy(record.id, record.x, record.y, slot)
+          const bar = new FirebarEnemy(record.id, record.x, record.y, slot)
+          const residue = this.retiredEnemyMotion[slot]
+          if (residue) bar.spinState = (residue.ySpeed & 0x1f) << 8
+          this.slots[slot] = bar
           continue
         }
         if (record.kind === 'enemy' && record.id === WarpZoneObject) {
@@ -3405,27 +3416,59 @@ export class EnemySystem {
           continue
         }
         if (record.kind === 'enemy' && record.id === RedParatroopa) {
-          this.slots[slot] = new RedParatroopaEnemy(record.x, record.y)
+          const troopa = new RedParatroopaEnemy(record.x, record.y)
+          const residue = this.retiredEnemyMotion[slot]
+          if (residue) {
+            troopa.xPositionFraction = residue.xPositionFraction
+            troopa.yPositionFraction = residue.yPositionFraction
+          }
+          this.slots[slot] = troopa
           continue
         }
         if (record.kind === 'enemy' && record.id === GreenParatroopaJump) {
-          this.slots[slot] = new BouncingParatroopaEnemy(record.x, record.y)
+          const troopa = new BouncingParatroopaEnemy(record.x, record.y)
+          const residue = this.retiredEnemyMotion[slot]
+          if (residue) {
+            troopa.xPositionFraction = residue.xPositionFraction
+            troopa.yPositionFraction = residue.yPositionFraction
+            troopa.ySpeed = residue.ySpeed
+            troopa.yMoveForce = residue.yMoveForce
+          }
+          this.slots[slot] = troopa
           continue
         }
         if (record.kind === 'enemy' && record.id === GreenParatroopaFly) {
-          this.slots[slot] = new FlyingParatroopaEnemy(record.x, record.y)
+          const troopa = new FlyingParatroopaEnemy(record.x, record.y)
+          const residue = this.retiredEnemyMotion[slot]
+          if (residue) {
+            troopa.xPositionFraction = residue.xPositionFraction
+            troopa.yPositionFraction = residue.yPositionFraction
+          }
+          this.slots[slot] = troopa
           continue
         }
         const id = record.id === Goomba && this.primaryHardMode ? BuzzyBeetle : record.id
         if (id !== Goomba && id !== GreenKoopa && id !== RedKoopa && id !== BuzzyBeetle) continue
         if (record.kind === 'enemy') {
-          this.slots[slot] = new NormalEnemy(id, record.x, record.y + 8, this.normalWalkingSpeed)
+          const spawned = new NormalEnemy(id, record.x, record.y + 8, this.normalWalkingSpeed)
+          const residue = this.retiredEnemyMotion[slot]
+          if (residue) {
+            spawned.xPositionFraction = residue.xPositionFraction
+            spawned.yPositionFraction = residue.yPositionFraction
+          }
+          this.slots[slot] = spawned
         } else {
           let count = 0
           for (let i = 0; i < ORDINARY_ENEMY_SLOTS && count < record.count; i++) {
             if (this.slots[i] !== undefined) continue
             this.fireballBoxMasked[i] = 1
-            this.slots[i] = new NormalEnemy(id, screenRightX + count * 0x18, record.y + 8, this.normalWalkingSpeed)
+            const spawned = new NormalEnemy(id, screenRightX + count * 0x18, record.y + 8, this.normalWalkingSpeed)
+            const residue = this.retiredEnemyMotion[i]
+            if (residue) {
+              spawned.xPositionFraction = residue.xPositionFraction
+              spawned.yPositionFraction = residue.yPositionFraction
+            }
+            this.slots[i] = spawned
             count++
           }
         }
@@ -3459,6 +3502,8 @@ export class EnemySystem {
     }
     this.unreservedFirebarTails.delete(duplicateSlot)
     const bar = new FirebarEnemy(LongFirebar, x, y, slot, duplicateSlot, tail)
+    const residue = this.retiredEnemyMotion[slot]
+    if (residue) bar.spinState = (residue.ySpeed & 0x1f) << 8
     bar.bowserRear = rear
     return bar
   }
@@ -4511,17 +4556,21 @@ export class EnemySystem {
         x: enemy.x, y: enemy.y,
       }
     } else if (typeof enemy === 'object' && 'x' in enemy && 'y' in enemy) {
-      const xSpeed = 'xSpeed' in enemy ? enemy.xSpeed : 0
+      const previous = this.retiredEnemyMotion[slot]
+      const xSpeed = enemy instanceof FirebarEnemy ? signedByte(enemy.spinState & 0xff)
+        : 'xSpeed' in enemy ? enemy.xSpeed : previous?.xSpeed ?? 0
+      const ySpeed = enemy instanceof FirebarEnemy ? ((enemy.spinState >> 8) & 0x1f)
+        : 'ySpeed' in enemy ? enemy.ySpeed : previous?.ySpeed ?? 0
       const boundBoxControl = 'boundBoxControl' in enemy ? enemy.boundBoxControl
         : enemy instanceof RetainerEnemy || enemy instanceof Vine ? 0
         : enemy instanceof BowserEnemy || enemy instanceof OccupiedBowserRear ? 10
         : enemy instanceof HammerBroEnemy ? 11 : 9
       this.retiredEnemyMotion[slot] = {
         x: enemy.x, y: enemy.y, xSpeed, boundBoxControl,
-        xPositionFraction: 'xPositionFraction' in enemy ? enemy.xPositionFraction : 0,
-        yPositionFraction: 'yPositionFraction' in enemy ? enemy.yPositionFraction : 0,
-        ySpeed: 'ySpeed' in enemy ? enemy.ySpeed : 0,
-        yMoveForce: 'yMoveForce' in enemy ? enemy.yMoveForce : 0,
+        xPositionFraction: 'xPositionFraction' in enemy ? enemy.xPositionFraction : previous?.xPositionFraction ?? 0,
+        yPositionFraction: 'yPositionFraction' in enemy ? enemy.yPositionFraction : previous?.yPositionFraction ?? 0,
+        ySpeed,
+        yMoveForce: 'yMoveForce' in enemy ? enemy.yMoveForce : previous?.yMoveForce ?? 0,
         movingDirection: enemy instanceof FlyingCheepCheepEnemy && enemy.retainedDirection !== undefined ? enemy.retainedDirection
           : koopa?.movingDirection ?? ('movingDirection' in enemy ? enemy.movingDirection : xSpeed < 0 ? Left_Dir : Right_Dir),
       }
@@ -4570,6 +4619,7 @@ export class EnemySystem {
     if (this.areaType === AreaType.Water) {
       player.takeEnemyHit()
     } else if (enemy.restingShell || enemy.state === 'knocked') {
+      if (enemy.id === Goomba) return
       enemy.kick(player.x)
       const scoreIndex = enemy.intervalTimer < 3 ? KICK_POINTS[enemy.intervalTimer] : 3 + player.stompChain
       this.queuePoints(enemy, scoreIndex, enemy.y, popupX)
