@@ -7,13 +7,13 @@ const VISIBLE_SCANLINES = 240
 
 export const SPRITE_ZERO_ENTRY = { oamOffset: 0, y: 0x18 } as const
 
-export function evaluateSpriteScanlines(entries: readonly SpriteEntry[]): Uint8Array {
+export function evaluateSpriteScanlines(entries: readonly SpriteEntry[], maxSpritesPerScanline = 8): Uint8Array {
   const admitted = new Uint8Array(64)
   const counts = new Uint8Array(VISIBLE_SCANLINES)
   for (const { oamOffset, y } of entries.slice().sort((a, b) => a.oamOffset - b.oamOffset)) {
     for (let row = 0; row < 8 && y + row < counts.length; row++) {
       const scanline = y + row
-      if (scanline < 0 || counts[scanline] === 8) continue
+      if (scanline < 0 || (maxSpritesPerScanline > 0 && counts[scanline] >= maxSpritesPerScanline)) continue
       counts[scanline]++
       admitted[oamOffset >> 2] |= 1 << row
     }

@@ -1739,11 +1739,18 @@
     return POWER_ON_BOOT_FRAMES;
   }
   var MoviePlayer = class {
-    constructor(movie) {
+    constructor(movie, options = {}) {
       this.frameIndex = 0;
       this.movie = movie;
-      this.bootFrames = movieBootFrames(movie.header);
+      this.bootFrames = options.bootFrames !== void 0 ? Math.max(0, Math.floor(options.bootFrames)) : movieBootFrames(movie.header);
+      this.areaInitLagFrames = options.areaInitLagFrames !== void 0 ? Math.max(0, Math.floor(options.areaInitLagFrames)) : 1;
       this.lagFramesRemaining = this.bootFrames;
+    }
+    get resolvedBootFrames() {
+      return this.bootFrames;
+    }
+    get resolvedAreaInitLagFrames() {
+      return this.areaInitLagFrames;
     }
     get finished() {
       return this.frameIndex >= this.movie.frames.length;
@@ -1769,8 +1776,8 @@
       } else {
         game.step(frame.buttons, false, frame.buttons2);
       }
-      if (game.initializedAreaOnLastStep) {
-        this.lagFramesRemaining = 1;
+      if (game.initializedAreaOnLastStep && this.areaInitLagFrames > 0) {
+        this.lagFramesRemaining = this.areaInitLagFrames;
       }
       return { frame, ranNmi: true };
     }
@@ -10412,6 +10419,18 @@
       }
     }
   };
+  function formatRandomRegisterHex(bytes) {
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  function parseRandomRegisterHex(hex) {
+    const cleaned = hex.trim().replace(/^0x/i, "").replace(/[\s_-]+/g, "");
+    if (!/^[0-9a-f]{14}$/i.test(cleaned)) return void 0;
+    const bytes = new Uint8Array(7);
+    for (let i = 0; i < 7; i++) {
+      bytes[i] = Number.parseInt(cleaned.slice(i * 2, i * 2 + 2), 16);
+    }
+    return bytes;
+  }
   var WorldOneGame = class {
     constructor(initialArea, areaSources = availableAreaData) {
       this.initialArea = initialArea;
@@ -10630,13 +10649,31 @@
     get initializedAreaOnLastStep() {
       return this.areaInitializedSinceStep;
     }
+    get frameCounterValue() {
+      return this.frameCounter;
+    }
+    get intervalControlValue() {
+      return this.intervalControl;
+    }
+    get randomRegisterHex() {
+      return formatRandomRegisterHex(this.randomRegister);
+    }
     /** Sets post-InitializeGame title state right before the first ScreenRoutines NMI on hardware power-on. */
-    preparePowerOnTitle() {
+    preparePowerOnTitle(options = {}) {
       this.screen = "title";
-      this.intervalControl = INTERVAL_TIMER_RELOAD;
-      this.frameCounter = 0;
-      this.randomRegister.set(createRandomRegister());
-      advanceRandomRegister(this.randomRegister);
+      const ic = options.intervalControl ?? INTERVAL_TIMER_RELOAD;
+      this.intervalControl = Math.max(0, Math.min(INTERVAL_TIMER_RELOAD, Math.floor(ic)));
+      this.frameCounter = (options.frameCounter ?? 0) & 255;
+      const seed = createRandomRegister();
+      if (options.prngSeed) {
+        seed.set(options.prngSeed.subarray(0, seed.length));
+      }
+      this.randomRegister.set(seed);
+      const shifts = Math.max(0, Math.floor(options.prngInitialShifts ?? 1));
+      for (let i = 0; i < shifts; i++) {
+        advanceRandomRegister(this.randomRegister);
+      }
+      this._worldSelectUnlocked = options.worldSelectUnlocked === true;
       this.areaInitializedSinceStep = false;
     }
     advance(buttons, buttons2 = 0) {
@@ -11155,6 +11192,50 @@
   // src/quicksave.ts
   var QUICKSAVE_SLOT_COUNT = 9;
   var STORAGE_KEY_PREFIX = "smb-quicksave-slot-";
+  function serializeBootOptions(options) {
+    if (!options) return void 0;
+    const out = {};
+    if (options.intervalControl !== void 0) out.intervalControl = options.intervalControl;
+    if (options.frameCounter !== void 0) out.frameCounter = options.frameCounter;
+    if (options.prngSeed !== void 0) out.prngSeedHex = formatRandomRegisterHex(options.prngSeed);
+    if (options.prngInitialShifts !== void 0) out.prngInitialShifts = options.prngInitialShifts;
+    if (options.worldSelectUnlocked !== void 0) out.worldSelectUnlocked = options.worldSelectUnlocked;
+    return Object.keys(out).length > 0 ? out : void 0;
+  }
+  function deserializeBootOptions(serialized) {
+    if (!serialized) return void 0;
+    const out = {};
+    if (serialized.intervalControl !== void 0) out.intervalControl = serialized.intervalControl;
+    if (serialized.frameCounter !== void 0) out.frameCounter = serialized.frameCounter;
+    if (serialized.prngSeedHex !== void 0) {
+      const parsed = parseRandomRegisterHex(serialized.prngSeedHex);
+      if (parsed) out.prngSeed = parsed;
+    }
+    if (serialized.prngInitialShifts !== void 0) out.prngInitialShifts = serialized.prngInitialShifts;
+    if (serialized.worldSelectUnlocked !== void 0) out.worldSelectUnlocked = serialized.worldSelectUnlocked;
+    return out;
+  }
+  function parseSerializedBootOptions(raw) {
+    if (!raw || typeof raw !== "object") return void 0;
+    const record = raw;
+    const out = {};
+    if (typeof record.intervalControl === "number" && Number.isFinite(record.intervalControl)) {
+      out.intervalControl = Math.floor(record.intervalControl);
+    }
+    if (typeof record.frameCounter === "number" && Number.isFinite(record.frameCounter)) {
+      out.frameCounter = Math.floor(record.frameCounter);
+    }
+    if (typeof record.prngSeedHex === "string" && parseRandomRegisterHex(record.prngSeedHex)) {
+      out.prngSeedHex = record.prngSeedHex.trim().toLowerCase();
+    }
+    if (typeof record.prngInitialShifts === "number" && Number.isFinite(record.prngInitialShifts)) {
+      out.prngInitialShifts = Math.floor(record.prngInitialShifts);
+    }
+    if (typeof record.worldSelectUnlocked === "boolean") {
+      out.worldSelectUnlocked = record.worldSelectUnlocked;
+    }
+    return Object.keys(out).length > 0 ? out : void 0;
+  }
   function quicksaveStorageKey(slot) {
     if (!Number.isInteger(slot) || slot < 1 || slot > QUICKSAVE_SLOT_COUNT) {
       throw new RangeError(`Quicksave slot must be an integer between 1 and ${QUICKSAVE_SLOT_COUNT}.`);
@@ -11185,15 +11266,16 @@
         this.entries.push("R");
       }
     }
-    clear(powerOnBoot = false) {
+    clear(powerOnBoot = false, bootOptions) {
       this.entries = [];
       this.totalFrames = 0;
       this.powerOnBoot = powerOnBoot;
+      this.bootOptions = powerOnBoot ? serializeBootOptions(bootOptions) : void 0;
     }
     cloneEntries() {
       return this.entries.map((entry) => entry === "R" ? "R" : [entry[0], entry[1]]);
     }
-    restore(entries, powerOnBoot = false) {
+    restore(entries, powerOnBoot = false, bootOptions) {
       this.entries = entries.map((entry) => entry === "R" ? "R" : [entry[0], entry[1]]);
       let frames = 0;
       for (const entry of this.entries) {
@@ -11201,6 +11283,7 @@
       }
       this.totalFrames = frames;
       this.powerOnBoot = powerOnBoot;
+      this.bootOptions = powerOnBoot ? bootOptions : void 0;
     }
   };
   function parseQuicksaveData(raw) {
@@ -11231,6 +11314,7 @@
       }
       throw new Error("Corrupt quicksave input history.");
     }
+    const bootOptions = parseSerializedBootOptions(record.bootOptions);
     return {
       version: 1,
       frames: totalFrames,
@@ -11238,6 +11322,7 @@
       world: typeof record.world === "number" ? record.world : 0,
       level: typeof record.level === "number" ? record.level : 0,
       ...record.powerOnBoot === true ? { powerOnBoot: true } : {},
+      ...bootOptions ? { bootOptions } : {},
       entries
     };
   }
@@ -11249,6 +11334,7 @@
       world: meta.world,
       level: meta.level,
       ...history.powerOnBoot ? { powerOnBoot: true } : {},
+      ...history.powerOnBoot && history.bootOptions ? { bootOptions: history.bootOptions } : {},
       entries: history.cloneEntries()
     };
     storage.setItem(quicksaveStorageKey(slot), JSON.stringify(data));
@@ -11261,7 +11347,7 @@
   }
   function replayQuicksave(data, titleArea, areaTracks, eventTracks) {
     const game = new WorldOneGame(titleArea);
-    if (data.powerOnBoot) game.preparePowerOnTitle();
+    if (data.powerOnBoot) game.preparePowerOnTitle(deserializeBootOptions(data.bootOptions));
     else game.screen = "title";
     const audio = new GameAudio(areaTracks, eventTracks);
     for (const entry of data.entries) {
@@ -12027,13 +12113,13 @@
   // src/spriteEvaluation.ts
   var VISIBLE_SCANLINES = 240;
   var SPRITE_ZERO_ENTRY = { oamOffset: 0, y: 24 };
-  function evaluateSpriteScanlines(entries) {
+  function evaluateSpriteScanlines(entries, maxSpritesPerScanline = 8) {
     const admitted = new Uint8Array(64);
     const counts = new Uint8Array(VISIBLE_SCANLINES);
     for (const { oamOffset, y } of entries.slice().sort((a, b) => a.oamOffset - b.oamOffset)) {
       for (let row = 0; row < 8 && y + row < counts.length; row++) {
         const scanline = y + row;
-        if (scanline < 0 || counts[scanline] === 8) continue;
+        if (scanline < 0 || maxSpritesPerScanline > 0 && counts[scanline] >= maxSpritesPerScanline) continue;
         counts[scanline]++;
         admitted[oamOffset >> 2] |= 1 << row;
       }
@@ -12075,6 +12161,8 @@
   }
 
   // src/index.ts
+  var PAL_FRAME_RATE = 50.007;
+  var DEFAULT_PRNG_SEED_HEX = "a5000000000000";
   var canvas = document.getElementById("game");
   var ctx = canvas.getContext("2d");
   var gameContainer = document.getElementById("game-container");
@@ -12084,6 +12172,39 @@
   var romError = document.getElementById("rom-error");
   var movieFileInput = document.getElementById("movie-file-input");
   var statusMessage = document.getElementById("status-message");
+  var liveRegistersEl = document.getElementById("live-registers");
+  var paramFrameRate = document.getElementById("param-frame-rate");
+  var paramFpsNtsc = document.getElementById("param-fps-ntsc");
+  var paramFpsPal = document.getElementById("param-fps-pal");
+  var paramSpeed = document.getElementById("param-speed");
+  var paramSpriteLimit = document.getElementById("param-sprite-limit");
+  var paramBootMode = document.getElementById("param-boot-mode");
+  var paramBootFrames = document.getElementById("param-boot-frames");
+  var paramAreaInitLag = document.getElementById("param-area-init-lag");
+  var paramIntervalControl = document.getElementById("param-interval-control");
+  var paramFrameCounter = document.getElementById("param-frame-counter");
+  var paramPrngSeed = document.getElementById("param-prng-seed");
+  var paramPrngRandom = document.getElementById("param-prng-random");
+  var paramPrngShifts = document.getElementById("param-prng-shifts");
+  var paramWorldSelect = document.getElementById("param-world-select");
+  var paramApplyBoot = document.getElementById("param-apply-boot");
+  var paramReplayMovie = document.getElementById("param-replay-movie");
+  var paramResetDefaults = document.getElementById("param-reset-defaults");
+  function isFormControlTarget(target) {
+    return target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
+  }
+  function clampInt(raw, fallback, min, max) {
+    if (raw === void 0) return fallback;
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(min, Math.min(max, parsed));
+  }
+  function clampFloat(raw, fallback, min, max) {
+    if (raw === void 0) return fallback;
+    const parsed = Number.parseFloat(raw);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(min, Math.min(max, parsed));
+  }
   var scriptSrc = document.currentScript?.src;
   var defaultRomUrl = new URL("smb.nes", scriptSrc || window.location.href).href;
   var AreaPaletteData = [WaterPaletteData, GroundPaletteData, UndergroundPaletteData, CastlePaletteData];
@@ -12122,7 +12243,6 @@
     ["Numpad0", Start_Button],
     ["NumpadDecimal", Select_Button]
   ]);
-  var gameFrameMs = 1e3 / NTSC_FRAME_RATE;
   var started = false;
   function startGame(activateAudio = false) {
     if (started) return;
@@ -12170,8 +12290,51 @@
     const hud = { nametable: statusBar, tileRows: 4 };
     const inputHistory = new InputHistory();
     let activeMovie;
+    let lastLoadedMovie;
     let statusTimeout;
     let lastStatusText = "";
+    let lastRegisterText = "";
+    const playerConfig = {
+      frameRate: NTSC_FRAME_RATE,
+      playbackSpeed: 1,
+      maxSpritesPerScanline: 8
+    };
+    function readBootOptions() {
+      const parsedSeed = paramPrngSeed ? parseRandomRegisterHex(paramPrngSeed.value) : void 0;
+      paramPrngSeed?.classList.toggle("invalid", paramPrngSeed.value.trim().length > 0 && parsedSeed === void 0);
+      return {
+        intervalControl: clampInt(paramIntervalControl?.value, INTERVAL_TIMER_RELOAD, 0, INTERVAL_TIMER_RELOAD),
+        frameCounter: clampInt(paramFrameCounter?.value, 0, 0, 255),
+        prngSeed: parsedSeed,
+        prngInitialShifts: clampInt(paramPrngShifts?.value, 1, 0, 32),
+        worldSelectUnlocked: paramWorldSelect?.checked === true
+      };
+    }
+    function readMovieOptions() {
+      const manualBoot = paramBootMode?.value === "manual";
+      return {
+        bootFrames: manualBoot ? clampInt(paramBootFrames?.value, 7, 0, 32) : void 0,
+        areaInitLagFrames: clampInt(paramAreaInitLag?.value, 1, 0, 4)
+      };
+    }
+    function syncLiveConfigFromInputs() {
+      playerConfig.frameRate = clampFloat(paramFrameRate?.value, NTSC_FRAME_RATE, 1, 240);
+      playerConfig.playbackSpeed = clampFloat(paramSpeed?.value, 1, 0.1, 16);
+      playerConfig.maxSpritesPerScanline = clampInt(paramSpriteLimit?.value, 8, 0, 64);
+      if (paramBootFrames && paramBootMode) {
+        paramBootFrames.disabled = paramBootMode.value !== "manual";
+      }
+    }
+    function updateRegisterReadout() {
+      if (!liveRegistersEl) return;
+      const moviePart = activeMovie ? `Movie: ${activeMovie.player.frameIndex}/${activeMovie.player.movie.frames.length} (boot=${activeMovie.player.resolvedBootFrames}, lag=${activeMovie.player.resolvedAreaInitLagFrames})` : "Movie: idle";
+      const text = `World ${game.worldNumber + 1}-${game.levelNumber + 1} \xB7 Screen: ${game.screen} \xB7 FC($09): ${game.frameCounterValue} \xB7 IC($077f): ${game.intervalControlValue} \xB7 PRNG: ${game.randomRegisterHex} \xB7 ${moviePart}`;
+      if (text !== lastRegisterText) {
+        liveRegistersEl.textContent = text;
+        lastRegisterText = text;
+      }
+    }
+    syncLiveConfigFromInputs();
     function updatePlaybackStatus() {
       if (!statusMessage || !activeMovie || statusTimeout !== void 0) return;
       const text = `Playing ${activeMovie.name} (${activeMovie.player.frameIndex} / ${activeMovie.player.movie.frames.length}) \xB7 Esc to stop`;
@@ -12218,14 +12381,14 @@
       displayedPlayerName = void 0;
       displayedScreen = void 0;
     }
-    function coldBootGame() {
+    function coldBootGame(bootOptions = readBootOptions()) {
       const nextGame = new WorldOneGame(titleArea);
-      nextGame.preparePowerOnTitle();
+      nextGame.preparePowerOnTitle(bootOptions);
       const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks);
       nextAudio.transferAudioContextFrom(gameAudio);
       game = nextGame;
       gameAudio = nextAudio;
-      inputHistory.clear(true);
+      inputHistory.clear(true, bootOptions);
       syncRendererState();
     }
     function stopMovie(message) {
@@ -12233,16 +12396,24 @@
       activeMovie = void 0;
       showStatus(message ?? "");
     }
+    function startMoviePlayback(name, movie) {
+      const bootOptions = readBootOptions();
+      const movieOptions = readMovieOptions();
+      coldBootGame(bootOptions);
+      const player = new MoviePlayer(movie, movieOptions);
+      activeMovie = { name, player };
+      lastLoadedMovie = { name, movie };
+      if (paramReplayMovie) paramReplayMovie.disabled = false;
+      elapsed = 0;
+      previousFrameTime = performance.now();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      showStatus(`Playing ${name} (0 / ${movie.frames.length}) \xB7 Esc to stop`, { persist: true });
+    }
     async function handleMovieFile(file) {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const movie = await parseMovieFile(bytes, file.name);
-        coldBootGame();
-        activeMovie = { name: file.name, player: new MoviePlayer(movie) };
-        elapsed = 0;
-        previousFrameTime = performance.now();
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        showStatus(`Playing ${file.name} (0 / ${movie.frames.length}) \xB7 Esc to stop`, { persist: true });
+        startMoviePlayback(file.name, movie);
       } catch (error) {
         showStatus(error instanceof Error ? error.message : "Failed to load movie file.", { error: true });
       }
@@ -12270,7 +12441,7 @@
         replayed.audio.transferAudioContextFrom(gameAudio);
         game = replayed.game;
         gameAudio = replayed.audio;
-        inputHistory.restore(saved.entries, saved.powerOnBoot === true);
+        inputHistory.restore(saved.entries, saved.powerOnBoot === true, saved.bootOptions);
         syncRendererState();
         elapsed = 0;
         previousFrameTime = performance.now();
@@ -12297,9 +12468,74 @@
       const file = event.dataTransfer?.files?.[0];
       if (file) void handleMovieFile(file);
     });
+    paramFrameRate?.addEventListener("change", syncLiveConfigFromInputs);
+    paramFpsNtsc?.addEventListener("click", () => {
+      if (paramFrameRate) paramFrameRate.value = NTSC_FRAME_RATE.toFixed(4);
+      syncLiveConfigFromInputs();
+    });
+    paramFpsPal?.addEventListener("click", () => {
+      if (paramFrameRate) paramFrameRate.value = PAL_FRAME_RATE.toFixed(4);
+      syncLiveConfigFromInputs();
+    });
+    paramSpeed?.addEventListener("change", syncLiveConfigFromInputs);
+    paramSpriteLimit?.addEventListener("change", syncLiveConfigFromInputs);
+    paramBootMode?.addEventListener("change", syncLiveConfigFromInputs);
+    paramPrngSeed?.addEventListener("input", () => {
+      const valid = parseRandomRegisterHex(paramPrngSeed.value) !== void 0;
+      paramPrngSeed.classList.toggle("invalid", !valid);
+    });
+    paramPrngRandom?.addEventListener("click", () => {
+      const bytes = new Uint8Array(7);
+      crypto.getRandomValues(bytes);
+      if (paramPrngSeed) {
+        paramPrngSeed.value = formatRandomRegisterHex(bytes);
+        paramPrngSeed.classList.remove("invalid");
+      }
+    });
+    paramApplyBoot?.addEventListener("click", () => {
+      if (paramPrngSeed && parseRandomRegisterHex(paramPrngSeed.value) === void 0) {
+        paramPrngSeed.classList.add("invalid");
+        showStatus("Invalid PRNG seed: enter 14 hex digits (7 bytes).", { error: true });
+        return;
+      }
+      stopMovie();
+      coldBootGame(readBootOptions());
+      elapsed = 0;
+      previousFrameTime = performance.now();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      showStatus("Cold booted with updated hardware parameters");
+    });
+    paramReplayMovie?.addEventListener("click", () => {
+      if (!lastLoadedMovie) return;
+      if (paramPrngSeed && parseRandomRegisterHex(paramPrngSeed.value) === void 0) {
+        paramPrngSeed.classList.add("invalid");
+        showStatus("Invalid PRNG seed: enter 14 hex digits (7 bytes).", { error: true });
+        return;
+      }
+      startMoviePlayback(lastLoadedMovie.name, lastLoadedMovie.movie);
+    });
+    paramResetDefaults?.addEventListener("click", () => {
+      if (paramFrameRate) paramFrameRate.value = NTSC_FRAME_RATE.toFixed(4);
+      if (paramSpeed) paramSpeed.value = "1";
+      if (paramSpriteLimit) paramSpriteLimit.value = "8";
+      if (paramBootMode) paramBootMode.value = "auto";
+      if (paramBootFrames) paramBootFrames.value = "7";
+      if (paramAreaInitLag) paramAreaInitLag.value = "1";
+      if (paramIntervalControl) paramIntervalControl.value = String(INTERVAL_TIMER_RELOAD);
+      if (paramFrameCounter) paramFrameCounter.value = "0";
+      if (paramPrngSeed) {
+        paramPrngSeed.value = DEFAULT_PRNG_SEED_HEX;
+        paramPrngSeed.classList.remove("invalid");
+      }
+      if (paramPrngShifts) paramPrngShifts.value = "1";
+      if (paramWorldSelect) paramWorldSelect.checked = false;
+      syncLiveConfigFromInputs();
+      showStatus("Restored NES hardware defaults");
+    });
     const pressedKeys = /* @__PURE__ */ new Map();
     const pressedKeys2 = /* @__PURE__ */ new Map();
     window.addEventListener("keydown", (event) => {
+      if (isFormControlTarget(event.target)) return;
       const button = keyButtons.get(event.code) ?? numpadButtons.get(event.code);
       if (button === void 0 || event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
@@ -12315,6 +12551,10 @@
     });
     window.addEventListener("keydown", (event) => {
       if (event.repeat || event.altKey || event.metaKey) return;
+      if (isFormControlTarget(event.target)) {
+        if (event.code === "Escape" && event.target instanceof HTMLElement) event.target.blur();
+        return;
+      }
       if (event.code === "KeyR" && !event.ctrlKey) {
         event.preventDefault();
         stopMovie();
@@ -12354,16 +12594,18 @@
     let previousFrameTime = performance.now();
     let elapsed = 0;
     function loop(now) {
-      elapsed += Math.min(now - previousFrameTime, 5 * gameFrameMs);
+      const effectiveFrameMs = 1e3 / (playerConfig.frameRate * playerConfig.playbackSpeed);
+      const maxCatchUpFrames = Math.max(5, Math.ceil(5 * playerConfig.playbackSpeed));
+      elapsed += Math.min(now - previousFrameTime, maxCatchUpFrames * effectiveFrameMs);
       previousFrameTime = now;
       let buttons = 0;
       let buttons2 = 0;
       for (const button of pressedKeys.values()) buttons |= button;
       for (const button of pressedKeys2.values()) buttons2 |= button;
-      while (elapsed >= gameFrameMs) {
+      while (elapsed >= effectiveFrameMs) {
         if (activeMovie) {
           const result = activeMovie.player.step(game, gameAudio, {
-            onPower: coldBootGame,
+            onPower: () => coldBootGame(readBootOptions()),
             onReset: () => inputHistory.recordReset()
           });
           if (result?.ranNmi) {
@@ -12380,7 +12622,7 @@
           game.stepWithAudio(buttons, gameAudio, buttons2);
           inputHistory.recordFrame(buttons, buttons2);
         }
-        elapsed -= gameFrameMs;
+        elapsed -= effectiveFrameMs;
       }
       const nextHud = game.displayHud;
       if (statusValues.score !== nextHud.score || statusValues.coins !== nextHud.coins || statusValues.time !== nextHud.time || statusValues.levelNumber !== nextHud.levelNumber || statusValues.worldNumber !== nextHud.worldNumber || statusValues.playerName !== nextHud.playerName) {
@@ -12388,6 +12630,7 @@
         renderStatusBar(statusBar, statusValues);
       }
       renderGame();
+      updateRegisterReadout();
       requestAnimationFrame(loop);
     }
     function renderGame() {
@@ -12538,7 +12781,7 @@
         ...pickupScore ? spritePairEntries(pickupScore.oamOffset, pickupScore.y) : [],
         ...castleEndTask === void 0 ? jumpingCoinSprites.flatMap((coin) => spritePairEntries(coin.oamOffset, coin.y, coin.y + (coin.spinFrame === void 0 ? 0 : 8))) : [],
         ...castleEndTask === void 0 ? hammerSprites.flatMap((hammer) => spritePairEntries(hammer.oamOffset, ...hammerTileYs(hammer.y, hammer.pose)).filter(({ oamOffset }) => !flagOverwrites(oamOffset))) : []
-      ]);
+      ], playerConfig.maxSpritesPerScanline);
       const tileScanlines = (offset) => offset === void 0 ? void 0 : admitted[offset >> 2];
       const pairScanlines = (offset) => offset === void 0 ? void 0 : [admitted[offset >> 2], admitted[offset + 4 >> 2]];
       if (castleEndTask === void 0) {

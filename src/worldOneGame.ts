@@ -1286,6 +1286,33 @@ interface AreaHandoff {
 type IntermissionCard = 'areaIntro' | 'timeUp' | 'retry' | 'gameOver'
 type PlayfieldView = 'background' | 'full'
 
+export interface PowerOnBootOptions {
+  /** Initial IntervalTimerControl ($077f, 0..20). Hardware default after InitializeGame NMI: 20. */
+  intervalControl?: number
+  /** Initial FrameCounter ($09, 0..255). Hardware default: 0. */
+  frameCounter?: number
+  /** Initial 7-byte PseudoRandomBitReg ($07a7-$07ad) before boot NMI shifts. Hardware default: [0xa5,0,0,0,0,0,0]. */
+  prngSeed?: Uint8Array
+  /** Number of LFSR advances run during boot before the first ScreenRoutines NMI. Hardware default: 1. */
+  prngInitialShifts?: number
+  /** Whether World Select (Hard Mode / B-button world select) starts unlocked. Default: false. */
+  worldSelectUnlocked?: boolean
+}
+
+export function formatRandomRegisterHex(bytes: Uint8Array): string {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function parseRandomRegisterHex(hex: string): Uint8Array | undefined {
+  const cleaned = hex.trim().replace(/^0x/i, '').replace(/[\s_-]+/g, '')
+  if (!/^[0-9a-f]{14}$/i.test(cleaned)) return undefined
+  const bytes = new Uint8Array(7)
+  for (let i = 0; i < 7; i++) {
+    bytes[i] = Number.parseInt(cleaned.slice(i * 2, i * 2 + 2), 16)
+  }
+  return bytes
+}
+
 export class WorldOneGame {
   lives = 3
   levelNumber = Level1
@@ -1548,13 +1575,34 @@ export class WorldOneGame {
     return this.areaInitializedSinceStep
   }
 
+  get frameCounterValue(): number {
+    return this.frameCounter
+  }
+
+  get intervalControlValue(): number {
+    return this.intervalControl
+  }
+
+  get randomRegisterHex(): string {
+    return formatRandomRegisterHex(this.randomRegister)
+  }
+
   /** Sets post-InitializeGame title state right before the first ScreenRoutines NMI on hardware power-on. */
-  preparePowerOnTitle(): void {
+  preparePowerOnTitle(options: PowerOnBootOptions = {}): void {
     this.screen = 'title'
-    this.intervalControl = INTERVAL_TIMER_RELOAD
-    this.frameCounter = 0
-    this.randomRegister.set(createRandomRegister())
-    advanceRandomRegister(this.randomRegister)
+    const ic = options.intervalControl ?? INTERVAL_TIMER_RELOAD
+    this.intervalControl = Math.max(0, Math.min(INTERVAL_TIMER_RELOAD, Math.floor(ic)))
+    this.frameCounter = (options.frameCounter ?? 0) & 0xff
+    const seed = createRandomRegister()
+    if (options.prngSeed) {
+      seed.set(options.prngSeed.subarray(0, seed.length))
+    }
+    this.randomRegister.set(seed)
+    const shifts = Math.max(0, Math.floor(options.prngInitialShifts ?? 1))
+    for (let i = 0; i < shifts; i++) {
+      advanceRandomRegister(this.randomRegister)
+    }
+    this._worldSelectUnlocked = options.worldSelectUnlocked === true
     this.areaInitializedSinceStep = false
   }
 

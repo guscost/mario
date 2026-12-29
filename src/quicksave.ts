@@ -2,13 +2,26 @@ import type { ResolvedAreaData } from './areaPointer'
 import type { AreaMusicTrack, EventMusicTrack, Silence } from './constants/bitmasks'
 import { GameAudio } from './gameAudio'
 import type { MusicData } from './musicSequencer'
-import { WorldOneGame } from './worldOneGame'
+import {
+  formatRandomRegisterHex,
+  parseRandomRegisterHex,
+  WorldOneGame,
+  type PowerOnBootOptions,
+} from './worldOneGame'
 
 export const QUICKSAVE_SLOT_COUNT = 9
 const STORAGE_KEY_PREFIX = 'smb-quicksave-slot-'
 
 // Each entry is either [packedButtons, frameCount] (low byte = P1, high byte = P2) or 'R' for a warm reset.
 export type HistoryEntry = [number, number] | 'R'
+
+export interface SerializedPowerOnBootOptions {
+  intervalControl?: number
+  frameCounter?: number
+  prngSeedHex?: string
+  prngInitialShifts?: number
+  worldSelectUnlocked?: boolean
+}
 
 export interface QuicksaveData {
   version: 1
@@ -17,7 +30,55 @@ export interface QuicksaveData {
   world: number
   level: number
   powerOnBoot?: boolean
+  bootOptions?: SerializedPowerOnBootOptions
   entries: HistoryEntry[]
+}
+
+function serializeBootOptions(options?: PowerOnBootOptions): SerializedPowerOnBootOptions | undefined {
+  if (!options) return undefined
+  const out: SerializedPowerOnBootOptions = {}
+  if (options.intervalControl !== undefined) out.intervalControl = options.intervalControl
+  if (options.frameCounter !== undefined) out.frameCounter = options.frameCounter
+  if (options.prngSeed !== undefined) out.prngSeedHex = formatRandomRegisterHex(options.prngSeed)
+  if (options.prngInitialShifts !== undefined) out.prngInitialShifts = options.prngInitialShifts
+  if (options.worldSelectUnlocked !== undefined) out.worldSelectUnlocked = options.worldSelectUnlocked
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function deserializeBootOptions(serialized?: SerializedPowerOnBootOptions): PowerOnBootOptions | undefined {
+  if (!serialized) return undefined
+  const out: PowerOnBootOptions = {}
+  if (serialized.intervalControl !== undefined) out.intervalControl = serialized.intervalControl
+  if (serialized.frameCounter !== undefined) out.frameCounter = serialized.frameCounter
+  if (serialized.prngSeedHex !== undefined) {
+    const parsed = parseRandomRegisterHex(serialized.prngSeedHex)
+    if (parsed) out.prngSeed = parsed
+  }
+  if (serialized.prngInitialShifts !== undefined) out.prngInitialShifts = serialized.prngInitialShifts
+  if (serialized.worldSelectUnlocked !== undefined) out.worldSelectUnlocked = serialized.worldSelectUnlocked
+  return out
+}
+
+function parseSerializedBootOptions(raw: unknown): SerializedPowerOnBootOptions | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const record = raw as Record<string, unknown>
+  const out: SerializedPowerOnBootOptions = {}
+  if (typeof record.intervalControl === 'number' && Number.isFinite(record.intervalControl)) {
+    out.intervalControl = Math.floor(record.intervalControl)
+  }
+  if (typeof record.frameCounter === 'number' && Number.isFinite(record.frameCounter)) {
+    out.frameCounter = Math.floor(record.frameCounter)
+  }
+  if (typeof record.prngSeedHex === 'string' && parseRandomRegisterHex(record.prngSeedHex)) {
+    out.prngSeedHex = record.prngSeedHex.trim().toLowerCase()
+  }
+  if (typeof record.prngInitialShifts === 'number' && Number.isFinite(record.prngInitialShifts)) {
+    out.prngInitialShifts = Math.floor(record.prngInitialShifts)
+  }
+  if (typeof record.worldSelectUnlocked === 'boolean') {
+    out.worldSelectUnlocked = record.worldSelectUnlocked
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 export type QuicksaveStorage = Pick<Storage, 'getItem' | 'setItem'>
@@ -33,6 +94,7 @@ export class InputHistory {
   private entries: HistoryEntry[] = []
   private totalFrames = 0
   powerOnBoot = false
+  bootOptions?: SerializedPowerOnBootOptions
 
   get frameCount(): number {
     return this.totalFrames
@@ -55,17 +117,18 @@ export class InputHistory {
     }
   }
 
-  clear(powerOnBoot = false): void {
+  clear(powerOnBoot = false, bootOptions?: PowerOnBootOptions): void {
     this.entries = []
     this.totalFrames = 0
     this.powerOnBoot = powerOnBoot
+    this.bootOptions = powerOnBoot ? serializeBootOptions(bootOptions) : undefined
   }
 
   cloneEntries(): HistoryEntry[] {
     return this.entries.map(entry => entry === 'R' ? 'R' : [entry[0], entry[1]])
   }
 
-  restore(entries: readonly HistoryEntry[], powerOnBoot = false): void {
+  restore(entries: readonly HistoryEntry[], powerOnBoot = false, bootOptions?: SerializedPowerOnBootOptions): void {
     this.entries = entries.map(entry => entry === 'R' ? 'R' : [entry[0], entry[1]])
     let frames = 0
     for (const entry of this.entries) {
@@ -73,6 +136,7 @@ export class InputHistory {
     }
     this.totalFrames = frames
     this.powerOnBoot = powerOnBoot
+    this.bootOptions = powerOnBoot ? bootOptions : undefined
   }
 }
 
@@ -110,6 +174,7 @@ export function parseQuicksaveData(raw: string): QuicksaveData {
     throw new Error('Corrupt quicksave input history.')
   }
 
+  const bootOptions = parseSerializedBootOptions(record.bootOptions)
   return {
     version: 1,
     frames: totalFrames,
@@ -117,6 +182,7 @@ export function parseQuicksaveData(raw: string): QuicksaveData {
     world: typeof record.world === 'number' ? record.world : 0,
     level: typeof record.level === 'number' ? record.level : 0,
     ...(record.powerOnBoot === true ? { powerOnBoot: true } : {}),
+    ...(bootOptions ? { bootOptions } : {}),
     entries,
   }
 }
@@ -134,6 +200,7 @@ export function saveQuicksaveSlot(
     world: meta.world,
     level: meta.level,
     ...(history.powerOnBoot ? { powerOnBoot: true } : {}),
+    ...(history.powerOnBoot && history.bootOptions ? { bootOptions: history.bootOptions } : {}),
     entries: history.cloneEntries(),
   }
   storage.setItem(quicksaveStorageKey(slot), JSON.stringify(data))
@@ -156,7 +223,7 @@ export function replayQuicksave(
   eventTracks?: Readonly<Partial<Record<Exclude<EventMusicTrack, typeof Silence>, MusicData>>>,
 ): { game: WorldOneGame; audio: GameAudio } {
   const game = new WorldOneGame(titleArea)
-  if (data.powerOnBoot) game.preparePowerOnTitle()
+  if (data.powerOnBoot) game.preparePowerOnTitle(deserializeBootOptions(data.bootOptions))
   else game.screen = 'title'
   const audio = new GameAudio(areaTracks, eventTracks)
   for (const entry of data.entries) {

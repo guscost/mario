@@ -38,7 +38,7 @@ import { bowserDisguiseBankY, bowserFlameTileX, bowserHalfOffscreenY, composeCas
 import { GameAudio, synthesizeBowserFlame, synthesizeBrickShatter, synthesizeSquareOneCue, synthesizeSquareTwoCue } from '../src/gameAudio'
 import { MusicSequencer } from '../src/musicSequencer'
 import { areaMusicTracks, eventMusicTracks } from '../src/constants/musicData'
-import { WorldOneGame } from '../src/worldOneGame'
+import { formatRandomRegisterHex, parseRandomRegisterHex, WorldOneGame } from '../src/worldOneGame'
 import { VramBuffer1Budget } from '../src/vramBuffer1Budget'
 import { parseBk2File, parseBk2InputLog } from '../src/bk2'
 import { parseFm2File, parseFm2Text } from '../src/fm2'
@@ -33281,6 +33281,44 @@ test('MoviePlayer replays SMB1-45403-updated.fm2 to Bowser axe and handles boot/
   assert.equal(game.attempt.castleEndTask, 'bridgeCollapse')
   assert.equal(axeFrame, 17867)
   assert.deepEqual([game.attempt.player.x, game.attempt.player.y], [4804, 110])
+
+  // Custom MoviePlayer timing overrides and power-on hardware state hooks.
+  const customBoot = new WorldOneGame(resolveAreaData(0, 0))
+  const customSeed = parseRandomRegisterHex('deadbeef010203')
+  assert.ok(customSeed)
+  assert.equal(parseRandomRegisterHex('bad'), undefined)
+  customBoot.preparePowerOnTitle({
+    intervalControl: 7,
+    frameCounter: 42,
+    prngSeed: customSeed,
+    prngInitialShifts: 0,
+    worldSelectUnlocked: true,
+  })
+  assert.equal(customBoot.intervalControlValue, 7)
+  assert.equal(customBoot.frameCounterValue, 42)
+  assert.equal(customBoot.randomRegisterHex, 'deadbeef010203')
+  assert.equal(customBoot.worldSelectUnlocked, true)
+
+  const customMovie = new MoviePlayer({
+    header: { version: '3', NewPPU: '0' },
+    frames: Array.from({ length: 6 }, () => ({ buttons: 0, buttons2: 0, power: false, reset: false })),
+  }, { bootFrames: 2, areaInitLagFrames: 0 })
+  assert.equal(customMovie.resolvedBootFrames, 2)
+  assert.equal(customMovie.resolvedAreaInitLagFrames, 0)
+  const ranFlags = []
+  while (!customMovie.finished) {
+    ranFlags.push(customMovie.step(customBoot)?.ranNmi)
+  }
+  assert.deepEqual(ranFlags, [false, false, true, true, true, true])
+
+  // Unlimited scanline sprite evaluation bypasses the 8-sprite hardware cap.
+  const tenSprites = Array.from({ length: 10 }, (_, i) => ({ oamOffset: i * 4, y: 40 }))
+  const limited = evaluateSpriteScanlines(tenSprites)
+  assert.equal(limited[8], 0)
+  assert.equal(limited[9], 0)
+  const unlimited = evaluateSpriteScanlines(tenSprites, 0)
+  assert.equal(unlimited[8], 0xff)
+  assert.equal(unlimited[9], 0xff)
 })
 
 test('quicksave supports 9 storage slots and replays deterministic game and audio state', () => {
@@ -33363,9 +33401,16 @@ test('quicksave supports 9 storage slots and replays deterministic game and audi
   assert.equal(restored9.game.screen, 'title')
 
   const powerOnHistory = new InputHistory()
-  powerOnHistory.clear(true)
+  const bootOpts = {
+    intervalControl: 11,
+    frameCounter: 5,
+    prngSeed: parseRandomRegisterHex('a5123456789abc')!,
+    prngInitialShifts: 2,
+    worldSelectUnlocked: true,
+  }
+  powerOnHistory.clear(true, bootOpts)
   const powerOnGame = new WorldOneGame(titleArea)
-  powerOnGame.preparePowerOnTitle()
+  powerOnGame.preparePowerOnTitle(bootOpts)
   const powerOnAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
   for (const [buttons, count] of [[0, 29], [Start_Button, 1], [0, 175]] as const) {
     for (let i = 0; i < count; i++) {
@@ -33376,9 +33421,12 @@ test('quicksave supports 9 storage slots and replays deterministic game and audi
   saveQuicksaveSlot(2, powerOnHistory, { world: powerOnGame.worldNumber, level: powerOnGame.levelNumber }, mockStorage)
   const loaded2 = loadQuicksaveSlot(2, mockStorage)
   assert.ok(loaded2?.powerOnBoot)
+  assert.equal(loaded2?.bootOptions?.prngSeedHex, formatRandomRegisterHex(bootOpts.prngSeed))
   const restored2 = replayQuicksave(loaded2, titleArea, areaMusicTracks, eventMusicTracks)
-  assert.equal(restored2.game['intervalControl'], powerOnGame['intervalControl'])
-  assert.deepEqual(restored2.game['randomRegister'], powerOnGame['randomRegister'])
+  assert.equal(restored2.game.intervalControlValue, powerOnGame.intervalControlValue)
+  assert.equal(restored2.game.frameCounterValue, powerOnGame.frameCounterValue)
+  assert.equal(restored2.game.randomRegisterHex, powerOnGame.randomRegisterHex)
+  assert.equal(restored2.game.worldSelectUnlocked, true)
 
   assert.throws(() => parseQuicksaveData('not json'), /Corrupt quicksave/)
   assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 2, entries: [] })), /Unsupported quicksave/)

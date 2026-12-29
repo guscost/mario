@@ -30,6 +30,13 @@ export function movieBootFrames(header: Record<string, string>): number {
   return POWER_ON_BOOT_FRAMES
 }
 
+export interface MoviePlaybackOptions {
+  /** Explicit power-on boot frame count; omit for header auto-detection (7 NesHawk/NewPPU, 8 FCEUX Old PPU). */
+  bootFrames?: number
+  /** Dropped NMI lag frames after each InitializeArea RAM clear. Hardware default: 1. */
+  areaInitLagFrames?: number
+}
+
 export interface MovieStepResult {
   frame: MovieFrame
   ranNmi: boolean
@@ -39,12 +46,26 @@ export class MoviePlayer {
   readonly movie: Movie
   frameIndex = 0
   private readonly bootFrames: number
+  private readonly areaInitLagFrames: number
   private lagFramesRemaining: number
 
-  constructor(movie: Movie) {
+  constructor(movie: Movie, options: MoviePlaybackOptions = {}) {
     this.movie = movie
-    this.bootFrames = movieBootFrames(movie.header)
+    this.bootFrames = options.bootFrames !== undefined
+      ? Math.max(0, Math.floor(options.bootFrames))
+      : movieBootFrames(movie.header)
+    this.areaInitLagFrames = options.areaInitLagFrames !== undefined
+      ? Math.max(0, Math.floor(options.areaInitLagFrames))
+      : 1
     this.lagFramesRemaining = this.bootFrames
+  }
+
+  get resolvedBootFrames(): number {
+    return this.bootFrames
+  }
+
+  get resolvedAreaInitLagFrames(): number {
+    return this.areaInitLagFrames
   }
 
   get finished(): boolean {
@@ -76,9 +97,9 @@ export class MoviePlayer {
     } else {
       game.step(frame.buttons, false, frame.buttons2)
     }
-    if (game.initializedAreaOnLastStep) {
+    if (game.initializedAreaOnLastStep && this.areaInitLagFrames > 0) {
       // InitializeArea's RAM clear overruns one NTSC frame after sprite-0 wait, dropping the next NMI.
-      this.lagFramesRemaining = 1
+      this.lagFramesRemaining = this.areaInitLagFrames
     }
     return { frame, ranNmi: true }
   }

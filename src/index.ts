@@ -1,10 +1,10 @@
 import { AreaType } from './areaParser'
 import { resolveAreaData, type ResolvedAreaData } from './areaPointer'
 import { isBackgroundPixelOpaque, renderBackground, restoreOccludedBackground } from './backgroundRenderer'
-import { MoviePlayer, parseMovieFile } from './movie'
+import { MoviePlayer, parseMovieFile, type Movie, type MoviePlaybackOptions } from './movie'
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from './constants/gameConstants'
-import { NTSC_FRAME_RATE } from './constants/gameTimers'
+import { INTERVAL_TIMER_RELOAD, NTSC_FRAME_RATE } from './constants/gameTimers'
 import { BackgroundColors, CastlePaletteData, GroundPaletteData, MushroomPaletteData, UndergroundPaletteData, WaterPaletteData } from './constants/palettes'
 import { Nametable } from './nametableModel'
 import { resolvePalettes } from './paletteModel'
@@ -23,7 +23,15 @@ import {
 } from './spriteRenderer'
 import { renderLifeScreen, renderStatusBar, renderTitleScreen } from './statusBarRenderer'
 import { evaluateSpriteScanlines, normalEnemyEntries, playerSpriteEntries, spritePairEntries, SPRITE_ZERO_ENTRY } from './spriteEvaluation'
-import { WorldOneGame } from './worldOneGame'
+import {
+  formatRandomRegisterHex,
+  parseRandomRegisterHex,
+  WorldOneGame,
+  type PowerOnBootOptions,
+} from './worldOneGame'
+
+const PAL_FRAME_RATE = 50.007
+const DEFAULT_PRNG_SEED_HEX = 'a5000000000000'
 
 const canvas = document.getElementById('game')! as HTMLCanvasElement
 const ctx = canvas.getContext('2d')!
@@ -34,6 +42,44 @@ const romFileInput = document.getElementById('rom-file-input') as HTMLInputEleme
 const romError = document.getElementById('rom-error')
 const movieFileInput = document.getElementById('movie-file-input') as HTMLInputElement | null
 const statusMessage = document.getElementById('status-message')
+const liveRegistersEl = document.getElementById('live-registers')
+const paramFrameRate = document.getElementById('param-frame-rate') as HTMLInputElement | null
+const paramFpsNtsc = document.getElementById('param-fps-ntsc') as HTMLButtonElement | null
+const paramFpsPal = document.getElementById('param-fps-pal') as HTMLButtonElement | null
+const paramSpeed = document.getElementById('param-speed') as HTMLSelectElement | null
+const paramSpriteLimit = document.getElementById('param-sprite-limit') as HTMLSelectElement | null
+const paramBootMode = document.getElementById('param-boot-mode') as HTMLSelectElement | null
+const paramBootFrames = document.getElementById('param-boot-frames') as HTMLInputElement | null
+const paramAreaInitLag = document.getElementById('param-area-init-lag') as HTMLInputElement | null
+const paramIntervalControl = document.getElementById('param-interval-control') as HTMLInputElement | null
+const paramFrameCounter = document.getElementById('param-frame-counter') as HTMLInputElement | null
+const paramPrngSeed = document.getElementById('param-prng-seed') as HTMLInputElement | null
+const paramPrngRandom = document.getElementById('param-prng-random') as HTMLButtonElement | null
+const paramPrngShifts = document.getElementById('param-prng-shifts') as HTMLInputElement | null
+const paramWorldSelect = document.getElementById('param-world-select') as HTMLInputElement | null
+const paramApplyBoot = document.getElementById('param-apply-boot') as HTMLButtonElement | null
+const paramReplayMovie = document.getElementById('param-replay-movie') as HTMLButtonElement | null
+const paramResetDefaults = document.getElementById('param-reset-defaults') as HTMLButtonElement | null
+
+function isFormControlTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLInputElement
+    || target instanceof HTMLSelectElement
+    || target instanceof HTMLTextAreaElement
+}
+
+function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (raw === undefined) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(min, Math.min(max, parsed))
+}
+
+function clampFloat(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (raw === undefined) return fallback
+  const parsed = Number.parseFloat(raw)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(min, Math.min(max, parsed))
+}
 
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
 const defaultRomUrl = new URL('smb.nes', scriptSrc || window.location.href).href
@@ -63,7 +109,6 @@ const numpadButtons = new Map([
   ['Numpad4', Left_Dir], ['Numpad6', Right_Dir], ['Numpad8', Up_Dir], ['Numpad5', Down_Dir],
   ['Numpad1', B_Button], ['Numpad2', A_Button], ['Numpad0', Start_Button], ['NumpadDecimal', Select_Button],
 ])
-const gameFrameMs = 1000 / NTSC_FRAME_RATE
 
 let started = false
 
@@ -116,8 +161,59 @@ function startGame(activateAudio = false): void {
 
   const inputHistory = new InputHistory()
   let activeMovie: { name: string; player: MoviePlayer } | undefined
+  let lastLoadedMovie: { name: string; movie: Movie } | undefined
   let statusTimeout: number | undefined
   let lastStatusText = ''
+  let lastRegisterText = ''
+
+  const playerConfig = {
+    frameRate: NTSC_FRAME_RATE,
+    playbackSpeed: 1,
+    maxSpritesPerScanline: 8,
+  }
+
+  function readBootOptions(): PowerOnBootOptions {
+    const parsedSeed = paramPrngSeed ? parseRandomRegisterHex(paramPrngSeed.value) : undefined
+    paramPrngSeed?.classList.toggle('invalid', paramPrngSeed.value.trim().length > 0 && parsedSeed === undefined)
+    return {
+      intervalControl: clampInt(paramIntervalControl?.value, INTERVAL_TIMER_RELOAD, 0, INTERVAL_TIMER_RELOAD),
+      frameCounter: clampInt(paramFrameCounter?.value, 0, 0, 255),
+      prngSeed: parsedSeed,
+      prngInitialShifts: clampInt(paramPrngShifts?.value, 1, 0, 32),
+      worldSelectUnlocked: paramWorldSelect?.checked === true,
+    }
+  }
+
+  function readMovieOptions(): MoviePlaybackOptions {
+    const manualBoot = paramBootMode?.value === 'manual'
+    return {
+      bootFrames: manualBoot ? clampInt(paramBootFrames?.value, 7, 0, 32) : undefined,
+      areaInitLagFrames: clampInt(paramAreaInitLag?.value, 1, 0, 4),
+    }
+  }
+
+  function syncLiveConfigFromInputs(): void {
+    playerConfig.frameRate = clampFloat(paramFrameRate?.value, NTSC_FRAME_RATE, 1, 240)
+    playerConfig.playbackSpeed = clampFloat(paramSpeed?.value, 1, 0.1, 16)
+    playerConfig.maxSpritesPerScanline = clampInt(paramSpriteLimit?.value, 8, 0, 64)
+    if (paramBootFrames && paramBootMode) {
+      paramBootFrames.disabled = paramBootMode.value !== 'manual'
+    }
+  }
+
+  function updateRegisterReadout(): void {
+    if (!liveRegistersEl) return
+    const moviePart = activeMovie
+      ? `Movie: ${activeMovie.player.frameIndex}/${activeMovie.player.movie.frames.length} (boot=${activeMovie.player.resolvedBootFrames}, lag=${activeMovie.player.resolvedAreaInitLagFrames})`
+      : 'Movie: idle'
+    const text = `World ${game.worldNumber + 1}-${game.levelNumber + 1} · Screen: ${game.screen} · FC($09): ${game.frameCounterValue} · IC($077f): ${game.intervalControlValue} · PRNG: ${game.randomRegisterHex} · ${moviePart}`
+    if (text !== lastRegisterText) {
+      liveRegistersEl.textContent = text
+      lastRegisterText = text
+    }
+  }
+
+  syncLiveConfigFromInputs()
 
   function updatePlaybackStatus(): void {
     if (!statusMessage || !activeMovie || statusTimeout !== undefined) return
@@ -168,14 +264,14 @@ function startGame(activateAudio = false): void {
     displayedScreen = undefined
   }
 
-  function coldBootGame(): void {
+  function coldBootGame(bootOptions: PowerOnBootOptions = readBootOptions()): void {
     const nextGame = new WorldOneGame(titleArea)
-    nextGame.preparePowerOnTitle()
+    nextGame.preparePowerOnTitle(bootOptions)
     const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
     nextAudio.transferAudioContextFrom(gameAudio)
     game = nextGame
     gameAudio = nextAudio
-    inputHistory.clear(true)
+    inputHistory.clear(true, bootOptions)
     syncRendererState()
   }
 
@@ -185,16 +281,25 @@ function startGame(activateAudio = false): void {
     showStatus(message ?? '')
   }
 
+  function startMoviePlayback(name: string, movie: Movie): void {
+    const bootOptions = readBootOptions()
+    const movieOptions = readMovieOptions()
+    coldBootGame(bootOptions)
+    const player = new MoviePlayer(movie, movieOptions)
+    activeMovie = { name, player }
+    lastLoadedMovie = { name, movie }
+    if (paramReplayMovie) paramReplayMovie.disabled = false
+    elapsed = 0
+    previousFrameTime = performance.now()
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    showStatus(`Playing ${name} (0 / ${movie.frames.length}) · Esc to stop`, { persist: true })
+  }
+
   async function handleMovieFile(file: File): Promise<void> {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const movie = await parseMovieFile(bytes, file.name)
-      coldBootGame()
-      activeMovie = { name: file.name, player: new MoviePlayer(movie) }
-      elapsed = 0
-      previousFrameTime = performance.now()
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      showStatus(`Playing ${file.name} (0 / ${movie.frames.length}) · Esc to stop`, { persist: true })
+      startMoviePlayback(file.name, movie)
     } catch (error) {
       showStatus(error instanceof Error ? error.message : 'Failed to load movie file.', { error: true })
     }
@@ -224,7 +329,7 @@ function startGame(activateAudio = false): void {
       replayed.audio.transferAudioContextFrom(gameAudio)
       game = replayed.game
       gameAudio = replayed.audio
-      inputHistory.restore(saved.entries, saved.powerOnBoot === true)
+      inputHistory.restore(saved.entries, saved.powerOnBoot === true, saved.bootOptions)
       syncRendererState()
       elapsed = 0
       previousFrameTime = performance.now()
@@ -253,9 +358,75 @@ function startGame(activateAudio = false): void {
     if (file) void handleMovieFile(file)
   })
 
+  paramFrameRate?.addEventListener('change', syncLiveConfigFromInputs)
+  paramFpsNtsc?.addEventListener('click', () => {
+    if (paramFrameRate) paramFrameRate.value = NTSC_FRAME_RATE.toFixed(4)
+    syncLiveConfigFromInputs()
+  })
+  paramFpsPal?.addEventListener('click', () => {
+    if (paramFrameRate) paramFrameRate.value = PAL_FRAME_RATE.toFixed(4)
+    syncLiveConfigFromInputs()
+  })
+  paramSpeed?.addEventListener('change', syncLiveConfigFromInputs)
+  paramSpriteLimit?.addEventListener('change', syncLiveConfigFromInputs)
+  paramBootMode?.addEventListener('change', syncLiveConfigFromInputs)
+  paramPrngSeed?.addEventListener('input', () => {
+    const valid = parseRandomRegisterHex(paramPrngSeed.value) !== undefined
+    paramPrngSeed.classList.toggle('invalid', !valid)
+  })
+  paramPrngRandom?.addEventListener('click', () => {
+    const bytes = new Uint8Array(7)
+    crypto.getRandomValues(bytes)
+    if (paramPrngSeed) {
+      paramPrngSeed.value = formatRandomRegisterHex(bytes)
+      paramPrngSeed.classList.remove('invalid')
+    }
+  })
+  paramApplyBoot?.addEventListener('click', () => {
+    if (paramPrngSeed && parseRandomRegisterHex(paramPrngSeed.value) === undefined) {
+      paramPrngSeed.classList.add('invalid')
+      showStatus('Invalid PRNG seed: enter 14 hex digits (7 bytes).', { error: true })
+      return
+    }
+    stopMovie()
+    coldBootGame(readBootOptions())
+    elapsed = 0
+    previousFrameTime = performance.now()
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    showStatus('Cold booted with updated hardware parameters')
+  })
+  paramReplayMovie?.addEventListener('click', () => {
+    if (!lastLoadedMovie) return
+    if (paramPrngSeed && parseRandomRegisterHex(paramPrngSeed.value) === undefined) {
+      paramPrngSeed.classList.add('invalid')
+      showStatus('Invalid PRNG seed: enter 14 hex digits (7 bytes).', { error: true })
+      return
+    }
+    startMoviePlayback(lastLoadedMovie.name, lastLoadedMovie.movie)
+  })
+  paramResetDefaults?.addEventListener('click', () => {
+    if (paramFrameRate) paramFrameRate.value = NTSC_FRAME_RATE.toFixed(4)
+    if (paramSpeed) paramSpeed.value = '1'
+    if (paramSpriteLimit) paramSpriteLimit.value = '8'
+    if (paramBootMode) paramBootMode.value = 'auto'
+    if (paramBootFrames) paramBootFrames.value = '7'
+    if (paramAreaInitLag) paramAreaInitLag.value = '1'
+    if (paramIntervalControl) paramIntervalControl.value = String(INTERVAL_TIMER_RELOAD)
+    if (paramFrameCounter) paramFrameCounter.value = '0'
+    if (paramPrngSeed) {
+      paramPrngSeed.value = DEFAULT_PRNG_SEED_HEX
+      paramPrngSeed.classList.remove('invalid')
+    }
+    if (paramPrngShifts) paramPrngShifts.value = '1'
+    if (paramWorldSelect) paramWorldSelect.checked = false
+    syncLiveConfigFromInputs()
+    showStatus('Restored NES hardware defaults')
+  })
+
   const pressedKeys = new Map<string, number>()
   const pressedKeys2 = new Map<string, number>()
   window.addEventListener('keydown', event => {
+    if (isFormControlTarget(event.target)) return
     const button = keyButtons.get(event.code) ?? numpadButtons.get(event.code)
     if (button === undefined || event.altKey || event.ctrlKey || event.metaKey) return
     event.preventDefault()
@@ -270,6 +441,10 @@ function startGame(activateAudio = false): void {
   })
   window.addEventListener('keydown', event => {
     if (event.repeat || event.altKey || event.metaKey) return
+    if (isFormControlTarget(event.target)) {
+      if (event.code === 'Escape' && event.target instanceof HTMLElement) event.target.blur()
+      return
+    }
     if (event.code === 'KeyR' && !event.ctrlKey) {
       event.preventDefault()
       stopMovie()
@@ -306,16 +481,18 @@ function startGame(activateAudio = false): void {
   let elapsed = 0
 
   function loop(now: number): void {
-  elapsed += Math.min(now - previousFrameTime, 5 * gameFrameMs)
+  const effectiveFrameMs = 1000 / (playerConfig.frameRate * playerConfig.playbackSpeed)
+  const maxCatchUpFrames = Math.max(5, Math.ceil(5 * playerConfig.playbackSpeed))
+  elapsed += Math.min(now - previousFrameTime, maxCatchUpFrames * effectiveFrameMs)
   previousFrameTime = now
   let buttons = 0
   let buttons2 = 0
   for (const button of pressedKeys.values()) buttons |= button
   for (const button of pressedKeys2.values()) buttons2 |= button
-  while (elapsed >= gameFrameMs) {
+  while (elapsed >= effectiveFrameMs) {
     if (activeMovie) {
       const result = activeMovie.player.step(game, gameAudio, {
-        onPower: coldBootGame,
+        onPower: () => coldBootGame(readBootOptions()),
         onReset: () => inputHistory.recordReset(),
       })
       if (result?.ranNmi) {
@@ -332,7 +509,7 @@ function startGame(activateAudio = false): void {
       game.stepWithAudio(buttons, gameAudio, buttons2)
       inputHistory.recordFrame(buttons, buttons2)
     }
-    elapsed -= gameFrameMs
+    elapsed -= effectiveFrameMs
   }
   const nextHud = game.displayHud
   if (statusValues.score !== nextHud.score || statusValues.coins !== nextHud.coins
@@ -342,6 +519,7 @@ function startGame(activateAudio = false): void {
     renderStatusBar(statusBar, statusValues)
   }
   renderGame()
+  updateRegisterReadout()
   requestAnimationFrame(loop)
 }
 
@@ -507,7 +685,7 @@ function renderGame(): void {
     ...(castleEndTask === undefined ? hammerSprites.flatMap(hammer =>
       spritePairEntries(hammer.oamOffset, ...hammerTileYs(hammer.y, hammer.pose))
         .filter(({ oamOffset }) => !flagOverwrites(oamOffset))) : []),
-  ])
+  ], playerConfig.maxSpritesPerScanline)
   const tileScanlines = (offset: number | undefined) => offset === undefined ? undefined : admitted[offset >> 2]
   const pairScanlines = (offset: number | undefined) =>
     offset === undefined ? undefined : [admitted[offset >> 2], admitted[(offset + 4) >> 2]] as const
