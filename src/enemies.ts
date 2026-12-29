@@ -439,7 +439,7 @@ class PipePlant {
   readonly boundBoxControl = 9
   defeated = false
   defeatedYSpeed = 0
-  movingDirection?: number
+  movingDirection: number = Left_Dir
   playerContact = false
   screenX = 0
   scorePopup?: FloatingScore
@@ -3190,8 +3190,9 @@ export class EnemySystem {
           this.eraseSlot(slot)
           continue
         }
-        enemy.collisionBox = x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
-          ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined
+        enemy.collisionBox = enemy.koopaId === GreenKoopa
+          ? (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
+          : (x >= 0 && x <= 240 && enemy.y >= 0 && enemy.y < 240 ? koopaBox(enemy.x, enemy.y) : undefined)
         if (bouncing && !frozen) enemy.checkBackground(this.blocks)
         let koopa: NormalEnemy | undefined
         if (!frozen && enemy.collisionBox) {
@@ -3216,7 +3217,7 @@ export class EnemySystem {
         const x = this.projectEnemyX(enemy.x, screenLeftX)
         enemy.screenX = x
         const linked = ownOffset !== undefined && this.sharedDuplicate?.slot === slot
-        if (enemy.ySpeed < 0 || enemy.frameTimer === 0) {
+        if (enemy.defeated || enemy.ySpeed < 0 || enemy.frameTimer === 0) {
           this.enemyGraphicsScratch = PiranhaPlant
           const draw: EnemySprite | undefined = x > -16 && x < 256 ? {
             x, y: enemy.y, flipH: false, flipV: enemy.defeated ? true : undefined,
@@ -3230,8 +3231,7 @@ export class EnemySystem {
           }
         }
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
-        enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= -15 && enemy.y < 240
-          ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
+        enemy.collisionBox = !enemy.defeated && x >= 0 && x <= 240 && enemy.y < 240 ? enemy.box() : undefined
         if (enemy.collisionBox && player && !player.isFrozen && evenContactFrame) {
           this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox))
         }
@@ -3266,9 +3266,10 @@ export class EnemySystem {
         // SprObjectOffscrChk erases on Y page two before the remaining normal-enemy routines run.
         const erasedByBottomMask = enemy.y >= 0x100 && enemy.y < 0x200
         if (erasedByBottomMask) enemy.clearForBottomMask()
-        const boxInView = sprite.x >= -7 && sprite.x <= 255 && enemy.y >= -15 && enemy.y < 240
+        const boxInView = special ? sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240
+          : sprite.x >= 0 && sprite.x <= 240 && sprite.y < 240
         enemy.collisionBox = enemy.state !== 'defeated' && boxInView
-          ? clipEnemyBox(enemy.box(), screenLeftX)
+          ? (special ? clipEnemyBox(enemy.box(), screenLeftX) : enemy.box())
           : undefined
         // Direct slot-five dispatch checks terrain and enemy pairs before the master movement gate.
         if (special || !freezeSource?.isFrozen) {
@@ -4664,8 +4665,6 @@ export class EnemySystem {
       this.retiredSlotFiveFirework = undefined
       this.releasedSlotFiveSpring = undefined
       if (!replacing) {
-        // EraseEnemyObject for slot 5 clears EnemyFrameTimer+5 (FrenzyEnemyTimer).
-        this.frenzyTimer = 0
         const motion = owner instanceof OccupiedBowserRear || linkedBowserRear ? this.retiredEnemyMotion[slot] : koopa
         this.onSpecialSlotErased?.(motion)
       }

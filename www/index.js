@@ -4424,6 +4424,8 @@
       this.frameTimer = 0;
       this.boundBoxControl = 9;
       this.defeated = false;
+      this.defeatedYSpeed = 0;
+      this.movingDirection = Left_Dir;
       this.playerContact = false;
       this.screenX = 0;
       this.y = downY;
@@ -5986,7 +5988,7 @@
           if (enemy.defeated) continue;
           if (enemy instanceof PipePlant) {
             enemy.screenX = enemy.x - screenLeftX;
-            this.defeatPlant(enemy);
+            this.defeatPlant(enemy, playerX);
           }
         } else if (enemy instanceof ParatroopaEnemy) {
           this.slots[slot] = this.defeatParatroopa(enemy, enemy.x - screenLeftX, playerX);
@@ -6826,7 +6828,7 @@
           const x = this.projectEnemyX(enemy.x, screenLeftX);
           enemy.screenX = x;
           const linked = ownOffset !== void 0 && this.sharedDuplicate?.slot === slot;
-          if (enemy.ySpeed < 0 || enemy.frameTimer === 0) {
+          if (enemy.defeated || enemy.ySpeed < 0 || enemy.frameTimer === 0) {
             this.enemyGraphicsScratch = PiranhaPlant;
             const draw = x > -16 && x < 256 ? {
               x,
@@ -7990,7 +7992,7 @@
         hazard.playerContact = false;
       } else if (player.isStarInvincible) {
         if (hazard instanceof PipePlant) {
-          this.defeatPlant(hazard);
+          this.defeatPlant(hazard, player.x);
         } else {
           if (hazard instanceof PodobooEnemy) {
             hazard.defeat(player.x, this.areaType === AreaType.Water ? -1 : -3);
@@ -8005,10 +8007,13 @@
         player.takeEnemyHit();
       }
     }
-    defeatPlant(plant) {
+    defeatPlant(plant, playerX) {
       plant.defeated = true;
       plant.y = plant.y + 23 & 255;
-      plant.ySpeed = -1;
+      const toRight = plant.x >= playerX;
+      plant.ySpeed = toRight ? 16 : -16;
+      plant.defeatedYSpeed = this.areaType === AreaType.Water ? -1 : -3;
+      plant.movingDirection = toRight ? Right_Dir : Left_Dir;
       this.queuePoints(plant, 2);
       this.queueSquareOneCue?.(Sfx_EnemySmack);
     }
@@ -8132,7 +8137,7 @@
       } else if (typeof enemy === "object" && "x" in enemy && "y" in enemy) {
         const previous = this.retiredEnemyMotion[slot];
         const xSpeed = enemy instanceof FirebarEnemy ? signedByte(enemy.spinState & 255) : enemy instanceof PipePlant ? enemy.ySpeed : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.secondaryCounter : "xSpeed" in enemy ? enemy.xSpeed : previous?.xSpeed ?? 0;
-        const ySpeed = enemy instanceof FirebarEnemy ? enemy.spinState >> 8 & 31 : enemy instanceof PipePlant ? Number(enemy.moving) : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.primaryCounter : enemy instanceof RightwardPlatform ? 0 : "ySpeed" in enemy ? enemy.ySpeed : previous?.ySpeed ?? 0;
+        const ySpeed = enemy instanceof FirebarEnemy ? enemy.spinState >> 8 & 31 : enemy instanceof PipePlant ? enemy.defeated ? enemy.defeatedYSpeed : Number(enemy.moving) : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.primaryCounter : enemy instanceof RightwardPlatform ? 0 : "ySpeed" in enemy ? enemy.ySpeed : previous?.ySpeed ?? 0;
         const boundBoxControl = "boundBoxControl" in enemy ? enemy.boundBoxControl : enemy instanceof RetainerEnemy || enemy instanceof Vine ? 0 : enemy instanceof BowserEnemy || enemy instanceof OccupiedBowserRear ? 10 : enemy instanceof HammerBroEnemy ? 11 : 9;
         this.retiredEnemyMotion[slot] = {
           x: enemy.x,
@@ -8143,7 +8148,7 @@
           yPositionFraction: enemy instanceof PipePlant ? enemy.upY & 255 : "yPositionFraction" in enemy ? enemy.yPositionFraction : previous?.yPositionFraction ?? 0,
           ySpeed,
           yMoveForce: enemy instanceof PipePlant ? enemy.downY & 255 : enemy instanceof HorizontalPlatform || enemy instanceof RightwardPlatform ? 0 : "yMoveForce" in enemy ? enemy.yMoveForce : previous?.yMoveForce ?? 0,
-          movingDirection: enemy instanceof FlyingCheepCheepEnemy && enemy.retainedDirection !== void 0 ? enemy.retainedDirection : koopa?.movingDirection ?? ("movingDirection" in enemy ? enemy.movingDirection : xSpeed < 0 ? Left_Dir : Right_Dir)
+          movingDirection: enemy instanceof FlyingCheepCheepEnemy && enemy.retainedDirection !== void 0 ? enemy.retainedDirection : koopa?.movingDirection ?? ("movingDirection" in enemy && enemy.movingDirection !== void 0 ? enemy.movingDirection : xSpeed < 0 ? Left_Dir : Right_Dir)
         };
       }
       const duplicate = this.sharedDuplicate;
@@ -9712,6 +9717,7 @@
           this.enemies.recordPowerUpRelativeX(relativeX);
           if (wasOccupied && !powerUp.occupied) {
             this.flagpoleOwnsSlot = false;
+            this.enemies.clearFrenzyTimer();
             return { retiredFireworkMotion: burst ? powerUp.displacedMotion : void 0 };
           }
           const result = contact && contact !== "flagpole" && playerControl ? powerUp.contactAliasedEnemy(phase, scrollX, this.player, contact, stompTimer, revivalTimer, this.spriteX) : void 0;
