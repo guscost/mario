@@ -9,8 +9,13 @@ export function getScrollAmount(previousSpriteX: number, displacement: number, s
 export class AreaColumnStream {
   private scrollSinceSet = 0
   private preloadSetsRemaining = 12
+  private _lastStepTask?: number
 
   constructor(private tasks: AreaParserTaskHandler, private nametable: Nametable) {}
+
+  get lastStepTask(): number | undefined {
+    return this._lastStepTask
+  }
 
   preload(): void {
     while (this.queuePreloadSet()) this.upload()
@@ -35,12 +40,13 @@ export class AreaColumnStream {
   }
 
   step(scrollAmount: number, runParser = true): void {
+    this._lastStepTask = undefined
     this.scrollSinceSet += scrollAmount
     if (!runParser) return
     if (this.tasks.remainingTasks === 0) {
       if (this.scrollSinceSet < 0x20) return
       this.scrollSinceSet -= 0x20
     }
-    this.tasks.step()
+    this._lastStepTask = this.tasks.step()
   }
 }

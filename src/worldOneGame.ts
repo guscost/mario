@@ -183,6 +183,7 @@ class AreaAttempt {
   private victoryMessageTicks = 0
   private pendingVictoryMessage?: Uint8Array
   private timerTicks = GAME_TIMER_TICKS
+  private timerWroteThisStep = false
   private pipeChangeTicks = 0
   private verticalPipeTicks?: number
   private savedScrollDisplacement = 0
@@ -435,6 +436,33 @@ class AreaAttempt {
 
   get hidden1UpAvailable(): boolean {
     return this.parser.hidden1UpAvailable
+  }
+
+  /**
+   * Estimates whether this gameplay step exceeded the ~23,820-cycle NTSC post-Sprite-0 NMI budget
+   * (29,780.5 CPU cycles/frame minus ~5,960 cycles for VBlank + Sprite-0 wait at scanline 31).
+   */
+  get estimatedNmiOverran(): boolean {
+    const task = this.columnStream.lastStepTask
+    if (task === undefined) return false
+    const scr = this.scrollX
+    const shortFirebars = this.enemies.shortFirebars.filter(b => b.x > scr && b.x < scr + 256).length
+    const longFirebars = this.enemies.longFirebars.filter(b => b.x > scr && b.x < scr + 256).length
+    if (shortFirebars + longFirebars === 0) return false
+    const podoboos = this.enemies.podoboos.filter(p => p.y < 240).length
+    const taskCycles = task === 7 || task === 3 ? 2500
+      : task === 6 || task === 2 ? 2480
+      : task === 5 || task === 1 ? 2120
+      : task === 0 ? 580 : 100
+    const cycles = 11450
+      + shortFirebars * 1600 + longFirebars * 3000
+      + podoboos * 1950
+      + (this.blockObjects.powerUp.occupied ? 850 : 0)
+      + (this.blockObjects.hasActiveBlock ? 300 : 0)
+      + (this.blockObjects.wroteBlockTileThisStep ? 280 : 0)
+      + (this.timerWroteThisStep ? 250 : 0)
+      + taskCycles
+    return cycles > 23820
   }
 
   get awaitingEntranceSetup(): boolean {
@@ -691,6 +719,7 @@ class AreaAttempt {
     const wasThrowing = this.playerArtwork.throwingRows !== 0
     this.preWhirlpoolY = undefined
     this.postDrawHitArtwork = undefined
+    this.timerWroteThisStep = false
     this.player.setArtworkFrame(phase)
     const entranceSetup = this.entranceSetupPending
     const previousUpload = this.entranceSpriteUploadPending
@@ -935,7 +964,11 @@ class AreaAttempt {
       )
     }
     const collected = scriptedMovement ? undefined : powerUp.collect(phase, this.scrollX, this.player)
-    if (collected !== undefined) this.blockObjects.queueSquareTwoCue(Sfx_PowerUpGrab)
+    if (collected !== undefined) {
+      // HandlePowerUpCollision calls EraseEnemyObject for slot 5, clearing EnemyFrameTimer+5 (FrenzyEnemyTimer).
+      this.enemies.clearFrenzyTimer()
+      this.blockObjects.queueSquareTwoCue(Sfx_PowerUpGrab)
+    }
     const pickupAward = powerUp.stepScorePopup(alternateOamOffset, this.enemySpriteOffsets[5])
     if (pickupAward !== undefined) {
       if (pickupAward === 'points') this.powerUpScore += 1000
@@ -1266,6 +1299,7 @@ class AreaAttempt {
       const warning = this.timeRemaining === 100 ? TimeRunningOutMusic : undefined
       this.timeRemaining--
       this.timerTicks = GAME_TIMER_TICKS
+      this.timerWroteThisStep = true
       this.vramBuffer1.addTimerWrite()
       return warning
     }
@@ -1331,6 +1365,7 @@ export class WorldOneGame {
   private outgoingPlayfieldDisplay?: { attempt: AreaAttempt; hud: StatusBarValues; uploadPending: boolean }
   private areaInitializationSilencePending = false
   private areaInitializedSinceStep = false
+  private nmiOverranSinceStep = false
   private areaPreload?: 'pending' | 'loading'
   private postPreloadScreenTicks = 0
   private timeUpExitPending = false
@@ -1575,6 +1610,10 @@ export class WorldOneGame {
     return this.areaInitializedSinceStep
   }
 
+  get nmiOverranOnLastStep(): boolean {
+    return this.nmiOverranSinceStep
+  }
+
   get frameCounterValue(): number {
     return this.frameCounter
   }
@@ -1604,11 +1643,16 @@ export class WorldOneGame {
     }
     this._worldSelectUnlocked = options.worldSelectUnlocked === true
     this.areaInitializedSinceStep = false
+    this.nmiOverranSinceStep = false
   }
 
   private advance(buttons: number, buttons2 = 0): GameSoundCues | undefined {
     this.areaInitializedSinceStep = false
+    this.nmiOverranSinceStep = false
     const cues = this.advanceGameplay(buttons, buttons2)
+    if (this.screen === 'playing' && !this._paused && !this.areaInitializedSinceStep) {
+      this.nmiOverranSinceStep = this.attempt.estimatedNmiOverran
+    }
     if (!cues) return
     // A hold is not a queue write, and GameAudio already stages standalone area silence.
     if (cues.squareOne !== undefined || cues.squareTwo !== undefined || cues.noise !== undefined

@@ -126,6 +126,8 @@ export class MarioPlayer {
   private crouching = false
   private controlCollisionBox?: CollisionBox
   private controlBoxScreenLeftX?: number
+  private postStepX?: number
+  private postStepY?: number
   throwingRows: 0 | 3 | 4 = 0
   flagpoleContact?: number
   axeContact?: { column: number; row: number }
@@ -450,7 +452,9 @@ export class MarioPlayer {
 
   overlapsBox(box: CollisionBox, byteY = false): boolean {
     if (this.state === PlayerState.Climbing || this.y < 0 || this.y >= 0xd0) return false
-    return boxesOverlap(box, this.collisionBox, byteY)
+    const playerBox = this.controlCollisionBox && this.x === this.postStepX && this.y === this.postStepY
+      ? this.controlCollisionBox : this.collisionBox
+    return boxesOverlap(box, playerBox, byteY)
   }
 
   checkPlatformContact(box: CollisionBox): 'miss' | 'contact' | 'landing' {
@@ -504,7 +508,8 @@ export class MarioPlayer {
     this.vineClimb = undefined
     if (!keepFacing) this.facingDirection = Right_Dir
     this.snapToClimbable(poleX >> 4, screenLeftX)
-    this.xSpeed = this.xMoveForce = this.xSpeedAbsolute = 0
+    // PutPlayerOnVine zeroes Player_X_Speed and Player_X_MoveForce, leaving Player_XSpeedAbsolute intact.
+    this.xSpeed = this.xMoveForce = 0
     this.state = PlayerState.Climbing
     this.updateClimbPose()
   }
@@ -650,6 +655,7 @@ export class MarioPlayer {
       this.injuryControl--
       if (this.injuryControl === 0xf0) {
         this.big = false
+        this.controlCollisionBox = undefined
         this.shrinkFrame = this.walkFrame = 0
       }
       // Movement checks the size-change flag before the graphics pass can clear it.
@@ -704,7 +710,8 @@ export class MarioPlayer {
       this.movePlayer(buttons, directions, pipeMotion === 'approach' || pipeMotion === 'entering', sampledButtons, holdSizeMovement)
     }
     // Climbing and the size-change hold skip the write to Player_X_Scroll, not ScrollHandler.
-    const bounds = scrollView?.(holdSizeMovement || climbing ? undefined : this.x - previousX)
+    // MovePlayerHorizontally returns JumpspringAnimCtrl in A when a jumpspring is animating.
+    const bounds = scrollView?.(holdSizeMovement || climbing ? undefined : this.jumpspring ? this.jumpspring.phase : this.x - previousX)
     if (bounds) this.clampToViewport(bounds.minX, bounds.maxX, directions)
     // PlayerSubs stores the box before terrain or later platform corrections.
     this.controlCollisionBox = this.collisionBox
@@ -713,6 +720,8 @@ export class MarioPlayer {
     if (!autoClimb && pipeMotion !== 'exiting' && !disableBackgroundCollision) {
       this.checkBackground(blocks, blockObjects, (buttons & Down_Dir) !== 0, bounds?.minX ?? 0)
     }
+    this.postStepX = this.x
+    this.postStepY = this.y
     if (this.state === PlayerState.Climbing && this.vineClimb !== undefined) this.updateClimbPose()
     else {
       this.vineClimb = undefined
@@ -751,6 +760,7 @@ export class MarioPlayer {
     this.growthTimer--
     if (this.growthTimer === 0xf8) {
       this.big = true
+      this.controlCollisionBox = undefined
       this.growthFrame = 0
       this.walkFrame = 0
       this.pose = 'standing'

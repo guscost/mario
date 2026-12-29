@@ -101,6 +101,7 @@ export class BlockObjects {
   private brickCoinTimerStarted = false
   private _coins = 0
   private _score = 0
+  private _wroteBlockTileThisStep = false
   private squareTwoCue?: SquareTwoCue
   private noiseCue?: NoiseCue
 
@@ -124,6 +125,14 @@ export class BlockObjects {
 
   get hasPendingRemoval(): boolean {
     return this.pendingRemoval !== undefined
+  }
+
+  get hasActiveBlock(): boolean {
+    return this.active !== undefined
+  }
+
+  get wroteBlockTileThisStep(): boolean {
+    return this._wroteBlockTileThisStep
   }
 
   takeSquareTwoCue(): SquareTwoCue | undefined {
@@ -173,6 +182,7 @@ export class BlockObjects {
     const vineBlock = metatile === 0x56 || metatile === 0x5b
     const extraLifeBlock = metatile === 0x60 || metatile === 0x59 || metatile === 0x5e
     this.queueBlankMetatile(column, row)
+    this._wroteBlockTileThisStep = true
     this.blocks.setMetatile(column, row, STRUCK_BLOCK_METATILE)
     this.cooldown = 0x10
     const x = column * 16
@@ -272,6 +282,7 @@ export class BlockObjects {
   }
 
   tickTimers(frozen: boolean, sharedIntervalTick?: boolean): boolean {
+    this._wroteBlockTileThisStep = false
     if (frozen) return false
     if (this.cooldown > 0) this.cooldown--
     if (sharedIntervalTick === undefined) {
@@ -316,6 +327,7 @@ export class BlockObjects {
     const { column, row, metatile } = replacement
     this.blocks.setMetatile(column, row, metatile)
     this.queueBlockTile(column, row, metatile)
+    this._wroteBlockTileThisStep = true
     replacement.pending = false
   }
 

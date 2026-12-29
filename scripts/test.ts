@@ -15,7 +15,7 @@ import { Sfx_BigJump, Sfx_Blast, Sfx_BowserFall, Sfx_BowserFlame, Sfx_BrickShatt
 import { AltGameOverMusic, CastleMusic, CloudMusic, DeathMusic, EndOfCastleMusic, EndOfLevelMusic, GameOverMusic, GroundMusic, PipeIntroMusic, Silence, StarPowerMusic, TimeRunningOutMusic, UndergroundMusic, VictoryMusic, WaterMusic } from '../src/constants/bitmasks'
 import { Sfx_GrowVine } from '../src/constants/bitmasks'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../src/constants/gameConstants'
-import { BalancePlatform, BBill_CCheep_Frenzy, Bloober, Bowser, BowserFlame, BulletBill_FrenzyVar, BuzzyBeetle, DemotedRedKoopa, DummyEnemy, Fireworks, FirstShortFirebar, FlyCheepCheepFrenzy, Goomba, GreenKoopa, GreenParatroopaFly, GreenParatroopaJump, GreyCheepCheep, HammerBro, Lakitu, LargeLiftUp, LongFirebar, PiranhaPlant, Podoboo, RedCheepCheep, RedKoopa, RedParatroopa, RetainerObject, SmallLiftDown, SmallLiftUp, Spiny, Stop_Frenzy } from '../src/constants/enemyIds'
+import { BalancePlatform, BBill_CCheep_Frenzy, Bloober, Bowser, BowserFlame, BulletBill_FrenzyVar, BuzzyBeetle, DemotedRedKoopa, DummyEnemy, Fireworks, FirstShortFirebar, FlyCheepCheepFrenzy, Goomba, GreenKoopa, GreenParatroopaFly, GreenParatroopaJump, GreyCheepCheep, HammerBro, HorizontalMovingPlatform, Lakitu, LargeLiftUp, LongFirebar, PiranhaPlant, Podoboo, RedCheepCheep, RedKoopa, RedParatroopa, RetainerObject, SmallLiftDown, SmallLiftUp, Spiny, Stop_Frenzy, VerticalMovingPlatform } from '../src/constants/enemyIds'
 import { NTSC_FRAME_RATE } from '../src/constants/gameTimers'
 import { Palette3_MTiles } from '../src/constants/metatileGraphics'
 import { EnemySystem } from '../src/enemies'
@@ -2842,7 +2842,7 @@ test('a quick second Red Paratroopa stomp replaces the pending wing-removal awar
   assert.deepEqual([enemies.score, player.ySpeed, player.takeSquareOneCue()], [0, -4, Sfx_EnemyStomp])
 
   enemies.step(100, 0, player)
-  assert.deepEqual(enemies.sprites, [{ x: 220, y: 136, koopa: 'walk2', flipH: false, red: true }])
+  assert.deepEqual(enemies.sprites, [{ x: 221, y: 136, koopa: 'walk2', flipH: false, red: true }])
   player.y = 80
   enemies.step(100, 0, player)
   player.y = 114
@@ -7757,7 +7757,7 @@ test('explicit swimming fish retain both fractions while water frenzy clears bot
     const [fish] = enemies.swimmingCheepCheeps
     assert.ok(fish && enemies['slots'][2] === fish)
     const [x, y] = frenzy ? [377, 72] : [352, 104]
-    assert.deepEqual([fish.x, fish.y, fish.ySpeed, fish.yMoveForce], [x, y, 0, 0])
+    assert.deepEqual([fish.x, fish.y, fish.ySpeed, fish.yMoveForce], [x, y, 0, y])
     assert.deepEqual([fish.xPositionFraction, fish.yPositionFraction], frenzy ? [0, 0] : [0xc0, 0x40])
     assert.equal(enemies.sprites.some(sprite => sprite.fishFrame !== undefined), false)
     const camera = x - 232
@@ -8913,7 +8913,7 @@ test('a submerged Cheep Cheep injures descending Mario instead of accepting a st
     assert.equal(fish.defeated, star)
     assert.equal(enemies.score, 0)
     if (star) {
-      assert.deepEqual([fish.x, fish.y, fish.ySpeed, fish.yMoveForce, player.ySpeed], [320, 133, -1, 0x0f, 2])
+      assert.deepEqual([fish.x, fish.y, fish.ySpeed, fish.yMoveForce, player.ySpeed], [320, 133, -1, 0x88 + 0x0f, 2])
       assert.equal(enemies.sprites[0].flipV, undefined)
       assert.deepEqual(enemies.scorePopups, [{ x: 220, y: 125, scoreCode: 2 }])
       for (let elapsed = 1; elapsed <= 6; elapsed++) {
@@ -9859,6 +9859,8 @@ test('Podoboos start below the screen, jump on interval edges, and retain the po
     assert.equal(enemies.podoboos[0], jumper)
   }
   enemies.step(393, 0)
+  assert.equal(enemies.podoboos.length, 1)
+  enemies.step(394, 0)
   assert.deepEqual(enemies.podoboos, [])
 })
 
@@ -13228,6 +13230,127 @@ test('horizontal platform carry uses the pre-move box and skips scripted or froz
   player.y = 97
   assert.equal(enemies.step(150, 0, player), 0)
   assert.deepEqual([player.x, player.y], [364, 97])
+})
+
+test('reused platform slots inherit residual subpixel fractions and aliased slot bytes', () => {
+  // Goomba leaves Enemy_X_MoveForce ($0401,x) for a subsequent HorizontalMovingPlatform in slot 0.
+  {
+    const enemies = new EnemySystem(Uint8Array.of(0x46, 0x80 | Goomba, 0x68, HorizontalMovingPlatform, 0xff), flatGround())
+    enemies.step(20, 0)
+    const goomba = enemies['slots'][0]
+    assert.ok(goomba && 'xPositionFraction' in goomba)
+    goomba.xPositionFraction = 0x80
+    enemies['eraseSlot'](0)
+    enemies.step(65, 0)
+    const [platform] = enemies.horizontalPlatforms
+    assert.ok(platform)
+    assert.equal(platform.xPositionFraction, 0x80)
+    enemies.step(65, 0, undefined, false, true, 0, false, 0, 0)
+    assert.deepEqual([platform.x, platform.xPositionFraction], [352, 0x70])
+  }
+
+  // RedParatroopa writes originY to RedPTroopaOrigXPos ($0401,x = Enemy_X_MoveForce,x).
+  {
+    const enemies = new EnemySystem(Uint8Array.of(0x43, 0x80 | RedParatroopa, 0x68, HorizontalMovingPlatform, 0xff), flatGround())
+    enemies.step(20, 0)
+    const [troopa] = enemies.redParatroopas
+    assert.ok(troopa)
+    assert.equal(troopa.xPositionFraction, 0x38)
+    enemies['eraseSlot'](0)
+    enemies.step(65, 0)
+    assert.equal(enemies.horizontalPlatforms[0]?.xPositionFraction, 0x38)
+  }
+
+  // OscillatingPlatform writes topY to YPlatformTopYPos ($0401,x) and PipePlant writes upY to $0417,x.
+  {
+    const enemies = new EnemySystem(Uint8Array.of(0x46, 0x80 | VerticalMovingPlatform, 0x68, HorizontalMovingPlatform, 0xff), flatGround())
+    enemies.step(20, 0)
+    assert.equal(enemies.oscillatingPlatforms[0]?.topY, 0x60)
+    enemies['eraseSlot'](0)
+    enemies.step(65, 0)
+    assert.equal(enemies.horizontalPlatforms[0]?.xPositionFraction, 0x60)
+  }
+  {
+    const enemies = new EnemySystem(Uint8Array.of(0x68, 0x80 | LargeLiftUp, 0xff), flatGround())
+    assert.ok(enemies.spawnPiranhaPlant({ x: 320, y: 0xa0 }))
+    enemies['eraseSlot'](0)
+    enemies.step(65, 0)
+    assert.equal(enemies.verticalLifts[0]?.yPositionFraction, 0x88)
+  }
+})
+
+test('jumpspring animation feeds JumpspringAnimCtrl into Player_X_Scroll and pre-BG box drives enemy contact', () => {
+  // MovePlayerHorizontally exits with A = JumpspringAnimCtrl while a jumpspring compresses/decompresses.
+  const blocks = flatGround()
+  blocks.setMetatile(10, 9, 0x67)
+  blocks.setMetatile(10, 10, 0x68)
+  const player = new MarioPlayer(160, 144)
+  player.state = PlayerState.Falling
+  player.ySpeed = 2
+  const displacements: (number | undefined)[] = []
+  player.step(blocks, 0, d => { displacements.push(d); return { minX: 0, maxX: 255 } })
+  player.step(blocks, 0, d => { displacements.push(d); return { minX: 0, maxX: 255 } })
+  assert.equal(displacements[1], 1)
+
+  // PlayerSubs computes the player bounding box before PlayerBGCollision impedes horizontal movement.
+  const wallBlocks = flatGround()
+  for (let row = 0; row < 12; row++) wallBlocks.setMetatile(12, row, 0x54)
+  const wallPlayer = new MarioPlayer(179, 176, 'big')
+  wallPlayer.xSpeed = 0x10
+  wallPlayer.step(wallBlocks, Right_Dir)
+  // Before PlayerBGCollision, x=179 gives right=193; the right side probe (179+13=192) hits column 12
+  // and impedes the player back to x=178 (post-BG right=192), while enemy contact still uses right=193.
+  assert.equal(wallPlayer.x, 178)
+  assert.equal(wallPlayer.collisionBox.right, 192)
+  assert.equal(wallPlayer.overlapsBox({ left: 193, right: 200, top: 184, bottom: 200 }), true)
+})
+
+test('collecting a power-up clears FrenzyEnemyTimer via slot-5 EraseEnemyObject', () => {
+  const game = new WorldOneGame({ ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0xff) })
+  const { attempt } = game
+  const { enemies, player, blockObjects } = attempt
+  attempt.scrollX = 160
+  player.x = 200
+  blockObjects.powerUp.spawn(208, 192, 'mushroom')
+  const item = blockObjects.powerUp['item']
+  assert.ok(item)
+  item.state = 0x80
+  enemies['frenzyTimer'] = 25
+  game['frameCounter'] = 1
+  assert.equal(game.step()?.squareTwo, Sfx_PowerUpGrab)
+  assert.equal(enemies['frenzyTimer'], 0)
+})
+
+test('balance platform driver uses the previous-frame box for a higher-slot partner and grabFlagpole keeps xSpeedAbsolute', () => {
+  // Higher-slot partner (slot 3) has not updated EnemyBoundingBoxCoord yet when slot 0 runs LargePlatformCollision.
+  const enemies = new EnemySystem(Uint8Array.of(0x45, 0xa4, 0x88, 0x24, 0xff), flatGround())
+  // Pre-occupy slots 0..2 so the first balance platform lands in slot 3, then free slot 0 for its driver.
+  for (let i = 0; i < 3; i++) assert.ok(enemies.spawnPiranhaPlant({ x: 640 + i * 16, y: 160 }))
+  enemies.step(20, 0)
+  const [partner] = enemies.balanceLifts
+  assert.ok(partner && enemies['slots'][3] === partner)
+  enemies['eraseSlot'](0)
+  enemies.step(100, 0)
+  const driver = enemies.balanceLifts.find(lift => lift !== partner)
+  assert.ok(driver && enemies['slots'][0] === driver)
+  // Step once at scrollX = 160 so slot 3 records its unclipped screen-relative box [160..208] (world [320..368]).
+  enemies.step(160, 0)
+  // Next frame scrolls to 163: partner world right is still 368, but its stale screen-relative right (208)
+  // projects to 208 + 163 = 371 at the new scroll, keeping a player with left=370 (x=368) grounded for one frame.
+  const player = new MarioPlayer(368, partner.y - 32, 'big')
+  player.state = PlayerState.Falling
+  player.ySpeed = 0
+  enemies.step(163, 0, player)
+  assert.equal(player.state, PlayerState.Grounded)
+
+  // PutPlayerOnVine zeroes xSpeed and xMoveForce but leaves xSpeedAbsolute intact for mid-air step-off acceleration.
+  const blocks = flatGround()
+  const runner = new MarioPlayer(40, 176, 'big')
+  for (let i = 0; i < 30; i++) runner.step(blocks, Right_Dir | B_Button)
+  assert.ok(runner['xSpeedAbsolute'] >= 0x19)
+  runner.grabFlagpole(160, 0)
+  assert.equal(runner.xSpeed, 0)
+  assert.ok(runner['xSpeedAbsolute'] >= 0x19)
 })
 
 test('oscillating platforms keep their encoded position and initialize both patrol branches', () => {
@@ -17335,7 +17458,7 @@ test('shell chains award the seven point tiers before granting an extra life', (
   const scores: number[] = []
   let previous = 0
   let firstLifePopup: number | undefined
-  for (let frame = 2; frame <= 114; frame++) {
+  for (let frame = 2; frame <= 122; frame++) {
     if (frame === 3) player.x = 320
     if (frame === 6) {
       player.x = 344

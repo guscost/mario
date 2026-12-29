@@ -97,8 +97,8 @@ export class MoviePlayer {
     } else {
       game.step(frame.buttons, false, frame.buttons2)
     }
-    if (game.initializedAreaOnLastStep && this.areaInitLagFrames > 0) {
-      // InitializeArea's RAM clear overruns one NTSC frame after sprite-0 wait, dropping the next NMI.
+    if ((game.initializedAreaOnLastStep || game.nmiOverranOnLastStep) && this.areaInitLagFrames > 0) {
+      // InitializeArea's RAM clear or a gameplay NMI CPU cycle overrun drops the next NMI.
       this.lagFramesRemaining = this.areaInitLagFrames
     }
     return { frame, ranNmi: true }

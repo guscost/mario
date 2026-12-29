@@ -611,6 +611,8 @@ class SwimmingCheepCheepEnemy extends CheepCheepEnemy {
   ) {
     super(x, y, id === GreyCheepCheep ? -4 : -8, 0, fractions)
     this.originY = y
+    // InitCheepCheep stores originY in CheepCheepOrigYPos ($0434,x = Enemy_Y_MoveForce,x).
+    this.yMoveForce = y & 0xff
   }
 
   move(): void {
@@ -999,13 +1001,15 @@ class PodobooEnemy {
 }
 
 class BalanceLift {
-  yPositionFraction = 0
+  yPositionFraction: number
   ySpeed = 0
   yMoveForce = 0
   falling = false
   scorePopup?: FloatingScore
 
-  constructor(readonly x: number, public y: number, readonly slot: number, readonly partner?: BalanceLift) {}
+  constructor(readonly x: number, public y: number, readonly slot: number, readonly partner?: BalanceLift, fractions?: EnemyPositionFractions) {
+    this.yPositionFraction = fractions?.yPositionFraction ?? 0
+  }
 
   stop(): void {
     this.ySpeed = this.yMoveForce = 0
@@ -1013,11 +1017,13 @@ class BalanceLift {
 }
 
 class DroppingPlatform {
-  yPositionFraction = 0
+  yPositionFraction: number
   ySpeed = 0
   yMoveForce = 0
 
-  constructor(readonly x: number, public y: number, readonly boundBoxControl: 5 | 6) {}
+  constructor(readonly x: number, public y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
+    this.yPositionFraction = fractions?.yPositionFraction ?? 0
+  }
 
   move(): void {
     imposeGravity(this, 0x7f, 2)
@@ -1062,14 +1068,15 @@ class Jumpspring {
 
 class VerticalLift {
   readonly x: number
-  yPositionFraction = 0
+  yPositionFraction: number
   readonly ySpeed: -1 | 0
   readonly yMoveForce: number
 
-  constructor(up: boolean, x: number, public y: number, readonly boundBoxControl: 4 | 5 | 6) {
+  constructor(up: boolean, x: number, public y: number, readonly boundBoxControl: 4 | 5 | 6, fractions?: EnemyPositionFractions) {
     this.x = x + 0x0c
     this.ySpeed = up ? -1 : 0
     this.yMoveForce = up ? 0x10 : 0xf0
+    this.yPositionFraction = fractions?.yPositionFraction ?? 0
   }
 
   move(): void {
@@ -1084,11 +1091,20 @@ class OscillatingPlatform {
   readonly centerY: number
   ySpeed = 0
   yMoveForce = 0
-  yPositionFraction = 0
+  yPositionFraction: number
 
-  constructor(readonly x: number, public y: number, readonly boundBoxControl: 5 | 6) {
+  constructor(readonly x: number, public y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
     this.topY = y < 0x80 ? y : (-y & 0xff)
     this.centerY = y + (y < 0x80 ? 0x40 : -0x40)
+    this.yPositionFraction = fractions?.yPositionFraction ?? 0
+  }
+
+  get xPositionFraction(): number {
+    return this.topY
+  }
+
+  get xSpeed(): number {
+    return signedByte(this.centerY)
   }
 
   move(frame: number): void {
@@ -1099,10 +1115,12 @@ class OscillatingPlatform {
 class HorizontalPlatform {
   primaryCounter = 0
   secondaryCounter = 0
-  xPositionFraction = 0
+  xPositionFraction: number
   xSpeed = 0
 
-  constructor(public x: number, readonly y: number, readonly boundBoxControl: 5 | 6) {}
+  constructor(public x: number, readonly y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
+    this.xPositionFraction = fractions?.xPositionFraction ?? 0
+  }
 
   move(frame: number): void {
     moveHorizontalPatrol(this, frame, 0x0e)
@@ -1111,9 +1129,11 @@ class HorizontalPlatform {
 
 class RightwardPlatform {
   xSpeed = 0
-  xPositionFraction = 0
+  xPositionFraction: number
 
-  constructor(public x: number, readonly y: number, readonly boundBoxControl: 5 | 6) {}
+  constructor(public x: number, readonly y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
+    this.xPositionFraction = fractions?.xPositionFraction ?? 0
+  }
 
   move(): void {
     moveObjectHorizontally(this)
@@ -1416,11 +1436,16 @@ abstract class ParatroopaEnemy {
 class RedParatroopaEnemy extends ParatroopaEnemy {
   readonly originY: number
   readonly centerY: number
+  xSpeed: number
 
   constructor(x: number, recordY: number) {
     super(DemotedRedKoopa, x, recordY)
     this.originY = this.y
     this.centerY = this.originY + (this.originY < 0x80 ? 0x30 : -0x20)
+    // InitRedPTroopa stores Enemy_Y_Position in RedPTroopaOrigXPos ($0401,x = Enemy_X_MoveForce,x)
+    // and the center Y in RedPTroopaCenterYPos ($58,x = Enemy_X_Speed,x).
+    this.xPositionFraction = this.originY & 0xff
+    this.xSpeed = signedByte(this.centerY)
   }
 
   move(frame: number): void {
@@ -2026,7 +2051,7 @@ export class EnemySystem {
     phase: number, oamOffset?: number,
   ): void {
     const x = bill.x - screenLeftX
-    if (x < -0x48 || x >= 255 + 0x48 || bill.y >= 0x100) {
+    if (x < -0x48 || x >= 255 + 0x48) {
       this.eraseSlot(slot)
       return
     }
@@ -2045,6 +2070,7 @@ export class EnemySystem {
     this.updateBillBox(bill, slot, screenLeftX)
     if (playerControl) this.checkBillContact(bill, player, phase)
     this.drawBill(bill, slot, oamOffset)
+    if (bill.y >= 0x100) this.eraseSlot(slot)
   }
 
   private updateBillBox(bill: BulletBillEnemy, slot: number, screenLeftX: number): void {
@@ -2750,6 +2776,10 @@ export class EnemySystem {
         }
         if (ownOffset !== undefined && this.sharedDuplicate?.slot === slot) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
+        if (enemy.y >= 0x100) {
+          this.eraseSlot(slot)
+          continue
+        }
         const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
         if (box && player && !player.isFrozen && evenContactFrame) {
@@ -2772,7 +2802,7 @@ export class EnemySystem {
           }
           enemy.move(areaPlayer?.x ?? screenLeftX, areaPlayer?.xSpeed ?? 0, scrollAmount)
         }
-        if (outsideOrdinaryBounds(enemy.x) || enemy.y >= 0x100) this.eraseSlot(slot)
+        if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, popupAlternateOffset)
         continue
       }
@@ -2793,6 +2823,10 @@ export class EnemySystem {
         }
         if (linked) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
+        if (enemy.y >= 0x100) {
+          this.eraseSlot(slot)
+          continue
+        }
         const box = enemy.collisionBox = !defeated && x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox(retainedEnemyBox(enemy.x, enemy.y, enemy.boundBoxControl), screenLeftX) : undefined
         if (!frozen) {
@@ -2805,7 +2839,7 @@ export class EnemySystem {
           }
           if (!areaPlayer?.isFrozen) enemy.move(phase, this.normalWalkingSpeed)
         }
-        if (outsideOrdinaryBounds(enemy.x) || enemy.y >= 0x100) this.eraseSlot(slot)
+        if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, ownOffset, linked)
         continue
       }
@@ -2826,6 +2860,10 @@ export class EnemySystem {
         }
         if (linked) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, 9)
+        if (enemy.y >= 0x100) {
+          this.eraseSlot(slot)
+          continue
+        }
         // GetMaskedOffScrBits tests bit 6 for contact, even when bit 7 hides the sprite.
         const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y >= -15 && enemy.y < 240
           ? clipEnemyBox(smallEnemyBox(enemy.x, enemy.y), screenLeftX) : undefined
@@ -2841,7 +2879,7 @@ export class EnemySystem {
           }
         }
         if (!areaPlayer?.isFrozen) enemy.move(phase, this.randomBits[slot + 1], this.secondaryHardMode, areaPlayer)
-        if (outsideOrdinaryBounds(enemy.x) || enemy.y >= 0x100) this.eraseSlot(slot)
+        if (outsideOrdinaryBounds(enemy.x, 0x49)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, enemy.defeated ? ownOffset : popupAlternateOffset, enemy.defeated && linked)
         continue
       }
@@ -2892,7 +2930,7 @@ export class EnemySystem {
           }
         }
         if (!areaPlayer?.isFrozen) enemy.move()
-        if (swimming && outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot)
+        if (swimming && outsideOrdinaryBounds(enemy.x, 0x49)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, swimming ? ownOffset : popupAlternateOffset, swimming && linked)
         continue
       }
@@ -2904,6 +2942,10 @@ export class EnemySystem {
         }
         this.updateBillBox(enemy, slot, screenLeftX)
         this.drawBill(enemy, slot, ownOffset)
+        if (enemy.y >= 0x100) {
+          this.eraseSlot(slot)
+          continue
+        }
         const box = enemy.collisionBox
         if (box && !areaPlayer?.isFrozen) this.checkEnemyContacts(slot, enemy, box, areaPlayer?.x, phase)
         if (player) this.checkBillContact(enemy, player, phase)
@@ -2914,7 +2956,7 @@ export class EnemySystem {
             moveObjectHorizontally(enemy)
           }
         }
-        if (outsideOrdinaryBounds(enemy.x) || enemy.y >= 0x100) this.eraseSlot(slot)
+        if (outsideOrdinaryBounds(enemy.x, 0x49)) this.eraseSlot(slot)
         else if (!special) this.composeBillScore(slot, enemy, ownOffset, popupAlternateOffset)
         continue
       }
@@ -2947,6 +2989,10 @@ export class EnemySystem {
         }
         if (ownOffset !== undefined && this.sharedDuplicate?.slot === slot) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, 11)
+        if (enemy.y >= 0x100) {
+          this.eraseSlot(slot)
+          continue
+        }
         enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox({ left: enemy.x + 4, right: enemy.x + 12, top: enemy.y + 4, bottom: enemy.y + 28 }, screenLeftX)
           : undefined
@@ -2982,7 +3028,7 @@ export class EnemySystem {
             : undefined
           enemy.move(phase, playerX, random, this.randomBits[slot + 2], this.secondaryHardMode, spawnHammer)
         }
-        if (enemy.x < limitedLeftBound(screenLeftX) || enemy.x >= screenRightX + 0x48 || enemy.y >= 0x100) this.eraseSlot(slot)
+        if (enemy.x < limitedLeftBound(screenLeftX) || enemy.x >= screenRightX + 0x48) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, popupAlternateOffset)
         continue
       }
@@ -3005,7 +3051,7 @@ export class EnemySystem {
           this.checkHazardContact(enemy, player, player.overlapsBox(box))
         }
         if (!areaPlayer?.isFrozen) enemy.move(this.randomBits[slot + 1])
-        if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot)
+        if (outsideOrdinaryBounds(enemy.x, 0x49)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, popupAlternateOffset)
         continue
       }
@@ -3138,6 +3184,10 @@ export class EnemySystem {
         }
         if (linked) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
+        if (bouncing && enemy.y >= 0x100) {
+          this.eraseSlot(slot)
+          continue
+        }
         enemy.collisionBox = enemy.koopaId === GreenKoopa
           ? (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
           : (x >= 0 && x <= 240 && enemy.y >= 0 && enemy.y < 240 ? koopaBox(enemy.x, enemy.y) : undefined)
@@ -3157,7 +3207,7 @@ export class EnemySystem {
         } else if (!areaPlayer?.isFrozen) {
           enemy.move(phase)
         }
-        if (outsideOrdinaryBounds(koopa?.x ?? enemy.x) || (bouncing && (koopa?.y ?? enemy.y) >= 0x100)) this.eraseSlot(slot)
+        if (outsideOrdinaryBounds(koopa?.x ?? enemy.x, koopa ? 0x49 : 0x48)) this.eraseSlot(slot)
         continue
       }
       if (enemy instanceof PipePlant) {
@@ -3212,7 +3262,7 @@ export class EnemySystem {
         }
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
         // SprObjectOffscrChk erases on Y page two before the remaining normal-enemy routines run.
-        const erasedByBottomMask = special && enemy.y >= 0x100 && enemy.y < 0x200
+        const erasedByBottomMask = enemy.y >= 0x100 && enemy.y < 0x200
         if (erasedByBottomMask) enemy.clearForBottomMask()
         const boxInView = special ? sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240
           : sprite.x >= 0 && sprite.x <= 240 && sprite.y < 240
@@ -3244,7 +3294,7 @@ export class EnemySystem {
           ? outsidePowerUpBounds(enemy.x, screenLeftX, special)
           : outsideOrdinaryBounds(enemy.x, enemy.id < PiranhaPlant ? 0x49 : 0x48)
         if (erasedByBottomMask || (!player?.isFrozen && enemy.id === Goomba && enemy.restingShell && enemy.intervalTimer === 0x0e)
-          || outsideBounds || (!special && enemy.y >= 0x100)) {
+          || outsideBounds) {
           this.eraseSlot(slot)
         } else this.composeNormalEnemyScore(slot, enemy, ownOffset, popupAlternateOffset)
       } else if (canLoadEnemies) {
@@ -3321,17 +3371,18 @@ export class EnemySystem {
           continue
         }
         if (record.kind === 'enemy' && record.id === RightMovingPlatform) {
-          this.slots[slot] = new RightwardPlatform(record.x, record.y, this.largePlatformBoxControl)
+          this.slots[slot] = new RightwardPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
           continue
         }
         if (record.kind === 'enemy' && record.id === DropPlatform) {
-          this.slots[slot] = new DroppingPlatform(record.x, record.y, this.largePlatformBoxControl)
+          this.slots[slot] = new DroppingPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
           continue
         }
         if (record.kind === 'enemy' && record.id === BalancePlatform) {
           const pending = this.unpairedBalanceLift
           const partner = pending && this.slots[pending.slot] === pending ? pending : undefined
-          const lift = new BalanceLift(record.x + (this.secondaryHardMode ? 8 : 0), (record.y - 2) & 0xff, slot, partner)
+          const lift = new BalanceLift(record.x + (this.secondaryHardMode ? 8 : 0), (record.y - 2) & 0xff, slot, partner,
+            this.retiredEnemyMotion[slot])
           this.slots[slot] = lift
           this.unpairedBalanceLift = partner ? undefined : lift
           continue
@@ -3400,28 +3451,26 @@ export class EnemySystem {
           continue
         }
         if (record.kind === 'enemy' && record.id === VerticalMovingPlatform) {
-          this.slots[slot] = new OscillatingPlatform(record.x, record.y, this.largePlatformBoxControl)
+          this.slots[slot] = new OscillatingPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
           continue
         }
         if (record.kind === 'enemy' && record.id === HorizontalMovingPlatform) {
-          this.slots[slot] = new HorizontalPlatform(record.x, record.y, this.largePlatformBoxControl)
+          this.slots[slot] = new HorizontalPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
           continue
         }
         if (record.kind === 'enemy' && (record.id === LargeLiftUp || record.id === LargeLiftDown)) {
-          this.slots[slot] = new VerticalLift(record.id === LargeLiftUp, record.x, record.y, this.largePlatformBoxControl)
+          this.slots[slot] = new VerticalLift(record.id === LargeLiftUp, record.x, record.y, this.largePlatformBoxControl,
+            this.retiredEnemyMotion[slot])
           continue
         }
         if (record.kind === 'enemy' && (record.id === SmallLiftUp || record.id === SmallLiftDown)) {
-          this.slots[slot] = new VerticalLift(record.id === SmallLiftUp, record.x, record.y, 4)
+          this.slots[slot] = new VerticalLift(record.id === SmallLiftUp, record.x, record.y, 4, this.retiredEnemyMotion[slot])
           continue
         }
         if (record.kind === 'enemy' && record.id === RedParatroopa) {
           const troopa = new RedParatroopaEnemy(record.x, record.y)
           const residue = this.retiredEnemyMotion[slot]
-          if (residue) {
-            troopa.xPositionFraction = residue.xPositionFraction
-            troopa.yPositionFraction = residue.yPositionFraction
-          }
+          if (residue) troopa.yPositionFraction = residue.yPositionFraction
           this.slots[slot] = troopa
           continue
         }
@@ -3642,7 +3691,16 @@ export class EnemySystem {
     const tiles = this.largePlatformBoxControl === 5 ? 4 : 6
     let rider: BalanceLift | undefined
     if (player) {
-      if (this.landsOnPlatform(partner, player, screenLeftX, tiles)) rider = partner
+      // LargePlatformCollision runs before a higher-slot partner updates its bounding box for this frame.
+      const savedPartnerBox = partner.slot > driver.slot ? this.savedFireballBoxes[partner.slot] : undefined
+      const partnerLanded = savedPartnerBox !== undefined
+        ? (savedPartnerBox !== MASKED_ENEMY_BOX && partner.y >= 0 && partner.y < 0x100
+          && player.checkPlatformContact({
+            left: savedPartnerBox.left + screenLeftX, right: savedPartnerBox.right + screenLeftX,
+            top: savedPartnerBox.top, bottom: savedPartnerBox.bottom,
+          }) === 'landing')
+        : this.landsOnPlatform(partner, player, screenLeftX, tiles)
+      if (partnerLanded) rider = partner
       if (this.landsOnPlatform(driver, player, screenLeftX, tiles)) rider = driver
       if (rider) player.state = PlayerState.Grounded
     }
@@ -4529,6 +4587,10 @@ export class EnemySystem {
     this.queueSquareOneCue?.(Sfx_EnemySmack)
   }
 
+  clearFrenzyTimer(): void {
+    this.frenzyTimer = 0
+  }
+
   private clearOrdinaryEnemies(): void {
     this.clearFrenzyBuffer()
     for (let slot = ORDINARY_ENEMY_SLOTS - 1; slot >= 0; slot--) this.eraseSlot(slot)
@@ -4558,8 +4620,13 @@ export class EnemySystem {
     } else if (typeof enemy === 'object' && 'x' in enemy && 'y' in enemy) {
       const previous = this.retiredEnemyMotion[slot]
       const xSpeed = enemy instanceof FirebarEnemy ? signedByte(enemy.spinState & 0xff)
+        : enemy instanceof PipePlant ? enemy.ySpeed
+        : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.secondaryCounter
         : 'xSpeed' in enemy ? enemy.xSpeed : previous?.xSpeed ?? 0
       const ySpeed = enemy instanceof FirebarEnemy ? ((enemy.spinState >> 8) & 0x1f)
+        : enemy instanceof PipePlant ? Number(enemy.moving)
+        : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.primaryCounter
+        : enemy instanceof RightwardPlatform ? 0
         : 'ySpeed' in enemy ? enemy.ySpeed : previous?.ySpeed ?? 0
       const boundBoxControl = 'boundBoxControl' in enemy ? enemy.boundBoxControl
         : enemy instanceof RetainerEnemy || enemy instanceof Vine ? 0
@@ -4568,9 +4635,12 @@ export class EnemySystem {
       this.retiredEnemyMotion[slot] = {
         x: enemy.x, y: enemy.y, xSpeed, boundBoxControl,
         xPositionFraction: 'xPositionFraction' in enemy ? enemy.xPositionFraction : previous?.xPositionFraction ?? 0,
-        yPositionFraction: 'yPositionFraction' in enemy ? enemy.yPositionFraction : previous?.yPositionFraction ?? 0,
+        yPositionFraction: enemy instanceof PipePlant ? (enemy.upY & 0xff)
+          : 'yPositionFraction' in enemy ? enemy.yPositionFraction : previous?.yPositionFraction ?? 0,
         ySpeed,
-        yMoveForce: 'yMoveForce' in enemy ? enemy.yMoveForce : previous?.yMoveForce ?? 0,
+        yMoveForce: enemy instanceof PipePlant ? (enemy.downY & 0xff)
+          : enemy instanceof HorizontalPlatform || enemy instanceof RightwardPlatform ? 0
+          : 'yMoveForce' in enemy ? enemy.yMoveForce : previous?.yMoveForce ?? 0,
         movingDirection: enemy instanceof FlyingCheepCheepEnemy && enemy.retainedDirection !== undefined ? enemy.retainedDirection
           : koopa?.movingDirection ?? ('movingDirection' in enemy ? enemy.movingDirection : xSpeed < 0 ? Left_Dir : Right_Dir),
       }
