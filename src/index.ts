@@ -1,13 +1,13 @@
 import { AreaType } from './areaParser'
-import { resolveAreaData, type ResolvedAreaData } from './areaPointer'
+import { resolveAreaData } from './areaPointer'
 import { isBackgroundPixelOpaque, renderBackground, restoreOccludedBackground } from './backgroundRenderer'
 import { MoviePlayer, parseMovieFile, type Movie, type MoviePlaybackOptions } from './movie'
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from './constants/gameConstants'
 import { INTERVAL_TIMER_RELOAD, NTSC_FRAME_RATE } from './constants/gameTimers'
-import { BackgroundColors, CastlePaletteData, GroundPaletteData, MushroomPaletteData, UndergroundPaletteData, WaterPaletteData } from './constants/palettes'
+import { GroundPaletteData } from './constants/palettes'
 import { Nametable } from './nametableModel'
-import { resolvePalettes } from './paletteModel'
+import { applyBackgroundPalette3Rotation, resolveAreaPalettes, resolvePalettes } from './paletteModel'
 import { SMALL_PLAYER_SPRITE_Y_OFFSET } from './player'
 import { GameAudio } from './gameAudio'
 import { areaMusicTracks, eventMusicTracks } from './constants/musicData'
@@ -84,19 +84,17 @@ function clampFloat(raw: string | undefined, fallback: number, min: number, max:
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
 const defaultRomUrl = new URL('smb.nes', scriptSrc || window.location.href).href
 
-const AreaPaletteData = [WaterPaletteData, GroundPaletteData, UndergroundPaletteData, CastlePaletteData]
+function paletteKeyFor(attempt: WorldOneGame['playfieldAttempt']): string {
+  return `${attempt.area.areaType}:${attempt.backgroundColorCtrl}:${attempt.area.header.areaStyle}:${attempt.bowserPaletteLoaded ? 1 : 0}`
+}
 
-function resolvePlayfieldPalettes(area: ResolvedAreaData) {
-  const backdropColor = BackgroundColors[area.header.backgroundColorCtrl || area.areaType]
-  const palettes = resolvePalettes(AreaPaletteData[area.areaType], backdropColor)
-  if (area.header.areaStyle === 1) {
-    palettes.bg[0].splice(1, 3, ...MushroomPaletteData.subarray(4, 7))
-  }
-  return {
-    palettes,
-    fieryPalettes: { sprite: [[backdropColor, 0x37, 0x27, 0x16], ...palettes.sprite.slice(1)] },
-    luigiPalettes: { sprite: [[backdropColor, 0x30, 0x27, 0x19], ...palettes.sprite.slice(1)] },
-  }
+function resolvePlayfieldPalettes(attempt: WorldOneGame['playfieldAttempt']) {
+  return resolveAreaPalettes(
+    attempt.area.areaType,
+    attempt.backgroundColorCtrl,
+    attempt.area.header.areaStyle,
+    attempt.bowserPaletteLoaded,
+  )
 }
 
 const keyButtons = new Map([
@@ -144,9 +142,9 @@ function startGame(activateAudio = false): void {
   let statusValues = game.displayHud
   renderStatusBar(statusBar, statusValues)
 
-  let displayedArea = game.attempt.area
-  let playfieldPalettes = resolvePlayfieldPalettes(displayedArea)
-  const titlePalettes = resolvePlayfieldPalettes(titleArea).palettes
+  let displayedPaletteKey = paletteKeyFor(game.playfieldAttempt)
+  let playfieldPalettes = resolvePlayfieldPalettes(game.playfieldAttempt)
+  const titlePalettes = resolveAreaPalettes(titleArea.areaType, titleArea.header.backgroundColorCtrl, titleArea.header.areaStyle).palettes
   const lifePalettes = resolvePalettes(GroundPaletteData, 0x0f)
   const lifeLuigiPalettes = { sprite: [[0x0f, 0x30, 0x27, 0x19], ...lifePalettes.sprite.slice(1)] }
   const lifeScreen = new Nametable()
@@ -253,8 +251,8 @@ function startGame(activateAudio = false): void {
   function syncRendererState(): void {
     statusValues = game.displayHud
     renderStatusBar(statusBar, statusValues)
-    displayedArea = game.attempt.area
-    playfieldPalettes = resolvePlayfieldPalettes(displayedArea)
+    displayedPaletteKey = paletteKeyFor(game.playfieldAttempt)
+    playfieldPalettes = resolvePlayfieldPalettes(game.playfieldAttempt)
     displayedLives = undefined
     displayedLevel = undefined
     displayedWorld = undefined
@@ -565,15 +563,17 @@ function renderGame(): void {
   const attempt = game.playfieldAttempt
   const { area, world, backgroundScrollX: scrollX, enemySprites, fireballDraw, bubbleSprites, blockObjects, flagpoleSprite,
     uploadedCastleFlagSprites: castleFlagSprites, uploadedFireworkSprites: fireworkSprites,
-    powerUpSprite, pickupScoreSprite, enemyScoreSprites, jumpingCoinSprites, hammerSprites, hammerOamWrites, backgroundPalette3Color,
+    powerUpSprite, pickupScoreSprite, enemyScoreSprites, jumpingCoinSprites, hammerSprites, hammerOamWrites,
+    backgroundPalette3Color, backgroundPalette3Rotated,
     spriteCastleEndTask: castleEndTask,
     axeSpriteUploadEmpty } = attempt
-  if (area !== displayedArea) {
-    displayedArea = area
-    playfieldPalettes = resolvePlayfieldPalettes(area)
+  const nextPaletteKey = paletteKeyFor(attempt)
+  if (nextPaletteKey !== displayedPaletteKey) {
+    displayedPaletteKey = nextPaletteKey
+    playfieldPalettes = resolvePlayfieldPalettes(attempt)
   }
   const { palettes, fieryPalettes, luigiPalettes } = playfieldPalettes
-  palettes.bg[3][1] = backgroundPalette3Color
+  applyBackgroundPalette3Rotation(palettes, area.areaType, backgroundPalette3Color, backgroundPalette3Rotated)
   const backgroundOccludes = (x: number, y: number) => y < hud.tileRows * 8
     ? isBackgroundPixelOpaque(statusBar, x, y)
     : isBackgroundPixelOpaque(world, x + scrollX, y)

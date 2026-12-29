@@ -31,7 +31,7 @@ import { decodeTile } from '../src/chrDecoder'
 import { MarioPlayer, PlayerState } from '../src/player'
 import { renderBackground, restoreOccludedBackground } from '../src/backgroundRenderer'
 import { CastlePaletteData, GroundPaletteData, WaterPaletteData } from '../src/constants/palettes'
-import { paletteColorToRGB, resolvePalettes } from '../src/paletteModel'
+import { applyBackgroundPalette3Rotation, paletteColorToRGB, resolveAreaPalettes, resolvePalettes } from '../src/paletteModel'
 import { renderStatusBar, renderTitleScreen } from '../src/statusBarRenderer'
 import { evaluateSpriteScanlines, normalEnemyEntries, playerSpriteEntries, spritePairEntries, SPRITE_ZERO_ENTRY } from '../src/spriteEvaluation'
 import { bowserDisguiseBankY, bowserFlameTileX, bowserHalfOffscreenY, composeCastleFlagTiles, composeFlagpoleTiles, composePlatformTiles, composePowerUpTiles, composeSpriteQuad, composeVineTiles, explosionTileY, GoombaPose, hammerTileYs, paintSpriteLayers, powerUpOverwritesOam, queueSpriteRows, renderAirBubble, renderBigMario, renderBlockBounce, renderBloober, renderBowserFlameTile, renderBowserHalf, renderBrickChunk, renderBulletBill, renderCastleFlagTile, renderCastleRescue, renderCheepCheep, renderDummyEnemy, renderEnemySprite, renderExplosion, renderExplosionTile, renderFireball, renderFireballTile, renderFireFlower, renderFlagpoleTile, renderHammer, renderHammerBro, renderJumpingCoin, renderJumpspring, renderKoopa, renderLakitu, renderMarioKilled, renderMushroom, renderPiranhaPlant, renderPlatformTile, renderPodoboo, renderPowerUpStar, renderScorePopup, renderSmallMario, renderSpiny, renderSwimmingMario, renderVineTile, type SpriteLayer } from '../src/spriteRenderer'
@@ -33555,3 +33555,95 @@ test('quicksave supports 9 storage slots and replays deterministic game and audi
   assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 2, entries: [] })), /Unsupported quicksave/)
   assert.throws(() => parseQuicksaveData(JSON.stringify({ version: 1, entries: [[0, -1]] })), /Corrupt quicksave/)
 })
+
+test('AlterAreaAttributes clears foreground castle walls and sets BackgroundColorCtrl for 6-1, 3-1, and 7-1', () => {
+  // World 6-1 starts with header foreground wall (2) and clears it via $6e,$44 at column 6 (bgc=4).
+  const area61 = resolveAreaData(5, 0)
+  const parsed61 = parseArea(area61.objectData, area61.header, area61.areaType, 5, 24)
+  assert.equal(parsed61.columns[5][5], 0x45)
+  assert.equal(parsed61.columns[6][5], 0x45)
+  for (let col = 7; col < 24; col++) {
+    assert.notEqual(parsed61.columns[col][5], 0x45, `column ${col} should not have castle wall top`)
+    assert.notEqual(parsed61.columns[col][6], 0x47, `column ${col} should not have castle wall brick`)
+  }
+  assert.deepEqual([parsed61.columns[8][1], parsed61.columns[9][1], parsed61.columns[10][1]], [0x80, 0x81, 0x82])
+  assert.deepEqual(
+    [parsed61.columns[11][10], parsed61.columns[12][10], parsed61.columns[15][10]],
+    [0x02, 0x03, 0x04],
+  )
+
+  const parser61 = createAreaColumnParser(area61.objectData, area61.header, area61.areaType, 5)
+  assert.equal(parser61.backgroundColorCtrl, 0)
+  for (let col = 0; col <= 6; col++) {
+    parser61.parseColumn()
+    parser61.incrementColumn()
+  }
+  assert.equal(parser61.backgroundColorCtrl, 4)
+
+  // Backloading to a halfway page preserves the cleared foreground wall and BackgroundColorCtrl.
+  const halfway61 = createAreaColumnParser(area61.objectData, area61.header, area61.areaType, 5, 6)
+  assert.equal(halfway61.backgroundColorCtrl, 4)
+  halfway61.parseColumn()
+  assert.notEqual(halfway61.metatileBuffer[5], 0x45)
+  assert.notEqual(halfway61.metatileBuffer[6], 0x47)
+
+  // World 3-1 ($6e,$66 -> bgc=6) and World 7-1 ($6e,$45 -> bgc=5) also clear foreground walls.
+  for (const [world, expectedBgc] of [[2, 6], [6, 5]] as const) {
+    const area = resolveAreaData(world, 0)
+    const game = new WorldOneGame(area)
+    assert.equal(game.attempt.backgroundColorCtrl, expectedBgc)
+    const parsed = parseArea(area.objectData, area.header, area.areaType, world, 16)
+    assert.equal(parsed.columns[6][5], 0x45)
+    assert.equal(parsed.columns[7][5], 0x00)
+    assert.equal(parsed.columns[7][6], 0x00)
+  }
+})
+
+test('resolveAreaPalettes handles BackgroundColorCtrl 4-7, Mushroom style, and Bowser Axe palette', () => {
+  // 6-1: bgc=4 gives black sky ($0f) with Ground palette.
+  const p61 = resolveAreaPalettes(AreaType.Ground, 4, 0)
+  assert.deepEqual(p61.palettes.bg[0], [0x0f, 0x29, 0x1a, 0x0f])
+  assert.deepEqual(p61.palettes.bg[1], [0x0f, 0x36, 0x17, 0x0f])
+
+  // 5-1 / 7-1: bgc=5 gives blue sky ($22) with DaySnow BG0.
+  const pSnowDay = resolveAreaPalettes(AreaType.Ground, 5, 2)
+  assert.deepEqual(pSnowDay.palettes.bg[0], [0x22, 0x30, 0x00, 0x10])
+  assert.deepEqual(pSnowDay.palettes.bg[1], [0x22, 0x36, 0x17, 0x0f])
+
+  // 3-1 / 3-2: bgc=6 gives black sky ($0f) with NightSnow BG0.
+  const pSnowNight = resolveAreaPalettes(AreaType.Ground, 6, 0)
+  assert.deepEqual(pSnowNight.palettes.bg[0], [0x0f, 0x30, 0x00, 0x10])
+  assert.deepEqual(pSnowNight.palettes.bg[1], [0x0f, 0x36, 0x17, 0x0f])
+
+  // 6-3: bgc=7 replaces the entire palette with CastlePaletteData ($0f backdrop + monochrome BG).
+  const p63 = resolveAreaPalettes(AreaType.Ground, 7, 0)
+  assert.deepEqual(p63.palettes.bg[0], [0x0f, 0x30, 0x10, 0x00])
+  assert.deepEqual(p63.palettes.bg[1], [0x0f, 0x30, 0x10, 0x00])
+  assert.deepEqual(p63.palettes.bg[2], [0x0f, 0x30, 0x16, 0x00])
+  assert.deepEqual(p63.palettes.bg[3], [0x0f, 0x27, 0x17, 0x00])
+  assert.deepEqual(p63.palettes.sprite[3], [0x0f, 0x00, 0x30, 0x10])
+  // ColorRotation writes Palette3Data[AreaType.Ground] ($0f outline) into BG3 on its first tick.
+  applyBackgroundPalette3Rotation(p63.palettes, AreaType.Ground, 0x17, true)
+  assert.deepEqual(p63.palettes.bg[3], [0x0f, 0x17, 0x17, 0x0f])
+
+  // 4-3: Mushroom style overrides BG0.
+  const pMushroom = resolveAreaPalettes(AreaType.Ground, 0, 1)
+  assert.deepEqual(pMushroom.palettes.bg[0], [0x22, 0x27, 0x16, 0x0f])
+
+  // Castles: parsing AxeObj sets bowserPaletteLoaded and loads BowserPaletteData into sprite[1].
+  const castle14 = resolveAreaData(0, 4)
+  const castleParser = createAreaColumnParser(castle14.objectData, castle14.header, castle14.areaType, 0)
+  assert.equal(castleParser.bowserPaletteLoaded, false)
+  const beforeAxe = resolveAreaPalettes(AreaType.Castle, 0, 0, false)
+  assert.deepEqual(beforeAxe.palettes.sprite[1], [0x0f, 0x1c, 0x36, 0x17])
+  for (let col = 0; col < 16 * 10 && !castleParser.bowserPaletteLoaded; col++) {
+    castleParser.parseColumn()
+    castleParser.incrementColumn()
+  }
+  assert.equal(castleParser.bowserPaletteLoaded, true)
+  const afterAxe = resolveAreaPalettes(AreaType.Castle, 0, 0, true)
+  assert.deepEqual(afterAxe.palettes.sprite[1], [0x0f, 0x1a, 0x30, 0x27])
+  assert.deepEqual(afterAxe.fieryPalettes.sprite[1], [0x0f, 0x1a, 0x30, 0x27])
+  assert.deepEqual(afterAxe.luigiPalettes.sprite[1], [0x0f, 0x1a, 0x30, 0x27])
+})
+

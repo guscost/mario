@@ -255,6 +255,8 @@
       this.areaObjOffsetBuffer = new Int32Array(3);
       this.loopCommand = false;
       this.metatileBuffer = new Uint8Array(13);
+      this.bowserPaletteLoaded = false;
+      this.staircaseControl = 0;
       this.areaData = areaData;
       this.areaType = areaType;
       this.areaStyle = header.areaStyle;
@@ -262,6 +264,7 @@
       this.terrainControl = header.terrainControl;
       this.backgroundScenery = header.backgroundScenery;
       this.foregroundScenery = header.foregroundScenery;
+      this.backgroundColorCtrl = header.backgroundColorCtrl;
       this.cloudTypeOverride = header.cloudTypeOverride;
     }
     /** RenderUnderPart: writes `tile` from `startRow` downward for `height` extra rows,
@@ -441,12 +444,11 @@
       s.onCastleFlagParsed?.();
     }
   }
-  var staircaseControl = 0;
   function staircaseObject(s, x) {
     const { justStarting } = s.chkLrgObjLength(x);
-    if (justStarting) staircaseControl = 9;
-    staircaseControl--;
-    const idx = staircaseControl;
+    if (justStarting) s.staircaseControl = 9;
+    s.staircaseControl--;
+    const idx = s.staircaseControl;
     const row = StaircaseRowData[idx];
     const height = StaircaseHeightData[idx];
     s.renderUnderPart(row, height, 97);
@@ -525,6 +527,7 @@
     s.onFlagpoleParsed?.(s.flagpoleColumn);
   }
   function axeObj(s, x, id) {
+    s.bowserPaletteLoaded = true;
     chainObj(s, x, id);
   }
   var C_ObjectRow = [6, 7, 8];
@@ -561,6 +564,8 @@
     } else {
       const v = b & 7;
       if (v >= 4) {
+        s.backgroundColorCtrl = v;
+        s.foregroundScenery = 0;
       } else {
         s.foregroundScenery = v;
       }
@@ -818,6 +823,7 @@
       incrementColumn();
     }
     state.loopCommand = false;
+    state.bowserPaletteLoaded = false;
     state.onPiranhaPlantParsed = options.onPiranhaPlantParsed;
     state.onCannonParsed = options.onCannonParsed;
     state.onJumpspringParsed = options.onJumpspringParsed;
@@ -861,6 +867,12 @@
       },
       get castleFlagColumn() {
         return state.castleFlagColumn;
+      },
+      get backgroundColorCtrl() {
+        return state.backgroundColorCtrl;
+      },
+      get bowserPaletteLoaded() {
+        return state.bowserPaletteLoaded;
       },
       parseColumn() {
         state.coinBrickParsed = false;
@@ -1157,10 +1169,37 @@
     "#000000"
   ];
 
+  // src/constants/palettes.ts
+  var BackgroundColors = new Uint8Array(8);
+  var ColorRotatePalette = new Uint8Array(6);
+  var Palette3Data = new Uint8Array(16);
+  var WaterPaletteData = new Uint8Array(36);
+  var GroundPaletteData = new Uint8Array(36);
+  var UndergroundPaletteData = new Uint8Array(36);
+  var CastlePaletteData = new Uint8Array(36);
+  var DaySnowPaletteData = new Uint8Array(8);
+  var NightSnowPaletteData = new Uint8Array(8);
+  var MushroomPaletteData = new Uint8Array(8);
+  var BowserPaletteData = new Uint8Array(8);
+  function loadPaletteData(prgRom) {
+    BackgroundColors.set(prgRom.subarray(1487, 1495));
+    ColorRotatePalette.set(prgRom.subarray(2499, 2505));
+    Palette3Data.set(prgRom.subarray(2513, 2529));
+    WaterPaletteData.set(prgRom.subarray(3236, 3272));
+    GroundPaletteData.set(prgRom.subarray(3272, 3308));
+    UndergroundPaletteData.set(prgRom.subarray(3308, 3344));
+    CastlePaletteData.set(prgRom.subarray(3344, 3380));
+    DaySnowPaletteData.set(prgRom.subarray(3380, 3388));
+    NightSnowPaletteData.set(prgRom.subarray(3388, 3396));
+    MushroomPaletteData.set(prgRom.subarray(3396, 3404));
+    BowserPaletteData.set(prgRom.subarray(3404, 3412));
+  }
+
   // src/paletteModel.ts
   var HEADER_LEN = 3;
   var PALETTES_PER_GROUP = 4;
   var COLORS_PER_PALETTE = 4;
+  var AreaPaletteData = [WaterPaletteData, GroundPaletteData, UndergroundPaletteData, CastlePaletteData];
   function resolvePalettes(data, backdropColor) {
     const bg = [];
     const sprite = [];
@@ -1173,6 +1212,35 @@
       sprite.push([backdropColor, data[off + 1], data[off + 2], data[off + 3]]);
     }
     return { bg, sprite };
+  }
+  function resolveAreaPalettes(areaType, backgroundColorCtrl, areaStyle, bowserPalette = false) {
+    const backdropColor = BackgroundColors[backgroundColorCtrl || areaType];
+    const basePaletteData = backgroundColorCtrl === 7 ? CastlePaletteData : AreaPaletteData[areaType];
+    const palettes = resolvePalettes(basePaletteData, backdropColor);
+    if (backgroundColorCtrl === 5) {
+      palettes.bg[0].splice(1, 3, ...DaySnowPaletteData.subarray(4, 7));
+    } else if (backgroundColorCtrl === 6) {
+      palettes.bg[0].splice(1, 3, ...NightSnowPaletteData.subarray(4, 7));
+    }
+    if (areaStyle === 1) {
+      palettes.bg[0].splice(1, 3, ...MushroomPaletteData.subarray(4, 7));
+    }
+    if (bowserPalette) {
+      palettes.sprite[1].splice(1, 3, ...BowserPaletteData.subarray(4, 7));
+    }
+    return {
+      palettes,
+      fieryPalettes: { sprite: [[backdropColor, 55, 39, 22], ...palettes.sprite.slice(1)] },
+      luigiPalettes: { sprite: [[backdropColor, 48, 39, 25], ...palettes.sprite.slice(1)] }
+    };
+  }
+  function applyBackgroundPalette3Rotation(palettes, areaType, rotatingColor, rotated) {
+    palettes.bg[3][1] = rotatingColor;
+    if (rotated) {
+      const off = areaType * 4;
+      palettes.bg[3][2] = Palette3Data[off + 2];
+      palettes.bg[3][3] = Palette3Data[off + 3];
+    }
   }
   function paletteColorToRGB(colorIndex) {
     const hex = nesPalette[colorIndex];
@@ -1813,30 +1881,6 @@
     GameTimerData.set(prgRom.subarray(4397, 4401));
     FlagpoleScoreMods.set(prgRom.subarray(14411, 14416));
     FlagpoleScoreDigits.set(prgRom.subarray(14416, 14421));
-  }
-
-  // src/constants/palettes.ts
-  var BackgroundColors = new Uint8Array(8);
-  var ColorRotatePalette = new Uint8Array(6);
-  var WaterPaletteData = new Uint8Array(36);
-  var GroundPaletteData = new Uint8Array(36);
-  var UndergroundPaletteData = new Uint8Array(36);
-  var CastlePaletteData = new Uint8Array(36);
-  var DaySnowPaletteData = new Uint8Array(8);
-  var NightSnowPaletteData = new Uint8Array(8);
-  var MushroomPaletteData = new Uint8Array(8);
-  var BowserPaletteData = new Uint8Array(8);
-  function loadPaletteData(prgRom) {
-    BackgroundColors.set(prgRom.subarray(1487, 1495));
-    ColorRotatePalette.set(prgRom.subarray(2499, 2505));
-    WaterPaletteData.set(prgRom.subarray(3236, 3272));
-    GroundPaletteData.set(prgRom.subarray(3272, 3308));
-    UndergroundPaletteData.set(prgRom.subarray(3308, 3344));
-    CastlePaletteData.set(prgRom.subarray(3344, 3380));
-    DaySnowPaletteData.set(prgRom.subarray(3380, 3388));
-    NightSnowPaletteData.set(prgRom.subarray(3388, 3396));
-    MushroomPaletteData.set(prgRom.subarray(3396, 3404));
-    BowserPaletteData.set(prgRom.subarray(3404, 3412));
   }
 
   // src/constants/bitmasks.ts
@@ -9474,6 +9518,7 @@
       this.lifeLossReady = false;
       this.playerPalette = 0;
       this.backgroundPalette3Color = ColorRotatePalette[0];
+      this.backgroundPalette3Rotated = false;
       this.warpZoneControl = 0;
       this.entranceDropMoved = false;
       this.stagedCastleFlagDraws = /* @__PURE__ */ new Map();
@@ -9741,6 +9786,12 @@
     get hidden1UpAvailable() {
       return this.parser.hidden1UpAvailable;
     }
+    get backgroundColorCtrl() {
+      return this.parser.backgroundColorCtrl;
+    }
+    get bowserPaletteLoaded() {
+      return this.parser.bowserPaletteLoaded;
+    }
     /**
      * Estimates whether this gameplay step exceeded the ~23,820-cycle NTSC post-Sprite-0 NMI budget
      * (29,780.5 CPU cycles/frame minus ~5,960 cycles for VBlank + Sprite-0 wait at scanline 31).
@@ -9921,6 +9972,7 @@
         this.vramBuffer1.clear();
         if (this.pendingBackgroundColor !== void 0) {
           this.backgroundPalette3Color = this.pendingBackgroundColor;
+          this.backgroundPalette3Rotated = true;
           this.pendingBackgroundColor = void 0;
         }
       }
@@ -12310,18 +12362,16 @@
   }
   var scriptSrc = document.currentScript?.src;
   var defaultRomUrl = new URL("smb.nes", scriptSrc || window.location.href).href;
-  var AreaPaletteData = [WaterPaletteData, GroundPaletteData, UndergroundPaletteData, CastlePaletteData];
-  function resolvePlayfieldPalettes(area) {
-    const backdropColor = BackgroundColors[area.header.backgroundColorCtrl || area.areaType];
-    const palettes = resolvePalettes(AreaPaletteData[area.areaType], backdropColor);
-    if (area.header.areaStyle === 1) {
-      palettes.bg[0].splice(1, 3, ...MushroomPaletteData.subarray(4, 7));
-    }
-    return {
-      palettes,
-      fieryPalettes: { sprite: [[backdropColor, 55, 39, 22], ...palettes.sprite.slice(1)] },
-      luigiPalettes: { sprite: [[backdropColor, 48, 39, 25], ...palettes.sprite.slice(1)] }
-    };
+  function paletteKeyFor(attempt) {
+    return `${attempt.area.areaType}:${attempt.backgroundColorCtrl}:${attempt.area.header.areaStyle}:${attempt.bowserPaletteLoaded ? 1 : 0}`;
+  }
+  function resolvePlayfieldPalettes(attempt) {
+    return resolveAreaPalettes(
+      attempt.area.areaType,
+      attempt.backgroundColorCtrl,
+      attempt.area.header.areaStyle,
+      attempt.bowserPaletteLoaded
+    );
   }
   var keyButtons = /* @__PURE__ */ new Map([
     ["ArrowLeft", Left_Dir],
@@ -12377,9 +12427,9 @@
     }
     let statusValues = game.displayHud;
     renderStatusBar(statusBar, statusValues);
-    let displayedArea = game.attempt.area;
-    let playfieldPalettes = resolvePlayfieldPalettes(displayedArea);
-    const titlePalettes = resolvePlayfieldPalettes(titleArea).palettes;
+    let displayedPaletteKey = paletteKeyFor(game.playfieldAttempt);
+    let playfieldPalettes = resolvePlayfieldPalettes(game.playfieldAttempt);
+    const titlePalettes = resolveAreaPalettes(titleArea.areaType, titleArea.header.backgroundColorCtrl, titleArea.header.areaStyle).palettes;
     const lifePalettes = resolvePalettes(GroundPaletteData, 15);
     const lifeLuigiPalettes = { sprite: [[15, 48, 39, 25], ...lifePalettes.sprite.slice(1)] };
     const lifeScreen = new Nametable();
@@ -12474,8 +12524,8 @@
     function syncRendererState() {
       statusValues = game.displayHud;
       renderStatusBar(statusBar, statusValues);
-      displayedArea = game.attempt.area;
-      playfieldPalettes = resolvePlayfieldPalettes(displayedArea);
+      displayedPaletteKey = paletteKeyFor(game.playfieldAttempt);
+      playfieldPalettes = resolvePlayfieldPalettes(game.playfieldAttempt);
       displayedLives = void 0;
       displayedLevel = void 0;
       displayedWorld = void 0;
@@ -12791,15 +12841,17 @@
         hammerSprites,
         hammerOamWrites,
         backgroundPalette3Color,
+        backgroundPalette3Rotated,
         spriteCastleEndTask: castleEndTask,
         axeSpriteUploadEmpty
       } = attempt;
-      if (area !== displayedArea) {
-        displayedArea = area;
-        playfieldPalettes = resolvePlayfieldPalettes(area);
+      const nextPaletteKey = paletteKeyFor(attempt);
+      if (nextPaletteKey !== displayedPaletteKey) {
+        displayedPaletteKey = nextPaletteKey;
+        playfieldPalettes = resolvePlayfieldPalettes(attempt);
       }
       const { palettes, fieryPalettes, luigiPalettes } = playfieldPalettes;
-      palettes.bg[3][1] = backgroundPalette3Color;
+      applyBackgroundPalette3Rotation(palettes, area.areaType, backgroundPalette3Color, backgroundPalette3Rotated);
       const backgroundOccludes = (x, y) => y < hud.tileRows * 8 ? isBackgroundPixelOpaque(statusBar, x, y) : isBackgroundPixelOpaque(world, x + scrollX, y);
       const background = renderBackground(ctx, world, palettes, scrollX, hud);
       if (axeSpriteUploadEmpty || playfield !== "full") return;

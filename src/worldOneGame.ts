@@ -161,6 +161,7 @@ class AreaAttempt {
   private postDrawHitArtwork?: PlayerArtwork
   playerPalette = 0
   backgroundPalette3Color: number = ColorRotatePalette[0]
+  backgroundPalette3Rotated = false
   warpDestinationWorld?: number
   private warpZoneControl = 0
   private warpZoneTextPending?: WarpZoneGroup
@@ -438,6 +439,14 @@ class AreaAttempt {
     return this.parser.hidden1UpAvailable
   }
 
+  get backgroundColorCtrl(): number {
+    return this.parser.backgroundColorCtrl
+  }
+
+  get bowserPaletteLoaded(): boolean {
+    return this.parser.bowserPaletteLoaded
+  }
+
   /**
    * Estimates whether this gameplay step exceeded the ~23,820-cycle NTSC post-Sprite-0 NMI budget
    * (29,780.5 CPU cycles/frame minus ~5,960 cycles for VBlank + Sprite-0 wait at scanline 31).
@@ -661,6 +670,7 @@ class AreaAttempt {
       this.vramBuffer1.clear()
       if (this.pendingBackgroundColor !== undefined) {
         this.backgroundPalette3Color = this.pendingBackgroundColor
+        this.backgroundPalette3Rotated = true
         this.pendingBackgroundColor = undefined
       }
     }

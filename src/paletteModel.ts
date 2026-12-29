@@ -10,14 +10,33 @@
  * backdrop color explicitly instead of trusting data[3].
  */
 import { nesPalette } from './constants/nesPalette'
+import {
+  BackgroundColors,
+  BowserPaletteData,
+  CastlePaletteData,
+  DaySnowPaletteData,
+  GroundPaletteData,
+  MushroomPaletteData,
+  NightSnowPaletteData,
+  Palette3Data,
+  UndergroundPaletteData,
+  WaterPaletteData,
+} from './constants/palettes'
 
 const HEADER_LEN = 3
 const PALETTES_PER_GROUP = 4
 const COLORS_PER_PALETTE = 4
+const AreaPaletteData = [WaterPaletteData, GroundPaletteData, UndergroundPaletteData, CastlePaletteData]
 
 export interface ResolvedPalettes {
   bg: number[][]
   sprite: number[][]
+}
+
+export interface PlayfieldPalettes {
+  palettes: ResolvedPalettes
+  fieryPalettes: { sprite: number[][] }
+  luigiPalettes: { sprite: number[][] }
 }
 
 export function resolvePalettes(data: Uint8Array, backdropColor: number): ResolvedPalettes {
@@ -34,6 +53,52 @@ export function resolvePalettes(data: Uint8Array, backdropColor: number): Resolv
   }
 
   return { bg, sprite }
+}
+
+/**
+ * Resolves playfield BG/sprite palettes matching GetAreaPalette, GetBackgroundColor,
+ * GetAlternatePalette1, GetPlayerColors, and AxeObj's BowserPaletteData load.
+ */
+export function resolveAreaPalettes(
+  areaType: number,
+  backgroundColorCtrl: number,
+  areaStyle: number,
+  bowserPalette = false,
+): PlayfieldPalettes {
+  const backdropColor = BackgroundColors[backgroundColorCtrl || areaType]
+  const basePaletteData = backgroundColorCtrl === 7 ? CastlePaletteData : AreaPaletteData[areaType]
+  const palettes = resolvePalettes(basePaletteData, backdropColor)
+  if (backgroundColorCtrl === 5) {
+    palettes.bg[0].splice(1, 3, ...DaySnowPaletteData.subarray(4, 7))
+  } else if (backgroundColorCtrl === 6) {
+    palettes.bg[0].splice(1, 3, ...NightSnowPaletteData.subarray(4, 7))
+  }
+  if (areaStyle === 1) {
+    palettes.bg[0].splice(1, 3, ...MushroomPaletteData.subarray(4, 7))
+  }
+  if (bowserPalette) {
+    palettes.sprite[1].splice(1, 3, ...BowserPaletteData.subarray(4, 7))
+  }
+  return {
+    palettes,
+    fieryPalettes: { sprite: [[backdropColor, 0x37, 0x27, 0x16], ...palettes.sprite.slice(1)] },
+    luigiPalettes: { sprite: [[backdropColor, 0x30, 0x27, 0x19], ...palettes.sprite.slice(1)] },
+  }
+}
+
+/** Applies ColorRotation's Palette3Data[areaType] update to BG palette 3. */
+export function applyBackgroundPalette3Rotation(
+  palettes: ResolvedPalettes,
+  areaType: number,
+  rotatingColor: number,
+  rotated: boolean,
+): void {
+  palettes.bg[3][1] = rotatingColor
+  if (rotated) {
+    const off = areaType * 4
+    palettes.bg[3][2] = Palette3Data[off + 2]
+    palettes.bg[3][3] = Palette3Data[off + 3]
+  }
 }
 
 /** Converts an NES palette index (0-63) into an [r, g, b] triple. */

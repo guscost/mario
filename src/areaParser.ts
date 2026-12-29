@@ -112,7 +112,10 @@ class AreaParserState {
   terrainControl: number
   backgroundScenery: number
   foregroundScenery: number
+  backgroundColorCtrl: number
   cloudTypeOverride: number
+  bowserPaletteLoaded = false
+  staircaseControl = 0
 
   constructor(areaData: Uint8Array, header: AreaHeader, areaType: number, worldNumber: number, readonly areaNumber: number) {
     this.areaData = areaData
@@ -122,6 +125,7 @@ class AreaParserState {
     this.terrainControl = header.terrainControl
     this.backgroundScenery = header.backgroundScenery
     this.foregroundScenery = header.foregroundScenery
+    this.backgroundColorCtrl = header.backgroundColorCtrl
     this.cloudTypeOverride = header.cloudTypeOverride
   }
 
@@ -339,12 +343,11 @@ function castleObject(s: AreaParserState, x: number): void {
   }
 }
 
-let staircaseControl = 0
 function staircaseObject(s: AreaParserState, x: number): void {
   const { justStarting } = s.chkLrgObjLength(x)
-  if (justStarting) staircaseControl = 9
-  staircaseControl--
-  const idx = staircaseControl
+  if (justStarting) s.staircaseControl = 9
+  s.staircaseControl--
+  const idx = s.staircaseControl
   const row = StaircaseRowData[idx]
   const height = StaircaseHeightData[idx]
   s.renderUnderPart(row, height, 0x61)
@@ -437,6 +440,7 @@ function flagpoleObject(s: AreaParserState): void {
 }
 
 function axeObj(s: AreaParserState, x: number, id: number): void {
+  s.bowserPaletteLoaded = true
   chainObj(s, x, id)
 }
 const C_ObjectRow = [0x06, 0x07, 0x08]
@@ -478,7 +482,8 @@ function alterAreaAttributes(s: AreaParserState, x: number): void {
   } else {
     const v = b & 0x07
     if (v >= 4) {
-      // BackgroundColorCtrl update intentionally not modeled yet (palette swap at runtime).
+      s.backgroundColorCtrl = v
+      s.foregroundScenery = 0
     } else {
       s.foregroundScenery = v
     }
@@ -794,8 +799,9 @@ export function createAreaColumnParser(
     processAreaData(state)
     incrementColumn()
   }
-  // Backloading skips loop markers behind the entrance page.
+  // Backloading skips loop markers and non-row-14 runtime triggers behind the entrance page.
   state.loopCommand = false
+  state.bowserPaletteLoaded = false
   state.onPiranhaPlantParsed = options.onPiranhaPlantParsed
   state.onCannonParsed = options.onCannonParsed
   state.onJumpspringParsed = options.onJumpspringParsed
@@ -840,6 +846,12 @@ export function createAreaColumnParser(
     },
     get castleFlagColumn() {
       return state.castleFlagColumn
+    },
+    get backgroundColorCtrl() {
+      return state.backgroundColorCtrl
+    },
+    get bowserPaletteLoaded() {
+      return state.bowserPaletteLoaded
     },
     parseColumn(): void {
       state.coinBrickParsed = false

@@ -5,6 +5,7 @@
 
 export const BackgroundColors = new Uint8Array(8)
 export const ColorRotatePalette = new Uint8Array(6)
+export const Palette3Data = new Uint8Array(16)
 export const WaterPaletteData = new Uint8Array(36)
 export const GroundPaletteData = new Uint8Array(36)
 export const UndergroundPaletteData = new Uint8Array(36)
@@ -17,6 +18,7 @@ export const BowserPaletteData = new Uint8Array(8)
 export function loadPaletteData(prgRom: Uint8Array): void {
   BackgroundColors.set(prgRom.subarray(0x05cf, 0x05d7))
   ColorRotatePalette.set(prgRom.subarray(0x09c3, 0x09c9))
+  Palette3Data.set(prgRom.subarray(0x09d1, 0x09e1))
   WaterPaletteData.set(prgRom.subarray(0x0ca4, 0x0cc8))
   GroundPaletteData.set(prgRom.subarray(0x0cc8, 0x0cec))
   UndergroundPaletteData.set(prgRom.subarray(0x0cec, 0x0d10))
