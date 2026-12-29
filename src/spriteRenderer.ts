@@ -629,7 +629,7 @@ export function renderSmallMario(
   paletteIndex = 0,
   occluded?: BackgroundOccluder,
 ): void {
-  renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], MarioPoses[pose], flipH, 0, pose === 'standing', occluded)
+  renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], MarioPoses[pose], flipH, 0, pose === 'standing' ? 1 : 0, occluded)
 }
 
 export function renderBigMario(
@@ -638,8 +638,10 @@ export function renderBigMario(
   occluded?: BackgroundOccluder,
 ): void {
   const tiles = pose === 'intermediate' ? intermediateMario : bigMarioPoses[pose]
-  const mirrorFeet = pose === 'intermediate' || pose === 'standing' || tiles === bigCrouchTiles
-  renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], tiles, flipH, throwingRows, mirrorFeet, occluded)
+  // ChkForPlayerAttrib flips the right tile of the bottom row for crouch and
+  // intermediate poses, and of the bottom two rows for big standing.
+  const mirrorBottomRows = pose === 'standing' ? 2 : pose === 'intermediate' || tiles === bigCrouchTiles ? 1 : 0
+  renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], tiles, flipH, throwingRows, mirrorBottomRows, occluded)
 }
 
 export function renderSwimmingMario(
@@ -648,13 +650,13 @@ export function renderSwimmingMario(
   occluded?: BackgroundOccluder,
 ): void {
   const tiles = (big ? bigSwimPoses : smallSwimPoses)[frame]
-  renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], tiles, flipH, throwingRows, false, occluded,
+  renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], tiles, flipH, throwingRows, 0, occluded,
     kickColumn === undefined ? undefined : { column: kickColumn, tile: big ? 0x31 : 0x46 })
 }
 
 function renderPlayerRows(
   ctx: TileCanvas, x: number, y: number, palette: number[], tiles: ArrayLike<number>,
-  flipH: boolean, throwingRows: 0 | 3 | 4, mirrorFeet: boolean, occluded?: BackgroundOccluder,
+  flipH: boolean, throwingRows: 0 | 3 | 4, mirrorBottomRows: number, occluded?: BackgroundOccluder,
   kick?: { column: 0 | 1; tile: number },
 ): void {
   const lastRow = tiles.length / 2 - 1
@@ -665,7 +667,7 @@ function renderPlayerRows(
       const sourceColumn = flipH ? 1 - col : col
       const baseTile = rowTiles[row * 2 + sourceColumn]
       const tile = row === lastRow && kick?.column === col && baseTile !== 0x48 ? kick.tile : baseTile
-      const flip = !throwing && row === lastRow && mirrorFeet ? col === 1 : flipH
+      const flip = !throwing && row > lastRow - mirrorBottomRows ? col === 1 : flipH
       if (tile !== 0xfc) drawPlayerTile(ctx, tile, x + col * 8, y + row * 8, palette, flip, occluded)
     }
   }

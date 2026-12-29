@@ -207,6 +207,40 @@ test('player sprite rows with negative or $f8+ origins are not drawn', () => {
   }
 })
 
+test('big standing mirrors the right tile of its bottom two rows', () => {
+  const palettes = resolvePalettes(GroundPaletteData, 0x22)
+  const actual = new Map<string, string>()
+  const canvas = {
+    fillStyle: '',
+    fillRect(px: number, py: number) {
+      actual.set(`${px},${py}`, this.fillStyle)
+    },
+  }
+  renderBigMario(canvas, 64, 0, palettes, 'standing', false)
+  const expected = new Map<string, string>()
+  const rows: Array<[number, number, boolean, boolean]> = [
+    [0x00, 0x01, false, false],
+    [0x4c, 0x4d, false, false],
+    [0x4a, 0x4a, false, true],
+    [0x4b, 0x4b, false, true],
+  ]
+  for (let row = 0; row < rows.length; row++) {
+    const [leftTile, rightTile, leftFlip, rightFlip] = rows[row]
+    for (const [tile, flip, col] of [[leftTile, leftFlip, 0], [rightTile, rightFlip, 1]] as const) {
+      const pixels = decodeTile(tile)
+      for (let py = 0; py < 8; py++) {
+        for (let px = 0; px < 8; px++) {
+          const ink = pixels[py * 8 + (flip ? 7 - px : px)]
+          if (ink === 0) continue
+          const rgb = paletteColorToRGB(palettes.sprite[0][ink])
+          expected.set(`${64 + col * 8 + px},${row * 8 + py}`, `rgb(${rgb.join(',')})`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(actual, expected)
+})
+
 test('player sprite columns wrap their origins independently, not their clipped pixels', () => {
   const palettes = resolvePalettes(GroundPaletteData, 0x22)
   for (const [x, left, right] of [[-1, 255, 7], [239, 239, 247], [247, 247, 255], [248, 248, 0], [255, 255, 7]]) {
