@@ -438,6 +438,8 @@ class PipePlant {
   frameTimer = 0
   readonly boundBoxControl = 9
   defeated = false
+  defeatedYSpeed = 0
+  movingDirection?: number
   playerContact = false
   screenX = 0
   scorePopup?: FloatingScore
@@ -2361,7 +2363,7 @@ export class EnemySystem {
         // ChkOtherEnemies leaves these hazards alone after setting the explosion.
         if (enemy instanceof PipePlant) {
           enemy.screenX = enemy.x - screenLeftX
-          this.defeatPlant(enemy)
+          this.defeatPlant(enemy, playerX)
         }
       } else if (enemy instanceof ParatroopaEnemy) {
         this.slots[slot] = this.defeatParatroopa(enemy, enemy.x - screenLeftX, playerX)
@@ -3188,9 +3190,8 @@ export class EnemySystem {
           this.eraseSlot(slot)
           continue
         }
-        enemy.collisionBox = enemy.koopaId === GreenKoopa
-          ? (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
-          : (x >= 0 && x <= 240 && enemy.y >= 0 && enemy.y < 240 ? koopaBox(enemy.x, enemy.y) : undefined)
+        enemy.collisionBox = x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
+          ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined
         if (bouncing && !frozen) enemy.checkBackground(this.blocks)
         let koopa: NormalEnemy | undefined
         if (!frozen && enemy.collisionBox) {
@@ -3229,7 +3230,8 @@ export class EnemySystem {
           }
         }
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
-        enemy.collisionBox = !enemy.defeated && x >= 0 && x <= 240 && enemy.y < 240 ? enemy.box() : undefined
+        enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= -15 && enemy.y < 240
+          ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
         if (enemy.collisionBox && player && !player.isFrozen && evenContactFrame) {
           this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox))
         }
@@ -3264,10 +3266,9 @@ export class EnemySystem {
         // SprObjectOffscrChk erases on Y page two before the remaining normal-enemy routines run.
         const erasedByBottomMask = enemy.y >= 0x100 && enemy.y < 0x200
         if (erasedByBottomMask) enemy.clearForBottomMask()
-        const boxInView = special ? sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240
-          : sprite.x >= 0 && sprite.x <= 240 && sprite.y < 240
+        const boxInView = sprite.x >= -7 && sprite.x <= 255 && enemy.y >= -15 && enemy.y < 240
         enemy.collisionBox = enemy.state !== 'defeated' && boxInView
-          ? (special ? clipEnemyBox(enemy.box(), screenLeftX) : enemy.box())
+          ? clipEnemyBox(enemy.box(), screenLeftX)
           : undefined
         // Direct slot-five dispatch checks terrain and enemy pairs before the master movement gate.
         if (special || !freezeSource?.isFrozen) {
@@ -4462,7 +4463,7 @@ export class EnemySystem {
       hazard.playerContact = false
     } else if (player.isStarInvincible) {
       if (hazard instanceof PipePlant) {
-        this.defeatPlant(hazard)
+        this.defeatPlant(hazard, player.x)
       } else {
         if (hazard instanceof PodobooEnemy) {
           hazard.defeat(player.x, this.areaType === AreaType.Water ? -1 : -3)
@@ -4478,11 +4479,14 @@ export class EnemySystem {
     }
   }
 
-  private defeatPlant(plant: PipePlant): void {
+  private defeatPlant(plant: PipePlant, playerX: number): void {
     plant.defeated = true
-    // CMP leaves carry set for ADC #$18; SetStun then subtracts two.
+    // CMP leaves carry set for ADC #$18; SetStun then subtracts two and writes Enemy_X_Speed, Enemy_Y_Speed, and Enemy_MovingDir.
     plant.y = (plant.y + 0x17) & 0xff
-    plant.ySpeed = -1
+    const toRight = plant.x >= playerX
+    plant.ySpeed = toRight ? 0x10 : -0x10
+    plant.defeatedYSpeed = this.areaType === AreaType.Water ? -1 : -3
+    plant.movingDirection = toRight ? Right_Dir : Left_Dir
     this.queuePoints(plant, 2)
     this.queueSquareOneCue?.(Sfx_EnemySmack)
   }
@@ -4624,7 +4628,7 @@ export class EnemySystem {
         : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.secondaryCounter
         : 'xSpeed' in enemy ? enemy.xSpeed : previous?.xSpeed ?? 0
       const ySpeed = enemy instanceof FirebarEnemy ? ((enemy.spinState >> 8) & 0x1f)
-        : enemy instanceof PipePlant ? Number(enemy.moving)
+        : enemy instanceof PipePlant ? (enemy.defeated ? enemy.defeatedYSpeed : Number(enemy.moving))
         : enemy instanceof HorizontalPlatform || enemy instanceof FlyingParatroopaEnemy ? enemy.primaryCounter
         : enemy instanceof RightwardPlatform ? 0
         : 'ySpeed' in enemy ? enemy.ySpeed : previous?.ySpeed ?? 0
@@ -4642,7 +4646,8 @@ export class EnemySystem {
           : enemy instanceof HorizontalPlatform || enemy instanceof RightwardPlatform ? 0
           : 'yMoveForce' in enemy ? enemy.yMoveForce : previous?.yMoveForce ?? 0,
         movingDirection: enemy instanceof FlyingCheepCheepEnemy && enemy.retainedDirection !== undefined ? enemy.retainedDirection
-          : koopa?.movingDirection ?? ('movingDirection' in enemy ? enemy.movingDirection : xSpeed < 0 ? Left_Dir : Right_Dir),
+          : koopa?.movingDirection ?? ('movingDirection' in enemy && enemy.movingDirection !== undefined
+            ? enemy.movingDirection : xSpeed < 0 ? Left_Dir : Right_Dir),
       }
     }
     const duplicate = this.sharedDuplicate
@@ -4659,6 +4664,8 @@ export class EnemySystem {
       this.retiredSlotFiveFirework = undefined
       this.releasedSlotFiveSpring = undefined
       if (!replacing) {
+        // EraseEnemyObject for slot 5 clears EnemyFrameTimer+5 (FrenzyEnemyTimer).
+        this.frenzyTimer = 0
         const motion = owner instanceof OccupiedBowserRear || linkedBowserRear ? this.retiredEnemyMotion[slot] : koopa
         this.onSpecialSlotErased?.(motion)
       }

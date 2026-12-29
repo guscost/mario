@@ -361,6 +361,7 @@ class AreaAttempt {
         this.enemies.recordPowerUpRelativeX(relativeX)
         if (wasOccupied && !powerUp.occupied) {
           this.flagpoleOwnsSlot = false
+          this.enemies.clearFrenzyTimer()
           return { retiredFireworkMotion: burst ? powerUp.displacedMotion : undefined }
         }
         const result = contact && contact !== 'flagpole' && playerControl
@@ -969,9 +970,15 @@ class AreaAttempt {
       else if (this.enemies.castleFlagSlot === 5) {
         powerUp.syncAliasedPosition({ x: this.enemies.castleFlagWorldX, y: this.castleFlagY ?? 0x90 })
       }
+      const wasOccupied = powerUp.occupied
       this.enemies.recordPowerUpRelativeX(
         powerUp.step(phase, this.scrollX, this.player.isFrozen, this.player.x, this.enemySpriteOffsets[5]),
       )
+      if (wasOccupied && !powerUp.occupied) {
+        // OffscreenBoundsCheck / CheckToEraseEnemy calls EraseEnemyObject for slot 5,
+        // clearing EnemyFrameTimer+5 (FrenzyEnemyTimer).
+        this.enemies.clearFrenzyTimer()
+      }
     }
     const collected = scriptedMovement ? undefined : powerUp.collect(phase, this.scrollX, this.player)
     if (collected !== undefined) {
