@@ -1,3 +1,8 @@
+/**
+ * Browser entrypoint: loads `smb.nes` (automatically or via file upload / drag-and-drop),
+ * wires keyboard/numpad joypads, quicksaves, `.fm2`/`.bk2` movie playback, and hardware
+ * parameter controls, and drives the 256x240 canvas + Web Audio loop.
+ */
 import { AreaType } from './areaParser'
 import { resolveAreaData } from './areaPointer'
 import { isBackgroundPixelOpaque, renderBackground, restoreOccludedBackground } from './backgroundRenderer'

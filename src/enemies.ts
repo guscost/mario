@@ -1,3 +1,14 @@
+/**
+ * Enemy, platform, frenzy, cannon, firebar, and Bowser subsystem
+ * (`EnemiesAndLoopsCore`, `RunEnemyObjectsCore`, `ProcessCannons`,
+ * `ProcFirebar`, `RunBowser`, `MovePlatforms`, `EnemyToBGCollisionDet`,
+ * `EnemiesCollision`, `PlayerEnemyCollision`, `FireballEnemyCollision` in
+ * `docs/SMBDIS_ASM.txt`).
+ *
+ * Models the 5 ordinary enemy slots (`$00-$04`) plus special slot 5 (`$05`),
+ * including slot-5 aliasing, Bowser / long-firebar duplicate-slot linking,
+ * retired-slot motion/score residue, and frame-delayed fireball hitboxes.
+ */
 import { AreaType, type CannonSpawn, type JumpspringSpawn, type PiranhaPlantSpawn } from './areaParser'
 import { STRUCK_BLOCK_METATILE, VINE_METATILE, type BlockBuffer } from './blockBuffer'
 import {

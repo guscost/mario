@@ -1,3 +1,8 @@
+/**
+ * Miscellaneous object pool (`MiscObjectsCore` in `docs/SMBDIS_ASM.txt`):
+ * 9 shared slots (`$00-$05` for Hammer Bro / Bowser hammers, `$06-$08` for
+ * block-spawned jumping coins) with shared `Misc_OffscreenBits` contact gating.
+ */
 import { Right_Dir } from './constants/gameConstants'
 import { imposeGravity, moveObjectHorizontally } from './objectMotion'
 import { boxesOverlap, type CollisionBox, type MarioPlayer } from './player'

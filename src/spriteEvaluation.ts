@@ -1,3 +1,8 @@
+/**
+ * Hardware PPU per-scanline sprite evaluation: admits up to 8 8x8 OAM sprite
+ * entries per scanline (in ascending OAM address order, starting with Sprite 0
+ * at `$0200`) and drops lower-priority sprite scanlines when exceeded.
+ */
 interface SpriteEntry {
   oamOffset: number
   y: number

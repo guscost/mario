@@ -1,3 +1,9 @@
+/**
+ * iNES ROM parser and PRG/CHR data extractor: validates a 32KB PRG + 8KB CHR
+ * Super Mario Bros. NROM image (with or without a 512-byte trainer) and
+ * populates all runtime lookup tables, level/enemy streams, music tracks, and
+ * CHR pattern tables.
+ */
 import { loadAreaParserData } from './areaParser'
 import { loadAreaPointerData } from './constants/areaPointers'
 import { CHR_ROM_SIZE, TITLE_SCREEN_DATA_LENGTH, TITLE_SCREEN_DATA_OFFSET, loadChrBytes } from './constants/chrBytes'

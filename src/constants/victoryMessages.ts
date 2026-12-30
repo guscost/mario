@@ -1,4 +1,6 @@
-// Victory VRAM buffers, populated at startup from PRG-ROM ($8d54-$8e03).
+/**
+ * Victory message VRAM buffers, populated at startup from PRG-ROM (`$8d54-$8e03`).
+ */
 
 export const MarioThanksMessage = new Uint8Array(20)
 export const MushroomRetainerSaved = new Uint8Array(44)

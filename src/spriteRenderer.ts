@@ -1,24 +1,11 @@
 /**
- * Sprite (OAM) rendering for the player object. Ports the tile-composition idea
- * from `DrawSpriteObject`/`RenderPlayerSub` (docs/SMBDIS_ASM.txt ~14962-15436):
- * a 16x16 player sprite is drawn as a 2x2 grid of 8x8 hardware sprites, using CHR
- * bank 0 (flat tile index 0-255; see docs/FACTS.md "sprites using pattern table
- * 0 ($0000-$0FFF)").
+ * OAM sprite composition and tile rendering (`DrawSpriteObject`,
+ * `RenderPlayerSub`, `EnemyGfxHandler`, `DrawPowerUp`, `DrawFireball`,
+ * `DrawBrickChunks`, `FloateyNumbersRoutine` in `docs/SMBDIS_ASM.txt`).
  *
- * Poses are taken from `PlayerGraphicsTable`'s small-player entries
- * (docs/SMBDIS_ASM.txt ~14796-14830; only the bottom 2 rows are used — small
- * Mario only occupies the lower half of the 4-row big/small shared sprite
- * block, so the table's top two `$fc` rows are simply not part of `SmallPose`
- * here). Horizontal flip (facing left) mirrors `DrawSpriteObject`'s behavior:
- * swap which tile occupies the left/right OAM slot and flip each tile's pixels
- * horizontally, rather than only flipping pixels in place.
- *
- * Scope/simplifications for this slice:
- * - The app selects small-player poses from its dry-land movement state, including the flagpole slide.
- * - Growth uses the intermediate pose. Shrinking alternates the first Small
- *   and Big swimming poses without applying the swim kick.
- * - The app adds 16 to the player's logical Y before drawing the two visible
- *   small-player rows. A logical Y of $b0 therefore renders at $c0.
+ * Sprites draw from CHR bank 0 (`$0000-$0fff`, flat tile indices 0-255),
+ * honoring OAM byte ordering, horizontal/vertical tile-pair swapping,
+ * per-scanline 8-sprite admission masks, and background-priority occlusion.
  */
 import { decodeTile } from './chrDecoder'
 import { Bloober, BuzzyBeetle, Goomba, GreenKoopa, HammerBro, Lakitu, Spiny } from './constants/enemyIds'

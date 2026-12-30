@@ -1,3 +1,9 @@
+/**
+ * Horizontal camera scrolling and column-set streaming (`ScrollHandler` and
+ * `AreaParserTaskControl` in `docs/SMBDIS_ASM.txt`): computes per-frame scroll
+ * displacement from Mario's screen X and triggers a new 2-metatile column-set
+ * task cycle every 32 scrolled pixels (`$20`).
+ */
 import type { AreaParserTaskHandler } from './areaParserTasks'
 import type { Nametable } from './nametableModel'
 

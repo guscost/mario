@@ -1,3 +1,7 @@
+/**
+ * Music header, stream, frequency-register, and note-length tables extracted
+ * at startup from PRG-ROM (`$f90d-$feff` / `$ff00-$ff95` in `docs/SMBDIS_ASM.txt`).
+ */
 import {
   AltGameOverMusic, CastleMusic, CloudMusic, DeathMusic, EndOfCastleMusic, EndOfLevelMusic, GameOverMusic, GroundMusic,
   PipeIntroMusic, StarPowerMusic, TimeRunningOutMusic, UndergroundMusic, VictoryMusic, WaterMusic, type AreaMusicTrack,

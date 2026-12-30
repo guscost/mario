@@ -1,13 +1,11 @@
 /**
- * PPU palette RAM resolution.
+ * PPU palette RAM resolution (`$3f00-$3f1f`).
  *
- * Each `*PaletteData` table in src/constants/palettes.ts is the raw PPU-write byte
- * stream: a 3-byte header ($3F hi-addr, $00 lo-addr, $20 write-length) followed by
- * 32 data bytes ($3F00-$3F1F): 4 background palettes then 4 sprite palettes, 4 colors
- * each. Per docs/FACTS.md, palette entry 0 ($3F00) is the shared backdrop color for
- * ALL 8 palettes on real hardware, and SMB overwrites it at runtime via SetBGColor
- * rather than relying on the raw table value — so callers must supply the actual
- * backdrop color explicitly instead of trusting data[3].
+ * Each `*PaletteData` table in `src/constants/palettes.ts` is the raw PPU-write byte
+ * stream: a 3-byte header (`$3f` hi-addr, `$00` lo-addr, `$20` write-length) followed by
+ * 32 data bytes (`$3f00-$3f1f`): 4 background palettes then 4 sprite palettes, 4 colors
+ * each. Palette entry 0 (`$3f00`) is the shared backdrop color across all 8 palettes on
+ * NES hardware, overwritten at runtime via `GetBackgroundColor` rather than trusting `data[3]`.
  */
 import { nesPalette } from './constants/nesPalette'
 import {

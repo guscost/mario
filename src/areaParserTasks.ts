@@ -1,3 +1,8 @@
+/**
+ * Eight-step area parser task cycle (`AreaParserTasks` / `AreaParserTaskControl`
+ * in `docs/SMBDIS_ASM.txt`): alternates column parsing, left/right metatile
+ * column VRAM staging, column increments, and packed attribute-table writes.
+ */
 import type { createAreaColumnParser } from './areaParser'
 import { resolveMetatileTilePair } from './metatileResolver'
 

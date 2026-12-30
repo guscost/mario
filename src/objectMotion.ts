@@ -1,3 +1,7 @@
+/**
+ * Fixed-point object kinematics (`MoveObjectHorizontally`, `MoveD_EnemyVertically`,
+ * `ImposeGravity`, `MovePlatformUpDown`, `MoveRedPTroopa` in `docs/SMBDIS_ASM.txt`).
+ */
 interface HorizontalMotion {
   x: number
   xSpeed: number

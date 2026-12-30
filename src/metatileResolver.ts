@@ -1,7 +1,7 @@
 /**
- * Resolves a raw metatile byte (bits 7-6 = palette group, bits 5-0 = metatile id
- * within that group's PaletteN_MTiles table) into a placeable Metatile4 + palette
- * index, per docs/FACTS.md "Object Layout and Palette Facts".
+ * Resolves raw metatile bytes (bits 7-6 = palette group, bits 5-0 = metatile ID
+ * within `PaletteN_MTiles`) into 2x2 CHR tile quads, block-buffer solidity
+ * entries (`BlockBuffLowBounds`), and enemy/coin collision predicates.
  */
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
 import { Metatile4 } from './nametableModel'

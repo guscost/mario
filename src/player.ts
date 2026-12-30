@@ -1,3 +1,8 @@
+/**
+ * Player physics, state transitions, terrain collision, and animation
+ * (`PlayerCtrlRoutine`, `PlayerMovementSubs`, `PlayerBGCollision`,
+ * `PlayerGfxHandler` in `docs/SMBDIS_ASM.txt`).
+ */
 import { AXE_METATILE, isJumpspringMetatile, STRUCK_BLOCK_METATILE, VINE_METATILE, type BlockBuffer } from './blockBuffer'
 import type { BlockObjects } from './blockObjects'
 import { Sfx_BigJump, Sfx_Bump, Sfx_EnemyStomp, Sfx_Fireball, Sfx_PipeDown_Injury, Sfx_SmallJump, type SquareOneCue } from './constants/bitmasks'

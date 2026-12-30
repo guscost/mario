@@ -1,3 +1,8 @@
+/**
+ * Player fireballs (`ProcFireball_Bubble` / `FireballObjCore` in
+ * `docs/SMBDIS_ASM.txt`): two alternating projectile slots with terrain bounce,
+ * explosion frames, offscreen erasure, and even-frame enemy hitbox checks.
+ */
 import type { BlockBuffer } from './blockBuffer'
 import { Sfx_Bump } from './constants/bitmasks'
 import { B_Button } from './constants/gameConstants'

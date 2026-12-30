@@ -1,3 +1,8 @@
+/**
+ * Underwater air bubbles (`AirBubbleSub`, `SetupBubble`, `DrawBubble` in
+ * `docs/SMBDIS_ASM.txt`): up to three rising bubble slots seeded from
+ * `PseudoRandomBitReg` low bits during water areas.
+ */
 import type { MarioPlayer } from './player'
 
 const BUBBLE_INACTIVE_Y = 0xf8

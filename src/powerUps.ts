@@ -1,3 +1,9 @@
+/**
+ * Special slot 5 power-up handler (`PowerUpObjHandler`, `SetupPowerUp`,
+ * `MovePowerUp`, `PowerUpToBGCollision`, `HandlePowerUpCollision` in
+ * `docs/SMBDIS_ASM.txt`), including slot-5 RAM aliasing when ordinary enemy
+ * slots or special objects share or reclaim enemy slot 5.
+ */
 import { STRUCK_BLOCK_METATILE, type BlockBuffer } from './blockBuffer'
 import { DemotedRedKoopa, GreenKoopa, PowerUpObject } from './constants/enemyIds'
 import { Left_Dir, Right_Dir } from './constants/gameConstants'

@@ -1,3 +1,8 @@
+/**
+ * Enemy and area-entrance stream reader (`ProcessEnemyData` in
+ * `docs/SMBDIS_ASM.txt`): decodes 2-byte enemy/page/group records and 3-byte
+ * pipe/vine sub-area entrance records ahead of the scrolling viewport.
+ */
 import { Goomba, GreenKoopa, Lakitu, PowerUpObject, Stop_Frenzy } from './constants/enemyIds'
 
 export interface EnemyEntrance {

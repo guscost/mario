@@ -1,3 +1,9 @@
+/**
+ * Web Audio APU synthesizer and sound engine (`SoundEngine` in
+ * `docs/SMBDIS_ASM.txt`): synthesizes pulse 1/2, triangle, and LFSR noise
+ * channels for all SMB1 sound effects and music tracks with hardware-accurate
+ * channel priority, envelopes, sweeps, and pause handling.
+ */
 import {
   Sfx_BigJump, Sfx_Blast, Sfx_BowserFall, Sfx_BowserFlame, Sfx_Bump, Sfx_CoinGrab, Sfx_EnemySmack, Sfx_EnemyStomp, Sfx_ExtraLife, Sfx_Fireball, Sfx_Flagpole,
   Sfx_GrowPowerUp, Sfx_GrowVine, Sfx_PipeDown_Injury, Sfx_PowerUpGrab, Sfx_SmallJump, Sfx_TimerTick,

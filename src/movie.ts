@@ -1,3 +1,8 @@
+/**
+ * TAS movie playback (`MoviePlayer` and `parseMovieFile`): dispatches `.fm2`
+ * and `.bk2` movies across `WorldOneGame`, modeling NES power-on boot frames
+ * and dropped lag NMIs on `InitializeArea` RAM clears and gameplay CPU overruns.
+ */
 import type { GameAudio } from './gameAudio'
 import { isZipArchive, parseBk2File, type Bk2Frame, type Bk2Movie } from './bk2'
 import { isFm2Content, parseFm2File } from './fm2'

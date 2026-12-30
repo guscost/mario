@@ -1,3 +1,8 @@
+/**
+ * Area pointer resolution (`FindAreaPointer`, `GetAreaDataAddrs`, `GetAreaType`
+ * in `docs/SMBDIS_ASM.txt`): maps `(WorldNumber, AreaNumber)` through the ROM's
+ * world/area offset tables to the corresponding level and enemy byte streams.
+ */
 import { AreaHeader, decodeAreaHeader } from './areaParser'
 import {
   AreaAddrOffsets,

@@ -1,3 +1,8 @@
+/**
+ * Four-channel SMB1 music sequencer (`ProcessMusicQueue` / `HandleSquare2Music` /
+ * `HandleSquare1Music` / `HandleTriangleMusic` / `HandleNoiseMusic` in
+ * `docs/SMBDIS_ASM.txt`).
+ */
 export interface MusicData {
   // Ordered offsets into six-byte headers; pad absent channel offsets with zero.
   headerOrder: Uint8Array

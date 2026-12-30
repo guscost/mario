@@ -1,25 +1,13 @@
 /**
- * Status bar (top HUD) rendering: ports the static text layout from `GameText`'s
- * `TopStatusBarLine` / `WriteBottomStatusLine` / `PrintStatusBarNumbers` (see
- * docs/SMBDIS_ASM.txt ~line 1678-1740, ~2585-2635), using nametable tile
- * coordinates computed from the original's PPU addresses ($2000 + offset ->
- * tileX = offset & 31, tileY = offset >> 5).
+ * Status bar HUD, intermission cards, title screen, and world selection screen
+ * (`GameText`, `TopStatusBarLine`, `WriteBottomStatusLine`, `PrintStatusBarNumbers`,
+ * `DisplayIntermediate`, `DrawTitleScreen` in `docs/SMBDIS_ASM.txt`).
  *
- * Scope/simplifications for this slice:
- * - Draws the fixed HUD with live score, coins, and time; blanks the timer on intermission screens.
- * - The attribute-table writes that clear the status bar to palette 2 (and the
- *   one-tile override for the coin icon's quadrant) are approximated by simply
- *   forcing palette 2 across nametable tile rows 0-3 for all columns, rather
- *   than replaying the exact VRAM-buffer attribute byte writes (see
- *   memory/IMPLEMENT.md Risks). The coin icon's palette 3 quadrant is then
- *   restored with the equivalent attribute-quadrant write.
- * - `colOffset` repositions the whole HUD by that many tile columns. This is how
- *   the status bar stays screen-fixed while the world nametable scrolls
- *   underneath it (see index.ts): the caller passes the current camera's
- *   scroll-tile position each frame so the HUD is always redrawn at the
- *   currently-visible screen columns, approximating the real hardware's
- *   split-scroll trick (status bar rows aren't affected by the PPU's main
- *   horizontal scroll register) without actually implementing split-scroll.
+ * Nametable tile coordinates follow the PPU offsets (`$2000 + offset` ->
+ * `tileX = offset & 31`, `tileY = offset >> 5`). In gameplay, the top 4 tile
+ * rows are composited as a fixed screen-space overlay (matching SMB1's
+ * Sprite-0 split-scroll status bar), with `colOffset` available when writing
+ * directly into a scrolled nametable.
  */
 import { Nametable } from './nametableModel'
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
@@ -63,7 +51,6 @@ export interface StatusBarValues {
 }
 
 export function renderStatusBar(nametable: Nametable, values: StatusBarValues, colOffset = 0): void {
-  // Force palette 2 across the status bar's tile rows (see simplification note above).
   for (let tileY = 0; tileY < 4; tileY++) {
     for (let tileX = 0; tileX < 32; tileX++) {
       nametable.setPalette(tileX + colOffset, tileY, STATUS_BAR_PALETTE)

@@ -1,16 +1,10 @@
 /**
- * Area parser: ports AreaParserCore / ProcessAreaData / DecodeAreaData from the
- * disassembly (see docs/FACTS.md "Area Data and Parsing Facts" and
- * docs/SMBDIS_ASM.txt around AreaParserCore/ProcessAreaData/DecodeAreaData).
- *
- * Scope/simplifications for this slice (see memory/IMPLEMENT.md Risks):
- * - Operates on the object stream returned by areaPointer.ts, which ports
- *   FindAreaPointer/GetAreaDataAddrs and advances past the two-byte header.
- * - Produces one 13-byte MetatileBuffer at a time for the VRAM tasks and
- *   copies collision-relevant metatiles to the rolling block buffer.
- * - Publishes flagpole and castle flag columns and pipe plant positions.
- *   Enemy-slot allocation and other area-object spawns are not wired here.
- * - BackloadingFlag (starting a level to the right of column 0) is not supported.
+ * Area parser (`AreaParserCore` / `ProcessAreaData` / `DecodeAreaData` in
+ * `docs/SMBDIS_ASM.txt`): decodes each area's 2-byte header and object stream
+ * one metatile column at a time into a 13-row `MetatileBuffer` and rolling
+ * 32-column `BlockBuffer`, firing callbacks for level-object runtime spawns
+ * (Piranha Plants, Bullet Bill cannons, jumpsprings, flagpoles, castle flags,
+ * whirlpools, frenzies, scroll locks, and Bowser's palette load).
  */
 
 import { AXE_METATILE, BlockBuffer, JUMPSPRING_BOTTOM, JUMPSPRING_TOP } from './blockBuffer'
@@ -44,7 +38,7 @@ export interface AreaHeader {
   cloudTypeOverride: number
 }
 
-/** Decodes the 2-byte area header, per docs/FACTS.md "Header byte 0/1 layout". */
+/** Decodes the 2-byte area header (`ProcessAreaData` header bytes 0 and 1). */
 export function decodeAreaHeader(byte0: number, byte1: number): AreaHeader {
   const rawFS = byte0 & 0x07
   const foregroundScenery = rawFS >= 4 ? 0 : rawFS
@@ -182,7 +176,7 @@ class AreaParserState {
 
 // ---------------------------------------------------------------------------
 // Object handlers. Each receives (state, bufX, id) where `id` is the raw
-// pre-adder object identifier (see docs/FACTS.md object dispatch notes).
+// pre-adder object identifier (`AreaParserJumpEngine` in docs/SMBDIS_ASM.txt).
 // ---------------------------------------------------------------------------
 
 type Handler = (s: AreaParserState, x: number, id: number) => void
@@ -252,14 +246,9 @@ function rowOfCoins(s: AreaParserState, x: number): void {
 }
 
 function columnOfBricks(s: AreaParserState, x: number): void {
-  // ASM: ColumnOfBricks/ColumnOfSolidBlocks call GetLrgObjAttrib directly (NOT
-  // ChkLrgObjLength/ChkLrgObjFixedLength) - these are single-column objects (a
-  // vertical stack of tiles rendered in one column pass) and must NOT register
-  // AreaObjectLength, unlike RowOfBricks/RowOfSolidBlocks which span multiple
-  // columns. An earlier version of this port incorrectly called
-  // chkLrgObjFixedLength here, causing the object to wrongly persist across
-  // `len+1` extra columns and starve the 3 concurrent object slots (see
-  // memory/RESEARCH.md "UNRESOLVED BUG" - this was the actual root cause).
+  // ColumnOfBricks and ColumnOfSolidBlocks call GetLrgObjAttrib directly (not
+  // ChkLrgObjLength/ChkLrgObjFixedLength): they render a vertical stack in a
+  // single column pass without reserving an AreaObjectLength slot.
   const tile = BrickMetatiles[s.areaType]
   const { row, len } = s.getLrgObjAttrib(x)
   s.renderUnderPart(row, len, tile)
@@ -294,8 +283,7 @@ function pulleyRopeObject(s: AreaParserState, x: number): void {
 
 function bridgeAt(row: number): Handler {
   return (s, x) => {
-    const { row: r } = s.chkLrgObjLength(x)
-    void r
+    s.chkLrgObjLength(x)
     s.metatileBuffer[row] = 0x0b
     s.renderUnderPart(row + 1, 0, 0x63)
   }
@@ -308,8 +296,7 @@ function holeWater(s: AreaParserState, x: number): void {
 }
 
 function questionBlockRowHigh(s: AreaParserState, x: number): void {
-  const { row } = s.chkLrgObjLength(x)
-  void row
+  s.chkLrgObjLength(x)
   s.metatileBuffer[3] = 0xc0
 }
 
@@ -360,13 +347,8 @@ function jumpspring(s: AreaParserState, x: number): void {
   s.metatileBuffer[row + 1] = JUMPSPRING_BOTTOM
 }
 
-function getAreaObjectId(id: number): number {
-  return id
-}
-
 function questionBlock(s: AreaParserState, x: number, id: number): void {
-  const y = getAreaObjectId(id)
-  const tile = BrickQBlockMetatiles[y]
+  const tile = BrickQBlockMetatiles[id]
   const { row } = s.getLrgObjAttrib(x)
   s.renderUnderPart(row, 0, tile)
 }
@@ -638,7 +620,7 @@ function runObject(s: AreaParserState, x: number, dispatchIndex: number, id: num
     return
   }
   if (s.areaObjectPageLoc !== s.currentPageLoc) {
-    return // object is on a later page; not our concern yet (no backloading support)
+    return
   }
   const y = s.areaDataOffset
   const objColumn = (s.areaData[y] & 0xf0) >> 4
@@ -670,13 +652,9 @@ function processAreaData(s: AreaParserState): void {
         }
         const rowNibble = b0 & 0x0f
         if (rowNibble === 0x0d) {
-          // ASM: only treat as a "page control object" (skip decode, don't reread
-          // AreaObjectPageLoc) when d6 is clear AND AreaObjectPageSel is still 0 -
-          // both checks branch to CheckRear (normal decode path) independently.
-          // An earlier version of this port nested the pageSel check inside the d6
-          // check but still unconditionally skipped decode either way, causing
-          // AreaObjectPageLoc to desync from CurrentPageLoc and all later objects to
-          // be permanently misjudged as "behind the renderer" (see memory/RESEARCH.md).
+          // Only treat as a page-control record (skipping decode without rereading
+          // AreaObjectPageLoc) when both d6 is clear and AreaObjectPageSel is 0;
+          // otherwise fall through to CheckRear / DecodeAreaData.
           if ((b1 & 0x40) === 0 && s.areaObjectPageSel === 0) {
             s.areaObjectPageLoc = b1 & 0x1f
             s.areaObjectPageSel = 1

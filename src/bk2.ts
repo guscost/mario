@@ -1,3 +1,9 @@
+/**
+ * BizHawk `.bk2` movie archive / `Input Log.txt` parser: extracts `Header.txt`
+ * and `Input Log.txt` from ZIP archives (or plain text logs) and maps custom
+ * `LogKey` column layouts into per-frame P1/P2 joypad bitmasks and Power/Reset
+ * flags.
+ */
 import {
   A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir,
 } from './constants/gameConstants'

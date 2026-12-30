@@ -1,3 +1,7 @@
+/**
+ * CHR-ROM buffer (`$0000-$1fff`) and `TitleScreenData` slice (`$1ec0`),
+ * populated at startup by extracting the 8KB CHR bank from the iNES ROM.
+ */
 export const CHR_ROM_SIZE = 0x2000
 export const TITLE_SCREEN_DATA_OFFSET = 0x1ec0
 export const TITLE_SCREEN_DATA_LENGTH = 0x13a

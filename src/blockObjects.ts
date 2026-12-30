@@ -1,3 +1,9 @@
+/**
+ * Interactive block objects (`BlockObjectsCore`, `BlockBumpedChk`,
+ * `BrickShatter`, `BlockObjMT_Updater` in `docs/SMBDIS_ASM.txt`): handles
+ * bumped `?`/brick blocks, multi-coin brick timers, shattered brick chunks,
+ * deferred metatile replacements in `VRAM_Buffer1`, and spawned coins/vines/items.
+ */
 import { AreaType } from './areaParser'
 import { STRUCK_BLOCK_METATILE, type BlockBuffer } from './blockBuffer'
 import { Sfx_BrickShatter, Sfx_CoinGrab, Sfx_GrowPowerUp, Sfx_GrowVine, type NoiseCue, type SquareTwoCue } from './constants/bitmasks'

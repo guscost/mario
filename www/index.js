@@ -402,8 +402,7 @@
   }
   function bridgeAt(row) {
     return (s, x) => {
-      const { row: r } = s.chkLrgObjLength(x);
-      void r;
+      s.chkLrgObjLength(x);
       s.metatileBuffer[row] = 11;
       s.renderUnderPart(row + 1, 0, 99);
     };
@@ -414,8 +413,7 @@
     s.renderUnderPart(11, 1, 135);
   }
   function questionBlockRowHigh(s, x) {
-    const { row } = s.chkLrgObjLength(x);
-    void row;
+    s.chkLrgObjLength(x);
     s.metatileBuffer[3] = 192;
   }
   function questionBlockRowLow(s, x) {
@@ -459,12 +457,8 @@
     s.metatileBuffer[row] = JUMPSPRING_TOP;
     s.metatileBuffer[row + 1] = JUMPSPRING_BOTTOM;
   }
-  function getAreaObjectId(id) {
-    return id;
-  }
   function questionBlock(s, x, id) {
-    const y = getAreaObjectId(id);
-    const tile = BrickQBlockMetatiles[y];
+    const tile = BrickQBlockMetatiles[id];
     const { row } = s.getLrgObjAttrib(x);
     s.renderUnderPart(row, 0, tile);
   }
@@ -1083,8 +1077,8 @@
     }
     /**
      * Places a 16x16 metatile (2x2 tiles) at metatile grid coordinates.
-     * `tiles` is column-major [top-left, bottom-left, top-right, bottom-right],
-     * matching the PaletteN_MTiles table layout (see docs/FACTS.md).
+     * `tiles` is column-major `[top-left, bottom-left, top-right, bottom-right]`,
+     * matching the `PaletteN_MTiles` table layout in PRG-ROM.
      */
     setMetatile(metatileCol, metatileRow, tiles, paletteIndex) {
       const tx = metatileCol * 2;

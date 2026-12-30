@@ -1,7 +1,8 @@
 /**
  * Internal nametable state model: a grid of background tile indices plus an
  * attribute table (2 bits per 2x2-tile quadrant, packed 4 quadrants per byte),
- * matching the real PPU nametable/attribute-table layout described in docs/FACTS.md.
+ * matching the NES PPU nametable/attribute-table layout (`$2000-$27ff`) and
+ * `WritePPUReg1` / `UpdateScreen` VRAM buffer command format.
  *
  * For horizontal scrolling, two 32-tile PPU nametables can be represented
  * side by side in the same grid.
@@ -95,8 +96,8 @@ export class Nametable {
 
   /**
    * Places a 16x16 metatile (2x2 tiles) at metatile grid coordinates.
-   * `tiles` is column-major [top-left, bottom-left, top-right, bottom-right],
-   * matching the PaletteN_MTiles table layout (see docs/FACTS.md).
+   * `tiles` is column-major `[top-left, bottom-left, top-right, bottom-right]`,
+   * matching the `PaletteN_MTiles` table layout in PRG-ROM.
    */
   setMetatile(metatileCol: number, metatileRow: number, tiles: Metatile4, paletteIndex: number): void {
     const tx = metatileCol * 2

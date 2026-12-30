@@ -1,3 +1,9 @@
+/**
+ * Rolling two-page collision block buffer (`BlockBuffer_1` / `BlockBuffer_2`,
+ * `$0500-$069f` in `docs/SMBDIS_ASM.txt`): two 16x13 metatile banks aliased
+ * every 32 world columns, including byte-offset wraparound for enemy/fireball
+ * terrain probes (`BlockBufferChk_Enemy` / `BlockBufferChk_FBall`).
+ */
 import { toBlockBufferMetatile } from './metatileResolver'
 
 const PAGE_WIDTH = 16

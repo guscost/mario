@@ -1,3 +1,8 @@
+/**
+ * Deterministic input-replay quicksave slots (`1..9` in `localStorage`):
+ * run-length encodes P1/P2 joypad bitmasks and warm resets so game and audio
+ * state can be saved and deterministically reconstructed.
+ */
 import type { ResolvedAreaData } from './areaPointer'
 import type { AreaMusicTrack, EventMusicTrack, Silence } from './constants/bitmasks'
 import { GameAudio } from './gameAudio'

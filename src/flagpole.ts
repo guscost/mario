@@ -1,3 +1,8 @@
+/**
+ * End-of-level flagpole (`FlagpoleRoutine` / `FlagpoleSlide` in
+ * `docs/SMBDIS_ASM.txt`): computes grab height score tier (100-5000 pts) and
+ * steps the descending flag and rising score popup sprites in lockstep.
+ */
 import { Down_Dir } from './constants/gameConstants'
 import { FlagpoleScoreDigits, FlagpoleScoreMods } from './constants/gameTimers'
 

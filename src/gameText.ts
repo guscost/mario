@@ -1,3 +1,7 @@
+/**
+ * Text tile encoding and Warp Zone banner VRAM updates (`WriteWarpZone` in
+ * `docs/SMBDIS_ASM.txt`).
+ */
 import { WarpZoneDestinations, type WarpZoneGroup } from './constants/gameConstants'
 import type { Nametable } from './nametableModel'
 

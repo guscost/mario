@@ -1,3 +1,13 @@
+/**
+ * Top-level NMI frame orchestrator and operating-mode state machine (`NMI`,
+ * `OperModeExecutionTree`, `ScreenRoutines`, `GameCoreRoutine`,
+ * `VictoryModeSubroutines`, `GameOverMode` in `docs/SMBDIS_ASM.txt`).
+ *
+ * Coordinates title/demo/world-select screens, 1P/2P save blocks, area
+ * preloading, pipe/vine/cloud/warp transitions, castle maze loops, flagpole
+ * and Bowser victory sequences, OAM sprite-shuffle phases, VRAM buffer budgets,
+ * and NMI cycle-overrun estimation across all 8 worlds.
+ */
 import { AirBubbles } from './airBubbles'
 import { AreaType, createAreaColumnParser, type WhirlpoolBounds } from './areaParser'
 import { AreaParserTaskHandler } from './areaParserTasks'

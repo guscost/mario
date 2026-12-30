@@ -1,3 +1,8 @@
+/**
+ * Floating score popups (`FloateyNumbersRoutine` / `SetupFloateyNumber` in
+ * `docs/SMBDIS_ASM.txt`): rises for 48 frames (`$30`) and awards points or
+ * 1-UP when the countdown passes `$2b`.
+ */
 export const EXTRA_LIFE_CODE = 0x0b
 export const ENEMY_POINTS = [0, 100, 200, 400, 500, 800, 1000, 2000, 4000, 5000, 8000]
 export const KICK_POINTS = [10, 6, 4]

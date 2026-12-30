@@ -1,6 +1,6 @@
 /**
- * Background renderer: composites a Nametable + resolved palettes into a 256x240
- * ImageData, matching the native NES PPU framebuffer resolution (see AGENTS.md).
+ * Background renderer: composites a `Nametable` + resolved palettes into a
+ * 256x240 `ImageData` matching the native NES PPU framebuffer resolution.
  */
 import { decodeTile } from './chrDecoder'
 import { Nametable, NAMETABLE_WIDTH_TILES, NAMETABLE_HEIGHT_TILES } from './nametableModel'
@@ -125,13 +125,8 @@ export function renderBackground(
 }
 
 /**
- * Draws a single 16x16 metatile (2x2 background tiles, `[tl, bl, tr, br]` per
- * `Metatile4`'s doc comment) as a floating overlay at an arbitrary pixel
- * position, using BG palettes (not sprite palettes) since it represents a
- * background block. Used for the question-block bump-bounce animation
- * (see index.ts) — drawn with `ctx.fillRect` directly on top of the canvas
- * already populated by `renderBackground`'s `putImageData` call, the same way
- * `sprite.ts`'s player/enemy rendering works.
+ * Draws a single 16x16 metatile (2x2 background tiles, `[tl, bl, tr, br]`) as
+ * a floating overlay at an arbitrary pixel position using BG palettes.
  */
 export function renderMetatileSprite(
   ctx: CanvasRenderingContext2D,

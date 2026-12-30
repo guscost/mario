@@ -1,3 +1,8 @@
+/**
+ * FCEUX `.fm2` movie parser: decodes text and binary FM2 input logs, header
+ * metadata, FourScore and Zapper port configurations, and P1/P2 joypad +
+ * Power/Reset commands.
+ */
 import {
   A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir,
 } from './constants/gameConstants'

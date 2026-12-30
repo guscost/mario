@@ -1,4 +1,8 @@
-/** Tracks buffer 1's write offset, excluding its shared terminator. */
+/**
+ * Tracks `VRAM_Buffer1_Offset` (`$0300` in `docs/SMBDIS_ASM.txt`), excluding
+ * its trailing `$00` terminator, to reproduce hardware contention between
+ * block/HUD/palette writes and `ColorRotation` / `BlockObjMT_Updater`.
+ */
 export class VramBuffer1Budget {
   offset = 0
   hasScoreWrite = false

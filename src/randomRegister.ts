@@ -1,3 +1,8 @@
+/**
+ * 7-byte linear-feedback shift register (`PseudoRandomBitReg`, `$07a7-$07ad`
+ * in `docs/SMBDIS_ASM.txt`), seeded with `$a5` in byte 0 at power-on and
+ * shifted once per NMI via XOR of bit 1 of `$07a7` and `$07a8`.
+ */
 export function createRandomRegister(): Uint8Array {
   return Uint8Array.of(0xa5, 0, 0, 0, 0, 0, 0)
 }
