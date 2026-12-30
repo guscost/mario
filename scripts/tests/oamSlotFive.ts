@@ -2908,7 +2908,7 @@ test('a setup-pass slot-five block hit uses the current X and keeps the staged p
 
 test('a slot-five block stun can be kicked using its pre-stun box even at the clipped edges', () => {
   for (const [screenX, contactPhase, kicks] of [
-    [13, 2, true], [-7, 2, true], [-8, 2, false], [255, 2, true], [256, 2, false], [13, 3, false],
+    [13, 2, true], [-7, 2, true], [-8, 2, false], [253, 2, true], [255, 2, true], [256, 2, false], [13, 3, false],
   ] as const) {
     const game = new WorldOneGame({
       ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0x48, 0xae, 0xff),
@@ -2925,9 +2925,19 @@ test('a slot-five block stun can be kicked using its pre-stun box even at the cl
     const column = (x + 8) >> 4
     blocks.setMetatile(column, 7, STRUCK_BLOCK_METATILE)
     attempt.scrollX = 65
+    attempt['scrollLocked'] = true
 
-    const contactX = screenX < 0 ? 65 : Math.min(305, x - 4)
-    assert.equal(step(contactX, 121)?.squareOne, kicks ? Sfx_EnemySmack : undefined)
+    const contactX = screenX < 0 ? 65 : Math.min(308, x - 4)
+    if (screenX >= 254) {
+      player['big'] = true
+      player.x = 307
+      player.y = 133
+      player['controlCollisionBox'] = undefined
+      player['injuryControl'] = 0xc9
+      assert.equal(game.step()?.squareOne, kicks ? Sfx_EnemySmack : undefined)
+    } else {
+      assert.equal(step(contactX, 121)?.squareOne, kicks ? Sfx_EnemySmack : undefined)
+    }
     const preStunBox = { left: Math.max(65, x + 2), top: 130, right: Math.min(320, x + 14), bottom: 142 }
     assert.equal(player.overlapsBox(preStunBox), true)
     assert.equal(player.overlapsBox({ ...preStunBox, top: 128, bottom: 140 }), false, 'the post-stun box would miss')

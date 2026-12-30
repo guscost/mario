@@ -1851,18 +1851,19 @@ test('an offscreen power-up can be picked up from relative X -7 through 255 with
   const scrollX = 243
   for (const [x, playerX, collects] of [
     [-8, 0, false], [-7, 0, true], [-7, 5, false], [0, 0, true],
-    [241, 239, true], [247, 239, true], [255, 243, true], [256, 243, false], [247, 253, false],
+    [241, 239, true], [247, 239, true], [255, 244, true], [256, 244, false], [247, 253, false],
   ] as const) {
     const slot = new PowerUpSlot(new BlockBuffer())
     const player = new MarioPlayer(scrollX + playerX, 176)
-    slot.spawn(scrollX + x, 184, 'star')
+    slot.spawn(scrollX + x, 184, 'flower')
     const item = slot['item']
     assert.ok(item)
     item.state = 0x80
-    slot.step(2, scrollX, false)
+    slot.step(2, scrollX, false, undefined, undefined, false, undefined, 0, undefined, true)
 
-    assert.equal(slot.collect(2, scrollX, player), collects ? 'star' : undefined, `X=${x}, player X=${playerX}`)
-    assert.equal(player.isStarInvincible, collects)
+    assert.equal(slot.collect(2, scrollX, player), collects ? 'growth' : undefined, `X=${x}, player X=${playerX}`)
+    if (!collects) slot.trimOffscreen(scrollX)
+    assert.equal(player.isGrowingFromMushroom, collects)
     slot.stepScorePopup()
     assert.deepEqual(slot.scorePopup, collects ? { x: x & 0xff, y: 167, scoreCode: 6 } : undefined)
   }

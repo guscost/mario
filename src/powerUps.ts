@@ -379,7 +379,7 @@ export class PowerUpSlot {
   step(
     frame: number, scrollX: number, frozen: boolean, playerX?: number, oamOffset?: number,
     throughAlias = false, aliasContact?: AliasedPowerUpContact, previousEnemyRelativeX = 0,
-    firework?: FireworkState,
+    firework?: FireworkState, deferTrim = false,
   ): number | undefined {
     this.sprite = undefined
     if (this.streamItemPending) {
@@ -404,7 +404,14 @@ export class PowerUpSlot {
     if (item.kind === 'extraLife') this.sprite.extraLife = true
     if (item.kind === 'flower') this.sprite.flowerPalette = ((frame >> 1) & 3) | 1
     if (item.kind === 'star') this.sprite.starPalette = (frame >> 1) & 3
-    // Both erase paths leave DrawPowerUp's masked write in the staged bank.
+    if (!deferTrim) this.trimOffscreen(scrollX, aliasContact, firework)
+    return relativeX
+  }
+
+  trimOffscreen(scrollX: number, aliasContact?: AliasedPowerUpContact, firework?: FireworkState): void {
+    const item = this.item
+    if (item === undefined || this.sprite === undefined) return
+    const aliasedKoopa = item.localId !== PowerUpObject && aliasContact === 'koopa'
     const retainRight = aliasContact === 'spring' || aliasContact === 'castleFlag' || aliasContact === 'flagpole'
     const outsideBounds = item.localId === PowerUpObject || aliasContact !== undefined
       ? outsidePowerUpBounds(item.x, scrollX, aliasedKoopa, item.localId !== PowerUpObject && retainRight)
@@ -417,7 +424,6 @@ export class PowerUpSlot {
       }
       this.eraseItem()
     }
-    return relativeX
   }
 
   collect(frame: number, scrollX: number, player: MarioPlayer): 'growth' | 'star' | 'extraLife' | undefined {

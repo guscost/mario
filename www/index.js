@@ -8570,7 +8570,7 @@
       this.frameTimer = 0;
       this.popup = void 0;
     }
-    step(frame, scrollX, frozen, playerX, oamOffset, throughAlias = false, aliasContact, previousEnemyRelativeX = 0, firework) {
+    step(frame, scrollX, frozen, playerX, oamOffset, throughAlias = false, aliasContact, previousEnemyRelativeX = 0, firework, deferTrim = false) {
       this.sprite = void 0;
       if (this.streamItemPending) {
         this.streamItemPending = false;
@@ -8592,6 +8592,13 @@
       if (item.kind === "extraLife") this.sprite.extraLife = true;
       if (item.kind === "flower") this.sprite.flowerPalette = frame >> 1 & 3 | 1;
       if (item.kind === "star") this.sprite.starPalette = frame >> 1 & 3;
+      if (!deferTrim) this.trimOffscreen(scrollX, aliasContact, firework);
+      return relativeX;
+    }
+    trimOffscreen(scrollX, aliasContact, firework) {
+      const item = this.item;
+      if (item === void 0 || this.sprite === void 0) return;
+      const aliasedKoopa = item.localId !== PowerUpObject && aliasContact === "koopa";
       const retainRight = aliasContact === "spring" || aliasContact === "castleFlag" || aliasContact === "flagpole";
       const outsideBounds = item.localId === PowerUpObject || aliasContact !== void 0 ? outsidePowerUpBounds(item.x, scrollX, aliasedKoopa, item.localId !== PowerUpObject && retainRight) : item.x < scrollX - 72 || item.x >= scrollX + 255 + 72;
       if (item.y >= 256 && item.y < 512 || outsideBounds) {
@@ -8602,7 +8609,6 @@
         }
         this.eraseItem();
       }
-      return relativeX;
     }
     collect(frame, scrollX, player) {
       const item = this.item;
@@ -9735,14 +9741,10 @@
             true,
             contact,
             this.enemies.lastEnemyRelativeX,
-            burst
+            burst,
+            true
           );
           this.enemies.recordPowerUpRelativeX(relativeX);
-          if (wasOccupied && !powerUp.occupied) {
-            this.flagpoleOwnsSlot = false;
-            this.enemies.clearFrenzyTimer();
-            return { retiredFireworkMotion: burst ? powerUp.displacedMotion : void 0 };
-          }
           const result = contact && contact !== "flagpole" && playerControl ? powerUp.contactAliasedEnemy(phase, scrollX, this.player, contact, stompTimer, revivalTimer, this.spriteX) : void 0;
           if (burst) {
             const x = powerUp.worldX;
@@ -9758,7 +9760,13 @@
             }
           }
           if (result === "smack") this.player.queueSquareOneCue(Sfx_EnemySmack);
-          else if (result === "stomp") return result;
+          powerUp.trimOffscreen(scrollX, contact, burst);
+          if (wasOccupied && !powerUp.occupied) {
+            this.flagpoleOwnsSlot = false;
+            this.enemies.clearFrenzyTimer();
+            return { retiredFireworkMotion: burst ? powerUp.displacedMotion : void 0 };
+          }
+          if (result === "stomp") return result;
           if (contact === "firework" && result === "smack") return result;
           if (contact === "castleFlag") {
             const y = powerUp.worldY;
@@ -10283,16 +10291,29 @@
         else if (this.enemies.castleFlagSlot === 5) {
           powerUp.syncAliasedPosition({ x: this.enemies.castleFlagWorldX, y: this.castleFlagY ?? 144 });
         }
-        const wasOccupied = powerUp.occupied;
         this.enemies.recordPowerUpRelativeX(
-          powerUp.step(phase, this.scrollX, this.player.isFrozen, this.player.x, this.enemySpriteOffsets[5])
+          powerUp.step(
+            phase,
+            this.scrollX,
+            this.player.isFrozen,
+            this.player.x,
+            this.enemySpriteOffsets[5],
+            false,
+            void 0,
+            0,
+            void 0,
+            true
+          )
         );
-        if (wasOccupied && !powerUp.occupied) this.enemies.clearFrenzyTimer();
       }
       const collected = scriptedMovement ? void 0 : powerUp.collect(phase, this.scrollX, this.player);
       if (collected !== void 0) {
         this.enemies.clearFrenzyTimer();
         this.blockObjects.queueSquareTwoCue(Sfx_PowerUpGrab);
+      } else if (!this.enemies.ordinaryPowerUpDispatched) {
+        const wasOccupied = powerUp.occupied;
+        powerUp.trimOffscreen(this.scrollX);
+        if (wasOccupied && !powerUp.occupied) this.enemies.clearFrenzyTimer();
       }
       const pickupAward = powerUp.stepScorePopup(alternateOamOffset, this.enemySpriteOffsets[5]);
       if (pickupAward !== void 0) {

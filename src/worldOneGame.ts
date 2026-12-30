@@ -359,13 +359,8 @@ class AreaAttempt {
         const wasOccupied = powerUp.occupied
         const burst = contact === 'firework' ? this.fireworks.get(5) : undefined
         const relativeX = powerUp.step(phase, scrollX, this.player.isFrozen, this.player.x, oamOffset, true, contact,
-          this.enemies.lastEnemyRelativeX, burst)
+          this.enemies.lastEnemyRelativeX, burst, true)
         this.enemies.recordPowerUpRelativeX(relativeX)
-        if (wasOccupied && !powerUp.occupied) {
-          this.flagpoleOwnsSlot = false
-          this.enemies.clearFrenzyTimer()
-          return { retiredFireworkMotion: burst ? powerUp.displacedMotion : undefined }
-        }
         const result = contact && contact !== 'flagpole' && playerControl
           ? powerUp.contactAliasedEnemy(phase, scrollX, this.player, contact, stompTimer, revivalTimer, this.spriteX)
           : undefined
@@ -383,7 +378,13 @@ class AreaAttempt {
           }
         }
         if (result === 'smack') this.player.queueSquareOneCue(Sfx_EnemySmack)
-        else if (result === 'stomp') return result
+        powerUp.trimOffscreen(scrollX, contact, burst)
+        if (wasOccupied && !powerUp.occupied) {
+          this.flagpoleOwnsSlot = false
+          this.enemies.clearFrenzyTimer()
+          return { retiredFireworkMotion: burst ? powerUp.displacedMotion : undefined }
+        }
+        if (result === 'stomp') return result
         if (contact === 'firework' && result === 'smack') return result
         if (contact === 'castleFlag') {
           const y = powerUp.worldY
@@ -972,17 +973,20 @@ class AreaAttempt {
       else if (this.enemies.castleFlagSlot === 5) {
         powerUp.syncAliasedPosition({ x: this.enemies.castleFlagWorldX, y: this.castleFlagY ?? 0x90 })
       }
-      const wasOccupied = powerUp.occupied
       this.enemies.recordPowerUpRelativeX(
-        powerUp.step(phase, this.scrollX, this.player.isFrozen, this.player.x, this.enemySpriteOffsets[5]),
+        powerUp.step(phase, this.scrollX, this.player.isFrozen, this.player.x, this.enemySpriteOffsets[5],
+          false, undefined, 0, undefined, true),
       )
-      if (wasOccupied && !powerUp.occupied) this.enemies.clearFrenzyTimer()
     }
     const collected = scriptedMovement ? undefined : powerUp.collect(phase, this.scrollX, this.player)
     if (collected !== undefined) {
       // HandlePowerUpCollision calls EraseEnemyObject for slot 5, clearing EnemyFrameTimer+5 (FrenzyEnemyTimer).
       this.enemies.clearFrenzyTimer()
       this.blockObjects.queueSquareTwoCue(Sfx_PowerUpGrab)
+    } else if (!this.enemies.ordinaryPowerUpDispatched) {
+      const wasOccupied = powerUp.occupied
+      powerUp.trimOffscreen(this.scrollX)
+      if (wasOccupied && !powerUp.occupied) this.enemies.clearFrenzyTimer()
     }
     const pickupAward = powerUp.stepScorePopup(alternateOamOffset, this.enemySpriteOffsets[5])
     if (pickupAward !== undefined) {
