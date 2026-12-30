@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
   const player = new MoviePlayer(movie)
 
-  const tracePath = path.join(root, 'mesen_run.tsv')
+  const tracePath = process.argv[3] ?? '/tmp/tas_states/mesen_run.tsv'
   const trace = new Map<number, TraceRow>()
   if (fs.existsSync(tracePath)) {
     for (const line of fs.readFileSync(tracePath, 'utf8').split('\n')) {
