@@ -5987,7 +5987,7 @@
           }
           continue;
         }
-        if (!(enemy instanceof NormalEnemy || enemy instanceof PipePlant || enemy instanceof ParatroopaEnemy || enemy instanceof PodobooEnemy || enemy instanceof HammerBroEnemy || enemy instanceof BulletBillEnemy || enemy instanceof CheepCheepEnemy || enemy instanceof BlooberEnemy || enemy instanceof SpinyEnemy || enemy instanceof LakituEnemy) || enemy.collisionBox === void 0 || !boxesOverlap(shot, enemy.collisionBox, enemy instanceof BlooberEnemy)) continue;
+        if (!(enemy instanceof NormalEnemy || enemy instanceof PipePlant || enemy instanceof ParatroopaEnemy || enemy instanceof PodobooEnemy || enemy instanceof HammerBroEnemy || enemy instanceof BulletBillEnemy || enemy instanceof CheepCheepEnemy || enemy instanceof BlooberEnemy || enemy instanceof SpinyEnemy || enemy instanceof LakituEnemy) || !hitsSavedBox(slot)) continue;
         this.projectEnemyX(enemy.x, screenLeftX);
         if (enemy instanceof PipePlant || enemy instanceof PodobooEnemy || enemy instanceof BulletBillEnemy) {
           if (enemy.defeated) continue;
@@ -6404,7 +6404,7 @@
             this.eraseSlot(slot);
             continue;
           }
-          const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
+          const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
           if (box && player && !player.isFrozen && evenContactFrame) {
             if (!player.overlapsBox(box)) enemy.playerContact = false;
             else if (player.isStarInvincible) this.defeatLakitu(enemy, player.x);
@@ -6455,7 +6455,7 @@
             this.eraseSlot(slot);
             continue;
           }
-          const box = enemy.collisionBox = !defeated && x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(retainedEnemyBox(enemy.x, enemy.y, enemy.boundBoxControl), screenLeftX) : void 0;
+          const box = enemy.collisionBox = !defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(retainedEnemyBox(enemy.x, enemy.y, enemy.boundBoxControl), screenLeftX) : void 0;
           if (!frozen) {
             if (enemy.checkBackground(this.blocks, phase, areaPlayer?.x ?? enemy.x, this.areaType === AreaType.Water)) {
               this.queuePoints(enemy, 1, enemy.y + 2);
@@ -6496,7 +6496,7 @@
             this.eraseSlot(slot);
             continue;
           }
-          const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y >= -15 && enemy.y < 240 ? clipEnemyBox(smallEnemyBox(enemy.x, enemy.y), screenLeftX) : void 0;
+          const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= -15 && enemy.y < 240 ? clipEnemyBox(smallEnemyBox(enemy.x, enemy.y), screenLeftX) : void 0;
           if (box && player && !player.isFrozen && evenContactFrame) {
             if (!player.overlapsBox(box)) enemy.playerContact = false;
             else if (player.isStarInvincible) this.defeatBloober(enemy, player.x, false);
@@ -6541,7 +6541,7 @@
             this.eraseSlot(slot);
             continue;
           }
-          enemy.collisionBox = !enemy.defeated && visible ? clipEnemyBox(enemy instanceof FlyingCheepCheepEnemy ? enemy.box() : smallEnemyBox(enemy.x, enemy.y), screenLeftX) : void 0;
+          enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(enemy instanceof FlyingCheepCheepEnemy ? enemy.box() : smallEnemyBox(enemy.x, enemy.y), screenLeftX) : void 0;
           const box = enemy.collisionBox;
           if (box && enemy instanceof FlyingCheepCheepEnemy && !areaPlayer?.isFrozen) {
             this.checkEnemyContacts(slot, enemy, box, areaPlayer?.x, phase);
@@ -6808,7 +6808,7 @@
             this.eraseSlot(slot);
             continue;
           }
-          enemy.collisionBox = enemy.koopaId === GreenKoopa ? x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : void 0 : x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : void 0;
+          enemy.collisionBox = x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : void 0;
           if (bouncing && !frozen) enemy.checkBackground(this.blocks);
           let koopa;
           if (!frozen && enemy.collisionBox) {
@@ -6850,7 +6850,7 @@
             }
           }
           this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl);
-          enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
+          enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
           if (enemy.collisionBox && player && !player.isFrozen && evenContactFrame) {
             this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox));
           }
@@ -6883,7 +6883,7 @@
           this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl);
           const erasedByBottomMask = enemy.y >= 256 && enemy.y < 512;
           if (erasedByBottomMask) enemy.clearForBottomMask();
-          const boxInView = sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240;
+          const boxInView = sprite.x >= -7 && sprite.x <= 255 && enemy.y >= -15 && enemy.y < 240;
           enemy.collisionBox = enemy.state !== "defeated" && boxInView ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
           if (special || !freezeSource?.isFrozen) {
             const beforeTerrainY = enemy.y;
@@ -8608,7 +8608,7 @@
       const item = this.item;
       if (item?.localId !== PowerUpObject || this.sprite === void 0 || (frame & 1) !== 0 || player.isFrozen) return;
       const relativeX = item.x - scrollX;
-      if (relativeX < -7 || relativeX > 247 || !player.overlapsBox({
+      if (relativeX < -7 || relativeX > 255 || !player.overlapsBox({
         left: Math.max(scrollX, item.x + 2),
         top: item.y + 9,
         right: Math.min(scrollX + 255, item.x + 14),
@@ -8629,7 +8629,7 @@
       const item = this.item;
       if (!item || item.localId === PowerUpObject || !this.sprite || (frame & 1) !== 0 || player.isFrozen || (item.state & 32) !== 0) return;
       const relativeX = item.x - scrollX;
-      if (relativeX < -7 || relativeX > 247 || item.y < -15 || item.y >= 240) return;
+      if (relativeX < -7 || relativeX > 255 || item.y < -15 || item.y >= 240) return;
       if (!player.overlapsBox({
         left: Math.max(scrollX, item.x + 2),
         top: item.y + 9,

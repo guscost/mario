@@ -1921,14 +1921,17 @@ test('a block item inherits the live slot-five Bill’s pickup popup', () => {
       const cue = game.step()
       const credited = !retire && age >= 5
       const retired = retire && age >= 5
+      const retried = retire && age === 6
       assert.deepEqual([game.score, game.lives], [credited && kind === 'star' ? 1000 : 0, credited && kind === 'extraLife' ? 4 : 3])
-      assert.equal(cue?.squareTwo, age === 4 ? Sfx_GrowPowerUp
+      assert.equal(cue?.squareTwo, age === 4 ? Sfx_GrowPowerUp : retried ? Sfx_Blast
         : credited && kind === 'extraLife' && age === 5 ? Sfx_ExtraLife : undefined)
       assert.equal(attempt.pickupScoreSprite, staged)
       assert.deepEqual(attempt.enemyScoreSprites, age === 4 ? [lastBillScore] : [])
-      assert.deepEqual(attempt.enemySprites.filter(draw => draw.bulletBill), age === 4 ? [lastBill] : [])
+      assert.deepEqual(attempt.enemySprites.filter(draw => draw.bulletBill), age === 4 ? [lastBill]
+        : retire && age === 7 ? enemies.sprites.filter(draw => draw.bulletBill) : [])
       assert.deepEqual(enemies.scorePopups, [])
-      assert.deepEqual(enemies.frenzyBills, [])
+      assert.equal(enemies.frenzyBills.length, retire && age >= 6 ? 1 : 0)
+      if (retried) assert.equal(enemies.frenzyBills[0].scorePopup, undefined)
       assert.equal(powerUp.occupied, !retired)
       assert.deepEqual(powerUp.scorePopup, retired ? undefined : {
         ...lastBillScore, y: pickup.y - age, oamOffset: attempt['blockSpriteOffsets'][blockObjects.alternateOamSlot],
@@ -1973,7 +1976,7 @@ test('a block item inherits the pickup award from queued and inactive $17 reserv
       const cue = game.step()
       const retired = retire && age >= 5
       const credited = !retire && age >= 5
-      const retried = !queued && retire && age === 6
+      const retried = retire && age === 6
       assert.deepEqual([game.score, game.lives], [credited && kind === 'star' ? 1000 : 0, credited && kind === 'extraLife' ? 4 : 3])
       assert.equal(cue?.squareTwo, age === 2 ? Sfx_GrowPowerUp : retried ? Sfx_Blast
         : credited && kind === 'extraLife' && age === 5 ? Sfx_ExtraLife : undefined)
@@ -2905,7 +2908,7 @@ test('a setup-pass slot-five block hit uses the current X and keeps the staged p
 
 test('a slot-five block stun can be kicked using its pre-stun box even at the clipped edges', () => {
   for (const [screenX, contactPhase, kicks] of [
-    [13, 2, true], [-7, 2, true], [-8, 2, false], [247, 2, true], [248, 2, false], [13, 3, false],
+    [13, 2, true], [-7, 2, true], [-8, 2, false], [255, 2, true], [256, 2, false], [13, 3, false],
   ] as const) {
     const game = new WorldOneGame({
       ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0x48, 0xae, 0xff),
@@ -2923,7 +2926,7 @@ test('a slot-five block stun can be kicked using its pre-stun box even at the cl
     blocks.setMetatile(column, 7, STRUCK_BLOCK_METATILE)
     attempt.scrollX = 65
 
-    const contactX = screenX < 0 ? 65 : x - 4
+    const contactX = screenX < 0 ? 65 : Math.min(305, x - 4)
     assert.equal(step(contactX, 121)?.squareOne, kicks ? Sfx_EnemySmack : undefined)
     const preStunBox = { left: Math.max(65, x + 2), top: 130, right: Math.min(320, x + 14), bottom: 142 }
     assert.equal(player.overlapsBox(preStunBox), true)

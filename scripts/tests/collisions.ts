@@ -606,8 +606,8 @@ test('an even-tick stomp bounces Mario and draws the Goomba flattened through it
   player.state = PlayerState.Jumping
   player.ySpeed = 2
 
-  enemies.step(97, 0, player)
-  enemies.step(97, 0, player)
+  enemies.step(96, 0, player)
+  enemies.step(96, 0, player)
   enemies.step(120, 0, player)
   assert.equal(enemies.score, 0)
   assert.equal(player.ySpeed, 2)
@@ -1755,8 +1755,8 @@ test('Star Mario defeats a walking Goomba on an even contact tick without bounci
   const enemies = new EnemySystem(resolveAreaData(0, 0).enemyData, flatGround())
   const player = new MarioPlayer(341, 176)
   player.startStarInvincibility()
-  enemies.step(97, 0, player)
-  enemies.step(97, 0, player)
+  enemies.step(96, 0, player)
+  enemies.step(96, 0, player)
   enemies.step(120, 0, player)
   assert.equal(enemies.score, 0)
   enemies.step(120, 0, player)
@@ -1847,11 +1847,11 @@ test('Star contact replaces the unpaid Goomba stomp and restarts the credit time
   }
 })
 
-test('an offscreen power-up can be picked up from relative X -7 through 247 with its box clipped to the screen', () => {
+test('an offscreen power-up can be picked up from relative X -7 through 255 with its box clipped to the screen', () => {
   const scrollX = 243
   for (const [x, playerX, collects] of [
     [-8, 0, false], [-7, 0, true], [-7, 5, false], [0, 0, true],
-    [241, 239, true], [247, 239, true], [248, 239, false], [247, 253, false],
+    [241, 239, true], [247, 239, true], [255, 243, true], [256, 243, false], [247, 253, false],
   ] as const) {
     const slot = new PowerUpSlot(new BlockBuffer())
     const player = new MarioPlayer(scrollX + playerX, 176)
@@ -3731,7 +3731,12 @@ test('a fireball hits the previous plant box but places the defeat popup at the 
   const offscreen = new EnemySystem(Uint8Array.of(0xff), flatGround())
   offscreen.spawnPiranhaPlant({ x: 245, y: 160 })
   offscreen.step(0, 0, player)
-  assert.equal(offscreen.hitByFireball(244, 166, 0, player.x), false)
+  assert.equal(offscreen.hitByFireball(240, 166, 0, player.x), true)
+
+  const masked = new EnemySystem(Uint8Array.of(0xff), flatGround())
+  masked.spawnPiranhaPlant({ x: 256, y: 160 })
+  masked.step(0, 0, player)
+  assert.equal(masked.hitByFireball(247, 166, 0, player.x), false)
 })
 
 test('fireball slot zero gets first contact with a shared target before slot one scans', () => {
@@ -3801,7 +3806,7 @@ test('a winged Red Paratroopa takes a fireball at the previous box edge and is d
   enemies.step(50, 0)
   assert.equal(enemies.hitByFireball(320, 145, 50, 300), false)
   enemies.step(75, 0)
-  assert.equal(enemies.hitByFireball(320, 145, 75, 300), false) // visible sprites, but masked box
+  assert.equal(enemies.hitByFireball(323, 145, 75, 300), false) // fireball X >= 248 offscreen
   enemies.step(100, 0)
   assert.equal(enemies.redParatroopas[0].y, 135)
   assert.equal(enemies.hitByFireball(317, 136, 103, 300), false) // one pixel above the saved box
@@ -3818,6 +3823,11 @@ test('a winged Red Paratroopa takes a fireball at the previous box edge and is d
     assert.equal(enemies.scorePopups[0]?.x, 217)
     assert.equal(enemies.score, elapsed < 5 ? 0 : 200)
   }
+
+  const masked = new EnemySystem(Uint8Array.of(0x48, 0x8f, 0xff), flatGround())
+  masked.step(50, 0)
+  masked.step(64, 0)
+  assert.equal(masked.hitByFireball(311, 145, 64, 300), false) // masked box at relX = 256
 })
 
 test('a launched fireball keeps its impact sprite for one frame and then explodes after hitting a plant', () => {

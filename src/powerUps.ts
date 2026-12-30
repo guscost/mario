@@ -425,7 +425,7 @@ export class PowerUpSlot {
     if (item?.localId !== PowerUpObject || this.sprite === undefined || (frame & 1) !== 0 || player.isFrozen) return
     const relativeX = item.x - scrollX
     // GetMaskedOffScrBits permits a partially visible pickup on either side.
-    if (relativeX < -7 || relativeX > 247 || !player.overlapsBox({
+    if (relativeX < -7 || relativeX > 255 || !player.overlapsBox({
       left: Math.max(scrollX, item.x + 2), top: item.y + 9,
       right: Math.min(scrollX + 255, item.x + 14), bottom: item.y + 21,
     })) return
@@ -450,7 +450,7 @@ export class PowerUpSlot {
     const item = this.item
     if (!item || item.localId === PowerUpObject || !this.sprite || (frame & 1) !== 0 || player.isFrozen || (item.state & 0x20) !== 0) return
     const relativeX = item.x - scrollX
-    if (relativeX < -7 || relativeX > 247 || item.y < -15 || item.y >= 240) return
+    if (relativeX < -7 || relativeX > 255 || item.y < -15 || item.y >= 240) return
     // PwrUpJmp installs box 3 regardless of the ID left in the slot.
     if (!player.overlapsBox({
       left: Math.max(scrollX, item.x + 2), top: item.y + 9,

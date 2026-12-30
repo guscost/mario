@@ -202,9 +202,9 @@ test('a falling Mario takes damage only on even ticks at the plant box edge, wit
   assert.equal(player.isDying, false) // odd tick
   enemies.step(0, 0, player, true)
   assert.equal(player.isDying, false) // scripted movement
-  enemies.step(105, 0, player)
-  enemies.step(105, 0, player)
-  assert.equal(player.isDying, false) // partly offscreen
+  enemies.step(112, 0, player)
+  enemies.step(112, 0, player)
+  assert.equal(player.isDying, false) // masked offscreen at relX = -8
   player.y = 141
   enemies.step(0, 0, player)
   enemies.step(0, 0, player)
@@ -2705,8 +2705,8 @@ test('Bloober contact uses the clipped box and offscreen mask rather than its vi
     [220, -12, 220, 0, true],
     [-8, 136, 0, 118, false],
     [-7, 136, 0, 118, true],
-    [247, 136, 239, 118, true],
-    [248, 136, 239, 118, false],
+    [255, 136, 242, 118, true],
+    [256, 136, 242, 118, false],
   ] as const) {
     const enemies = new EnemySystem(Uint8Array.of(0x48, 0x87, 0xff), new BlockBuffer(), 0, undefined, AreaType.Water)
     const player = new MarioPlayer(100 + playerX, playerY, 'big')
@@ -2720,7 +2720,8 @@ test('Bloober contact uses the clipped box and offscreen mask rather than its vi
     assert.equal(player.isInjuryRecovering, contact, `X=${x}, Y=${y}`)
     assert.equal(squid.defeated, false)
     if (y < 0) assert.deepEqual(enemies.sprites, [])
-    if (x === 248) assert.equal(enemies.sprites[0]?.x, 248)
+    if (x === 255) assert.equal(enemies.sprites[0]?.x, 255)
+    if (x === 256) assert.deepEqual(enemies.sprites, [])
   }
 })
 
@@ -4842,7 +4843,7 @@ test('Goombas reverse only on odd ticks, once per overlap, and can collide again
 
   const checkpoints = new Map<number, number[]>([
     [39, [337, 349]], [41, [338, 348]], [43, [338, 349]], [45, [337, 350]],
-    [64, [343, 360]], [120, [371, 380]], [123, [372, 378]], [133, [374, 377]],
+    [64, [343, 360]], [120, [371, 381]], [123, [369, 382]], [133, [364, 380]],
   ])
   for (let frame = 2; frame <= 133; frame++) {
     enemies.step(135, 0)

@@ -2356,7 +2356,7 @@ export class EnemySystem {
         || enemy instanceof PodobooEnemy || enemy instanceof HammerBroEnemy
         || enemy instanceof BulletBillEnemy || enemy instanceof CheepCheepEnemy || enemy instanceof BlooberEnemy
         || enemy instanceof SpinyEnemy || enemy instanceof LakituEnemy)
-        || enemy.collisionBox === undefined || !boxesOverlap(shot, enemy.collisionBox, enemy instanceof BlooberEnemy)) continue
+        || !hitsSavedBox(slot)) continue
       this.projectEnemyX(enemy.x, screenLeftX)
       if (enemy instanceof PipePlant || enemy instanceof PodobooEnemy || enemy instanceof BulletBillEnemy) {
         if (enemy.defeated) continue
@@ -2782,7 +2782,7 @@ export class EnemySystem {
           this.eraseSlot(slot)
           continue
         }
-        const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240
+        const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
         if (box && player && !player.isFrozen && evenContactFrame) {
           if (!player.overlapsBox(box)) enemy.playerContact = false
@@ -2829,7 +2829,7 @@ export class EnemySystem {
           this.eraseSlot(slot)
           continue
         }
-        const box = enemy.collisionBox = !defeated && x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240
+        const box = enemy.collisionBox = !defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox(retainedEnemyBox(enemy.x, enemy.y, enemy.boundBoxControl), screenLeftX) : undefined
         if (!frozen) {
           if (enemy.checkBackground(this.blocks, phase, areaPlayer?.x ?? enemy.x, this.areaType === AreaType.Water)) {
@@ -2867,7 +2867,7 @@ export class EnemySystem {
           continue
         }
         // GetMaskedOffScrBits tests bit 6 for contact, even when bit 7 hides the sprite.
-        const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y >= -15 && enemy.y < 240
+        const box = enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= -15 && enemy.y < 240
           ? clipEnemyBox(smallEnemyBox(enemy.x, enemy.y), screenLeftX) : undefined
         if (box && player && !player.isFrozen && evenContactFrame) {
           if (!player.overlapsBox(box)) enemy.playerContact = false
@@ -2909,7 +2909,7 @@ export class EnemySystem {
           this.eraseSlot(slot)
           continue
         }
-        enemy.collisionBox = !enemy.defeated && visible
+        enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox(enemy instanceof FlyingCheepCheepEnemy ? enemy.box() : smallEnemyBox(enemy.x, enemy.y), screenLeftX)
           : undefined
         const box = enemy.collisionBox
@@ -3190,9 +3190,8 @@ export class EnemySystem {
           this.eraseSlot(slot)
           continue
         }
-        enemy.collisionBox = enemy.koopaId === GreenKoopa
-          ? (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
-          : (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
+        enemy.collisionBox = x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
+          ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined
         if (bouncing && !frozen) enemy.checkBackground(this.blocks)
         let koopa: NormalEnemy | undefined
         if (!frozen && enemy.collisionBox) {
@@ -3231,7 +3230,7 @@ export class EnemySystem {
           }
         }
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
-        enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
+        enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 255 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
         if (enemy.collisionBox && player && !player.isFrozen && evenContactFrame) {
           this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox))
         }
@@ -3266,7 +3265,7 @@ export class EnemySystem {
         // SprObjectOffscrChk erases on Y page two before the remaining normal-enemy routines run.
         const erasedByBottomMask = enemy.y >= 0x100 && enemy.y < 0x200
         if (erasedByBottomMask) enemy.clearForBottomMask()
-        const boxInView = sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240
+        const boxInView = sprite.x >= -7 && sprite.x <= 255 && enemy.y >= -15 && enemy.y < 240
         enemy.collisionBox = enemy.state !== 'defeated' && boxInView
           ? clipEnemyBox(enemy.box(), screenLeftX)
           : undefined
