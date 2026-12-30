@@ -3192,7 +3192,7 @@ export class EnemySystem {
         }
         enemy.collisionBox = enemy.koopaId === GreenKoopa
           ? (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
-          : (x >= 0 && x <= 240 && enemy.y >= 0 && enemy.y < 240 ? koopaBox(enemy.x, enemy.y) : undefined)
+          : (x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : undefined)
         if (bouncing && !frozen) enemy.checkBackground(this.blocks)
         let koopa: NormalEnemy | undefined
         if (!frozen && enemy.collisionBox) {
@@ -3231,7 +3231,7 @@ export class EnemySystem {
           }
         }
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
-        enemy.collisionBox = !enemy.defeated && x >= 0 && x <= 240 && enemy.y < 240 ? enemy.box() : undefined
+        enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : undefined
         if (enemy.collisionBox && player && !player.isFrozen && evenContactFrame) {
           this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox))
         }
@@ -3266,10 +3266,9 @@ export class EnemySystem {
         // SprObjectOffscrChk erases on Y page two before the remaining normal-enemy routines run.
         const erasedByBottomMask = enemy.y >= 0x100 && enemy.y < 0x200
         if (erasedByBottomMask) enemy.clearForBottomMask()
-        const boxInView = special ? sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240
-          : sprite.x >= 0 && sprite.x <= 240 && sprite.y < 240
+        const boxInView = sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240
         enemy.collisionBox = enemy.state !== 'defeated' && boxInView
-          ? (special ? clipEnemyBox(enemy.box(), screenLeftX) : enemy.box())
+          ? clipEnemyBox(enemy.box(), screenLeftX)
           : undefined
         // Direct slot-five dispatch checks terrain and enemy pairs before the master movement gate.
         if (special || !freezeSource?.isFrozen) {

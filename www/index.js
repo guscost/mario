@@ -6808,7 +6808,7 @@
             this.eraseSlot(slot);
             continue;
           }
-          enemy.collisionBox = enemy.koopaId === GreenKoopa ? x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : void 0 : x >= 0 && x <= 240 && enemy.y >= 0 && enemy.y < 240 ? koopaBox(enemy.x, enemy.y) : void 0;
+          enemy.collisionBox = enemy.koopaId === GreenKoopa ? x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : void 0 : x >= -7 && x <= 247 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(koopaBox(enemy.x, enemy.y), screenLeftX) : void 0;
           if (bouncing && !frozen) enemy.checkBackground(this.blocks);
           let koopa;
           if (!frozen && enemy.collisionBox) {
@@ -6850,7 +6850,7 @@
             }
           }
           this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl);
-          enemy.collisionBox = !enemy.defeated && x >= 0 && x <= 240 && enemy.y < 240 ? enemy.box() : void 0;
+          enemy.collisionBox = !enemy.defeated && x >= -7 && x <= 247 && enemy.y < 240 ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
           if (enemy.collisionBox && player && !player.isFrozen && evenContactFrame) {
             this.checkHazardContact(enemy, player, player.overlapsBox(enemy.collisionBox));
           }
@@ -6883,8 +6883,8 @@
           this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl);
           const erasedByBottomMask = enemy.y >= 256 && enemy.y < 512;
           if (erasedByBottomMask) enemy.clearForBottomMask();
-          const boxInView = special ? sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240 : sprite.x >= 0 && sprite.x <= 240 && sprite.y < 240;
-          enemy.collisionBox = enemy.state !== "defeated" && boxInView ? special ? clipEnemyBox(enemy.box(), screenLeftX) : enemy.box() : void 0;
+          const boxInView = sprite.x >= -7 && sprite.x <= 247 && enemy.y >= -15 && enemy.y < 240;
+          enemy.collisionBox = enemy.state !== "defeated" && boxInView ? clipEnemyBox(enemy.box(), screenLeftX) : void 0;
           if (special || !freezeSource?.isFrozen) {
             const beforeTerrainY = enemy.y;
             const backgroundHit = enemy.state !== "defeated" ? enemy.checkBackground(this.blocks, areaPlayer?.x, special && this.areaType === AreaType.Water) : void 0;
@@ -10283,9 +10283,11 @@
         else if (this.enemies.castleFlagSlot === 5) {
           powerUp.syncAliasedPosition({ x: this.enemies.castleFlagWorldX, y: this.castleFlagY ?? 144 });
         }
+        const wasOccupied = powerUp.occupied;
         this.enemies.recordPowerUpRelativeX(
           powerUp.step(phase, this.scrollX, this.player.isFrozen, this.player.x, this.enemySpriteOffsets[5])
         );
+        if (wasOccupied && !powerUp.occupied) this.enemies.clearFrenzyTimer();
       }
       const collected = scriptedMovement ? void 0 : powerUp.collect(phase, this.scrollX, this.player);
       if (collected !== void 0) {
