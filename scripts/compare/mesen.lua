@@ -10,9 +10,9 @@ local function hex(v) return string.format("%02x", v) end
 out:write("frame,operMode,operTask,frameCounter,interval,prng,world,area,level,lives,score,coins,time,playerX,playerY,playerXSpeed,playerYSpeed,playerXMF,playerYMF,scrollX,scroll32,enemy0X,enemy0Y,enemy0Speed,enemy0State,enemy0Id,enemy1X,enemy1Y,enemy1Speed,enemy1State,enemy1Id,enemy2X,enemy2Y,enemy2Speed,enemy2State,enemy2Id,enemy3X,enemy3Y,enemy3Speed,enemy3State,enemy3Id,enemy4X,enemy4Y,enemy4Speed,enemy4State,enemy4Id,enemy5X,enemy5Y,enemy5Speed,enemy5State,enemy5Id\n")
 local frame = 0
 local function dump()
-  local px = r16(0x86) + r(0x6d) * 256
+  local px = r(0x86) + r(0x6d) * 256
   local py = r(0xce) + r(0xb5) * 256
-  local scroll = r16(0x73f) + r(0x73d) * 256
+  local scroll = r(0x73f) + r(0x73d) * 256
   local score = r(0x7dd) * 10000 + r(0x7de) * 1000 + r(0x7df) * 100 + r(0x7e0) * 10 + r(0x7e1)
   local coins = r(0x75e)
   local time = r(0x7f8) * 100 + r(0x7f9) * 10 + r(0x7fa)

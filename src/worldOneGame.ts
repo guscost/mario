@@ -1375,6 +1375,7 @@ export class WorldOneGame {
   private uploadedPlayfield: PlayfieldView | undefined = 'full'
   private outgoingPlayfieldDisplay?: { attempt: AreaAttempt; hud: StatusBarValues; uploadPending: boolean }
   private areaInitializationSilencePending = false
+  private areaInitDelay = 0
   private areaInitializedSinceStep = false
   private nmiOverranSinceStep = false
   private areaPreload?: 'pending' | 'loading'
@@ -1754,8 +1755,12 @@ export class WorldOneGame {
         else this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS
       }
       if (this.areaInitializationSilencePending) {
-        this.areaInitializationSilencePending = false
-        return this.initializeAreaTiming()
+        if (this.areaInitDelay > 0) {
+          this.areaInitDelay--
+        } else {
+          this.areaInitializationSilencePending = false
+          return this.initializeAreaTiming()
+        }
       }
     } else if (this.screen === 'title') {
       if ((this.frameCounter & 7) === 0) {
@@ -2154,6 +2159,8 @@ export class WorldOneGame {
       this.pauseTimer = 0
       this.pauseStartGuard = false
       this.areaInitializationSilencePending = true
+      // StartGame + two GameMode task-0 frames precede InitializeArea on hardware.
+      this.areaInitDelay = 2
       this.onscreenSave = createPlayerSave(request.worldNumber, request.areaNumber)
       this.offscreenSave = createPlayerSave(request.worldNumber, request.areaNumber)
       this._currentPlayer = 0

@@ -17,7 +17,7 @@ async function main(): Promise<void> {
   const game = new WorldOneGame(resolveAreaData(0, 0))
   game.preparePowerOnTitle()
   const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
-  const player = new MoviePlayer(movie)
+  const player = new MoviePlayer(movie, { areaInitLagFrames: 0 })
   const operMode = (screen: WorldOneGame['screen']): number =>
     screen === 'title' ? 0 : screen === 'playing' || screen === 'areaTransition' ? 1 : screen === 'gameOver' ? 3 : 2
   const lines: string[] = ['frame,operMode,operTask,frameCounter,interval,prng,world,area,level,lives,score,coins,time,playerX,playerY,playerXSpeed,playerYSpeed,playerXMF,playerYMF,scrollX,scroll32,enemy0X,enemy0Y,enemy0Speed,enemy0State,enemy0Id,enemy1X,enemy1Y,enemy1Speed,enemy1State,enemy1Id,enemy2X,enemy2Y,enemy2Speed,enemy2State,enemy2Id,enemy3X,enemy3Y,enemy3Speed,enemy3State,enemy3Id,enemy4X,enemy4Y,enemy4Speed,enemy4State,enemy4Id,enemy5X,enemy5Y,enemy5Speed,enemy5State,enemy5Id']

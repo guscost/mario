@@ -1790,7 +1790,7 @@
   }
 
   // src/movie.ts
-  var POWER_ON_BOOT_FRAMES = 7;
+  var POWER_ON_BOOT_FRAMES = 6;
   function movieBootFrames(header) {
     let newPpu;
     let hasVersion = false;
@@ -10600,6 +10600,7 @@
       this.intermissionSetupTicks = 0;
       this.uploadedPlayfield = "full";
       this.areaInitializationSilencePending = false;
+      this.areaInitDelay = 0;
       this.areaInitializedSinceStep = false;
       this.nmiOverranSinceStep = false;
       this.postPreloadScreenTicks = 0;
@@ -10913,8 +10914,12 @@
           else this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS;
         }
         if (this.areaInitializationSilencePending) {
-          this.areaInitializationSilencePending = false;
-          return this.initializeAreaTiming();
+          if (this.areaInitDelay > 0) {
+            this.areaInitDelay--;
+          } else {
+            this.areaInitializationSilencePending = false;
+            return this.initializeAreaTiming();
+          }
         }
       } else if (this.screen === "title") {
         if ((this.frameCounter & 7) === 0) {
@@ -11301,6 +11306,7 @@
         this.pauseTimer = 0;
         this.pauseStartGuard = false;
         this.areaInitializationSilencePending = true;
+        this.areaInitDelay = 2;
         this.onscreenSave = createPlayerSave(request.worldNumber, request.areaNumber);
         this.offscreenSave = createPlayerSave(request.worldNumber, request.areaNumber);
         this._currentPlayer = 0;
