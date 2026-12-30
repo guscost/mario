@@ -2907,13 +2907,16 @@ test('a setup-pass slot-five block hit uses the current X and keeps the staged p
 })
 
 test('a slot-five block stun can be kicked using its pre-stun box even at the clipped edges', () => {
-  for (const [screenX, contactPhase, kicks] of [
-    [13, 2, true], [-7, 2, true], [-8, 2, false], [253, 2, true], [255, 2, true], [256, 2, false], [13, 3, false],
+  for (const [screenX, contactPhase, big, kicks] of [
+    [13, 2, false, true], [-7, 2, false, true], [-8, 2, false, false],
+    [250, 2, false, true], [251, 2, false, false], [251, 2, true, true], [252, 2, true, false],
+    [13, 3, false, false],
   ] as const) {
     const game = new WorldOneGame({
       ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0x48, 0xae, 0xff),
     })
     const { attempt, attempt: { enemies, player, blockObjects: { powerUp } } } = game
+    if (big) player['big'] = true
     const x = 65 + screenX
     const blocks = attempt['parser'].blockBuffer
     const step = (playerX = 105, y = 160) => {
@@ -2927,19 +2930,11 @@ test('a slot-five block stun can be kicked using its pre-stun box even at the cl
     attempt.scrollX = 65
     attempt['scrollLocked'] = true
 
-    const contactX = screenX < 0 ? 65 : Math.min(308, x - 4)
-    if (screenX >= 254) {
-      player['big'] = true
-      player.x = 307
-      player.y = 133
-      player['controlCollisionBox'] = undefined
-      player['injuryControl'] = 0xc9
-      assert.equal(game.step()?.squareOne, kicks ? Sfx_EnemySmack : undefined)
-    } else {
-      assert.equal(step(contactX, 121)?.squareOne, kicks ? Sfx_EnemySmack : undefined)
-    }
-    const preStunBox = { left: Math.max(65, x + 2), top: 130, right: Math.min(320, x + 14), bottom: 142 }
-    assert.equal(player.overlapsBox(preStunBox), true)
+    const contactX = screenX < 0 ? 65 : Math.min(304, x - 4)
+    const contactY = big ? 134 : 121
+    assert.equal(step(contactX, contactY)?.squareOne, kicks ? Sfx_EnemySmack : undefined)
+    const preStunBox = { left: Math.max(65, Math.min(320, x + 2)), top: 130, right: Math.min(320, x + 14), bottom: 142 }
+    assert.equal(player.overlapsBox(preStunBox), screenX <= (big ? 251 : 250))
     assert.equal(player.overlapsBox({ ...preStunBox, top: 128, bottom: 140 }), false, 'the post-stun box would miss')
     assert.equal(blocks.getMetatile(column, 7), 0)
     const koopa = enemies['slots'][5]
@@ -2962,7 +2957,8 @@ test('a slot-five block stun can be kicked using its pre-stun box even at the cl
     const item = powerUp['item']
     assert.ok(item)
     if (kicks) {
-      assert.deepEqual([item.x, item.y, item.state, item.xSpeed], [x + direction * 6, 119, 0xc2, direction * 0x30])
+      assert.deepEqual([item.x, item.y, item.state, item.xSpeed],
+        [x + direction * (big ? 3 : 6), 119, big ? 0x82 : 0xc2, direction * 0x30])
       assert.deepEqual([powerUp.sprite?.x, powerUp.sprite?.y, powerUp.sprite?.behindBackground], [item.x, 127, false])
     }
     for (let elapsed = 2; elapsed <= 6; elapsed++) {
