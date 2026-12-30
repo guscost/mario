@@ -9147,7 +9147,7 @@
     }
   };
   var FireballSystem = class {
-    constructor(blocks, enemies) {
+    constructor(blocks, enemies, initialSlotStates) {
       this.blocks = blocks;
       this.enemies = enemies;
       this.slots = [new Fireball(), new Fireball()];
@@ -9155,6 +9155,23 @@
       this._spriteScrollX = 0;
       this.nextSlot = 0;
       this.previousBHeld = false;
+      if (initialSlotStates) {
+        for (let i = 0; i < 2; i++) {
+          const state = initialSlotStates[i];
+          if (state) {
+            this.slots[i].xPositionFraction = state.xPositionFraction;
+            this.slots[i].yPositionFraction = state.yPositionFraction;
+            this.slots[i].yMoveForce = state.yMoveForce;
+          }
+        }
+      }
+    }
+    getSlotStates() {
+      return this.slots.map((s) => ({
+        xPositionFraction: s.xPositionFraction,
+        yPositionFraction: s.yPositionFraction,
+        yMoveForce: s.yMoveForce
+      }));
     }
     get sprites() {
       return this.visible;
@@ -9508,7 +9525,8 @@
       timerReloadRequested = true,
       retry = false,
       runStandingEntrance = retry,
-      deferPreload = false
+      deferPreload = false,
+      fireballSlotStates
     } = {}) {
       this.area = area;
       this.worldNumber = worldNumber;
@@ -9782,7 +9800,7 @@
         },
         () => this.blockObjects.powerUp.takePendingScore()
       );
-      this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies);
+      this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates);
       if (!deferPreload) {
         this.columnStream.preload();
         this.upload();
@@ -10633,6 +10651,7 @@
       this.swappedForRetry = false;
       this.titleColorRotationIndex = 0;
       this._titlePalette3Color = ColorRotatePalette[0];
+      this.fireballSlotStates = [{ xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 }, { xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 }];
       this.checkpointArea = initialArea;
       this.attempt = new AreaAttempt(initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister);
     }
@@ -11347,9 +11366,11 @@
       return this.pendingArea = request;
     }
     startAttempt(area, page, hidden1UpAvailable, options = {}) {
+      this.fireballSlotStates = this.attempt.fireballs.getSlotStates();
       this.attempt = new AreaAttempt(area, page, hidden1UpAvailable, this.worldNumber, this.areaNumber, this.randomRegister, {
         levelNumber: this.levelNumber,
         primaryHardMode: this.attempt.primaryHardMode,
+        fireballSlotStates: this.fireballSlotStates,
         ...options
       });
     }

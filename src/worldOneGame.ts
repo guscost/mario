@@ -20,7 +20,7 @@ import {
   MarioThanksMessage, MushroomRetainerSaved, PrincessSaved1, PrincessSaved2, WorldSelectMessage1, WorldSelectMessage2,
 } from './constants/victoryMessages'
 import { EnemySystem, fireworkSpeeds, type FireworkState } from './enemies'
-import { FireballSystem } from './fireballs'
+import { FireballSystem, type FireballSlotState } from './fireballs'
 import { Flagpole, type FlagpoleSprite } from './flagpole'
 import type { GameAudio } from './gameAudio'
 import { writeWarpZone } from './gameText'
@@ -95,6 +95,7 @@ interface AttemptOptions {
   retry?: boolean
   runStandingEntrance?: boolean
   deferPreload?: boolean
+  fireballSlotStates?: FireballSlotState[]
 }
 
 type PlayerArtwork = Pick<MarioPlayer,
@@ -238,7 +239,8 @@ class AreaAttempt {
     readonly area: ResolvedAreaData, startPage: number, hidden1UpAvailable: boolean,
     private readonly worldNumber: number, areaNumber: number, randomRegister: Uint8Array,
     { levelNumber = Level1, primaryHardMode = false, form = 'small', arrival, previousTime,
-      timerReloadRequested = true, retry = false, runStandingEntrance = retry, deferPreload = false }: AttemptOptions = {},
+      timerReloadRequested = true, retry = false, runStandingEntrance = retry, deferPreload = false,
+      fireballSlotStates }: AttemptOptions = {},
   ) {
     this.primaryHardMode = primaryHardMode
     this.secondaryHardMode = primaryHardMode || worldNumber > World5 || (worldNumber === World5 && levelNumber >= Level3)
@@ -423,7 +425,7 @@ class AreaAttempt {
       },
       () => this.blockObjects.powerUp.takePendingScore(),
     )
-    this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies)
+    this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates)
     if (!deferPreload) {
       this.columnStream.preload()
       this.upload()
@@ -1407,6 +1409,7 @@ export class WorldOneGame {
   private swappedForRetry = false
   private titleColorRotationIndex = 0
   private _titlePalette3Color: number = ColorRotatePalette[0]
+  private fireballSlotStates: FireballSlotState[] = [{ xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 }, { xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 }]
 
   constructor(
     private readonly initialArea: ResolvedAreaData,
@@ -2197,9 +2200,12 @@ export class WorldOneGame {
   private startAttempt(area: ResolvedAreaData, page: number, hidden1UpAvailable: boolean,
     options: Pick<AttemptOptions, 'retry' | 'previousTime' | 'deferPreload'> = {},
   ): void {
+    // Preserve fireball slot fractional motion bytes across area transitions
+    this.fireballSlotStates = this.attempt.fireballs.getSlotStates()
     this.attempt = new AreaAttempt(area, page, hidden1UpAvailable, this.worldNumber, this.areaNumber, this.randomRegister, {
       levelNumber: this.levelNumber,
       primaryHardMode: this.attempt.primaryHardMode,
+      fireballSlotStates: this.fireballSlotStates,
       ...options,
     })
   }

@@ -74,6 +74,12 @@ class Fireball {
   }
 }
 
+export interface FireballSlotState {
+  xPositionFraction: number
+  yPositionFraction: number
+  yMoveForce: number
+}
+
 export class FireballSystem {
   private readonly slots = [new Fireball(), new Fireball()]
   private readonly visible: FireballSprite[] = []
@@ -81,7 +87,30 @@ export class FireballSystem {
   private nextSlot = 0
   private previousBHeld = false
 
-  constructor(private readonly blocks: BlockBuffer, private readonly enemies?: Pick<EnemySystem, 'hitByFireball'>) {}
+  constructor(
+    private readonly blocks: BlockBuffer,
+    private readonly enemies?: Pick<EnemySystem, 'hitByFireball'>,
+    initialSlotStates?: readonly FireballSlotState[],
+  ) {
+    if (initialSlotStates) {
+      for (let i = 0; i < 2; i++) {
+        const state = initialSlotStates[i]
+        if (state) {
+          this.slots[i].xPositionFraction = state.xPositionFraction
+          this.slots[i].yPositionFraction = state.yPositionFraction
+          this.slots[i].yMoveForce = state.yMoveForce
+        }
+      }
+    }
+  }
+
+  getSlotStates(): FireballSlotState[] {
+    return this.slots.map(s => ({
+      xPositionFraction: s.xPositionFraction,
+      yPositionFraction: s.yPositionFraction,
+      yMoveForce: s.yMoveForce,
+    }))
+  }
 
   get sprites(): readonly FireballSprite[] {
     return this.visible
