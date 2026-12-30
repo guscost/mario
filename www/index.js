@@ -9694,6 +9694,8 @@
       this.victoryMessageTicks = 0;
       this.timerTicks = GAME_TIMER_TICKS;
       this.timerWroteThisStep = false;
+      this.colorWroteThisStep = false;
+      this.slotFivePowerUpCycles = 0;
       this.pipeChangeTicks = 0;
       this.savedScrollDisplacement = 0;
       this.platformDisplacement = 0;
@@ -9961,16 +9963,21 @@
      * (29,780.5 CPU cycles/frame minus ~5,960 cycles for VBlank + Sprite-0 wait at scanline 31).
      */
     get estimatedNmiOverran() {
+      if (this.castleEndTask !== void 0 || this.pipeTransitionComplete || this.cloudExitComplete || this.axeContactFrame || this.castleExitDrawHeld) {
+        return false;
+      }
+      const playerControlCycles = (this.player.isCrouching && this.player.xSpeed === 0 ? 2950 : 3180) + (this.blockObjects.hitThisStep !== void 0 ? 2e3 : 0);
+      const fireballCycles = this.fireballs.estimatedCycles + (this.airBubbles !== void 0 ? 450 : 0);
+      const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles;
+      const playerGfxCycles = this.player.throwingRows !== 0 ? 1820 : 1320;
+      const blockCycles = 112 + (this.blockObjects.hasActiveBlock ? 1320 : 0) + this.blockObjects.activeShatteredCount * 1300 + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === void 0 ? 290 : 0);
+      const miscCycles = this.blockObjects.miscObjects.estimatedCycles;
+      const cannonCycles = this.enemies.estimatedCannonCycles;
+      const timerCycles = 111 + (this.timerWroteThisStep ? 297 : 0) + (this.colorWroteThisStep ? 200 : 0);
       const task = this.columnStream.lastStepTask;
-      if (task === void 0) return false;
-      const scr = this.scrollX;
-      const shortFirebars = this.enemies.shortFirebars.filter((b) => b.x > scr && b.x < scr + 256).length;
-      const longFirebars = this.enemies.longFirebars.filter((b) => b.x > scr && b.x < scr + 256).length;
-      if (shortFirebars + longFirebars === 0) return false;
-      const podoboos = this.enemies.podoboos.filter((p) => p.y < 240).length;
-      const taskCycles = task === 7 || task === 3 ? 2500 : task === 6 || task === 2 ? 2480 : task === 5 || task === 1 ? 2120 : task === 0 ? 580 : 100;
-      const cycles = 11450 + shortFirebars * 1600 + longFirebars * 3e3 + podoboos * 1950 + (this.blockObjects.powerUp.occupied ? 850 : 0) + (this.blockObjects.hasActiveBlock ? 300 : 0) + (this.blockObjects.wroteBlockTileThisStep ? 280 : 0) + (this.timerWroteThisStep ? 250 : 0) + taskCycles;
-      return cycles > 23820;
+      const parserCycles = task === 7 || task === 3 ? 2500 : task === 6 || task === 2 || task === 5 || task === 1 ? 2155 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
+      const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles;
+      return total >= 23815;
     }
     get awaitingEntranceSetup() {
       return this.entranceSetupPending;
@@ -10189,6 +10196,8 @@
       this.preWhirlpoolY = void 0;
       this.postDrawHitArtwork = void 0;
       this.timerWroteThisStep = false;
+      this.colorWroteThisStep = false;
+      this.slotFivePowerUpCycles = 0;
       this.player.setArtworkFrame(phase);
       const entranceSetup = this.entranceSetupPending;
       const previousUpload = this.entranceSpriteUploadPending;
@@ -10413,6 +10422,7 @@
         if (this.enemies.castleFlagAt(slot)) this.nextCastleFlagSprites.push(draw);
       }
       if (!this.enemies.ordinaryPowerUpDispatched) {
+        if (powerUp.occupied) this.slotFivePowerUpCycles = (powerUp.state ?? 0) < 128 ? 1360 : 1500;
         const position = this.enemies.slotFiveSpringOrVinePosition;
         if (position) powerUp.syncAliasedPosition(position);
         else if (this.enemies.castleFlagSlot === 5) {
@@ -10475,6 +10485,7 @@
         this.stageTransitionContact(transitionContactDraw, "throw");
       }
       if ((phase & 7) === 0 && this.vramBuffer1.tryAddColorWrite()) {
+        this.colorWroteThisStep = true;
         this.pendingBackgroundColor = ColorRotatePalette[this.colorRotationIndex];
         this.colorRotationIndex = (this.colorRotationIndex + 1) % ColorRotatePalette.length;
       }

@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   let mismatches = 0
   const perField = new Map<string, number>()
   const firstByField = new Map<string, number>()
-  const maxFrame = Number(process.argv[2] ?? 67117)
+  const maxFrame = Number(process.argv[2] ?? 72300)
 
   while (!player.finished && player.frameIndex <= maxFrame) {
     const result = player.step(game, audio)
@@ -100,16 +100,16 @@ async function main(): Promise<void> {
       area: game.currentAreaNumber,
       frameCounter: game.frameCounterValue,
       intervalTimerControl: game.intervalControlValue,
-      playerX: p.x,
+      playerX: p.x & 0xffff,
       playerYHigh: (p.y < 0 ? 0 : 1 + (p.y >> 8)) & 0xff,
       playerY: p.y & 0xff,
       playerState: p.state,
       playerXSpeed: p.xSpeed,
       playerYSpeed: p.ySpeed,
-      playerStatus: statusOf(p.form),
+      playerStatus: p.isGrowingFromMushroom ? 1 : statusOf(p.form),
       lives: game.lives - 1,
       coins: game.coins,
-      screenLeftX: game.attempt.scrollX,
+      screenLeftX: game.attempt.scrollX & 0xffff,
       prng: game.randomRegisterHex,
     }
 
