@@ -6,11 +6,11 @@ import type { WorldOneGame } from './worldOneGame'
 export type MovieFrame = Bk2Frame
 export type Movie = Bk2Movie
 
-const POWER_ON_BOOT_FRAMES = 6
+const POWER_ON_BOOT_FRAMES = 7
 
 /**
  * Number of PPU frames before the first ScreenRoutines NMI after NES power-on.
- * Real NES / Mesen / BizHawk NesHawk / FCEUX NewPPU run 6 frames (VBlank1, VBlank2,
+ * Real NES / Mesen / BizHawk NesHawk / FCEUX NewPPU run 7 frames (VBlank1, VBlank2,
  * InitializeMemory, RNG seed, initial NMI + 2 InitializeGame/InitializeArea lag frames).
  * FCEUX Old PPU (FM2 NewPPU 0 or legacy FM2 without NewPPU) adds 1 extra boot frame.
  */
@@ -31,7 +31,7 @@ export function movieBootFrames(header: Record<string, string>): number {
 }
 
 export interface MoviePlaybackOptions {
-  /** Explicit power-on boot frame count; omit for header auto-detection (6 NesHawk/NewPPU, 7 FCEUX Old PPU). */
+  /** Explicit power-on boot frame count; omit for header auto-detection (7 NesHawk/NewPPU, 8 FCEUX Old PPU). */
   bootFrames?: number
   /** Dropped NMI lag frames after each InitializeArea RAM clear. Hardware default: 1. */
   areaInitLagFrames?: number
