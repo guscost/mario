@@ -101,11 +101,22 @@ export function applyBackgroundPalette3Rotation(
   }
 }
 
+/** Precomputed [r, g, b] triples for every NES palette index (0-63). */
+export const NES_PALETTE_RGB: readonly (readonly [number, number, number])[] = nesPalette.map(hex => [
+  parseInt(hex.slice(1, 3), 16),
+  parseInt(hex.slice(3, 5), 16),
+  parseInt(hex.slice(5, 7), 16),
+])
+
+/** Also map canvas rgb strings for every NES palette index (0-63). */
+export const NES_PALETTE_STRING: readonly string[] = NES_PALETTE_RGB.map(([r,g,b]) => `rgb(${r},${g},${b})`)
+
 /** Converts an NES palette index (0-63) into an [r, g, b] triple. */
 export function paletteColorToRGB(colorIndex: number): [number, number, number] {
-  const hex = nesPalette[colorIndex]
-  const r = parseInt(hex.slice(1, 3), 16)
-  const g = parseInt(hex.slice(3, 5), 16)
-  const b = parseInt(hex.slice(5, 7), 16)
-  return [r, g, b]
+  return [...NES_PALETTE_RGB[colorIndex]]
+}
+
+/** Converts an NES palette index (0-63) into a canvas rgb string. */
+export function paletteColorToString(colorIndex: number): string {
+  return NES_PALETTE_STRING[colorIndex]
 }

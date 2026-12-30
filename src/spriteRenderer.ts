@@ -27,7 +27,7 @@ import type { FireballSprite } from './fireballs'
 import type { FlagpoleSprite } from './flagpole'
 import type { PlayerPose } from './player'
 import type { ScorePopupSprite } from './scorePopup'
-import { paletteColorToRGB } from './paletteModel'
+import { paletteColorToString } from './paletteModel'
 
 export interface SpritePalettes {
   sprite: number[][]
@@ -176,8 +176,7 @@ function drawTile(
       const colorIndex = pixels[srcPy * 8 + srcPx]
       if (colorIndex === 0) continue // transparent
       if (occluded?.(screenX + px, screenY + py)) continue
-      const [r, g, b] = paletteColorToRGB(palette[colorIndex])
-      ctx.fillStyle = `rgb(${r},${g},${b})`
+      ctx.fillStyle = paletteColorToString(palette[colorIndex])
       ctx.fillRect(screenX + px, screenY + py, 1, 1)
     }
   }

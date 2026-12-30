@@ -1242,12 +1242,17 @@
       palettes.bg[3][3] = Palette3Data[off + 3];
     }
   }
+  var NES_PALETTE_RGB = nesPalette.map((hex) => [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16)
+  ]);
+  var NES_PALETTE_STRING = NES_PALETTE_RGB.map(([r, g, b]) => `rgb(${r},${g},${b})`);
   function paletteColorToRGB(colorIndex) {
-    const hex = nesPalette[colorIndex];
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    return [r, g, b];
+    return [...NES_PALETTE_RGB[colorIndex]];
+  }
+  function paletteColorToString(colorIndex) {
+    return NES_PALETTE_STRING[colorIndex];
   }
 
   // src/backgroundRenderer.ts
@@ -11628,8 +11633,7 @@
         const colorIndex = pixels[srcPy * 8 + srcPx];
         if (colorIndex === 0) continue;
         if (occluded?.(screenX + px, screenY + py)) continue;
-        const [r, g, b] = paletteColorToRGB(palette[colorIndex]);
-        ctx2.fillStyle = `rgb(${r},${g},${b})`;
+        ctx2.fillStyle = paletteColorToString(palette[colorIndex]);
         ctx2.fillRect(screenX + px, screenY + py, 1, 1);
       }
     }
