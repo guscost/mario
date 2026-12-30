@@ -108,6 +108,7 @@ export class BlockObjects {
   private _coins = 0
   private _score = 0
   private _wroteBlockTileThisStep = false
+  private _hitThisStep: 'bumped' | 'shattered' | undefined
   private squareTwoCue?: SquareTwoCue
   private noiseCue?: NoiseCue
 
@@ -139,6 +140,14 @@ export class BlockObjects {
 
   get wroteBlockTileThisStep(): boolean {
     return this._wroteBlockTileThisStep
+  }
+
+  get hitThisStep(): 'bumped' | 'shattered' | undefined {
+    return this._hitThisStep
+  }
+
+  get activeShatteredCount(): number {
+    return Number(this.shatteredBricks[0] !== undefined) + Number(this.shatteredBricks[1] !== undefined)
   }
 
   takeSquareTwoCue(): SquareTwoCue | undefined {
@@ -216,7 +225,7 @@ export class BlockObjects {
       this.noiseCue = Sfx_BrickShatter
       this._score += 50
       this.vramBuffer1?.addScoreAndCoinWrite()
-      return 'shattered'
+      return (this._hitThisStep = 'shattered')
     }
 
     this.shatteredBricks[slot] = undefined
@@ -231,7 +240,7 @@ export class BlockObjects {
       this.powerUp.spawn(x, y, starBlock ? 'star' : extraLifeBlock ? 'extraLife' : big ? 'flower' : 'mushroom')
       this.queueSquareTwoCue(Sfx_GrowPowerUp)
     }
-    return 'bumped'
+    return (this._hitThisStep = 'bumped')
   }
 
   tryCollectCoin(column: number, row: number): boolean {
@@ -289,6 +298,7 @@ export class BlockObjects {
 
   tickTimers(frozen: boolean, sharedIntervalTick?: boolean): boolean {
     this._wroteBlockTileThisStep = false
+    this._hitThisStep = undefined
     if (frozen) return false
     if (this.cooldown > 0) this.cooldown--
     if (sharedIntervalTick === undefined) {

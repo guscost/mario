@@ -67,6 +67,11 @@ export function boxesOverlap(first: CollisionBox, second: CollisionBox, byteY = 
   return firstBottom >= secondTop || (firstTop < secondBottom ? secondBottom < secondTop : firstBottom < firstTop)
 }
 
+export function playerInVerticalContactRange(y: number): boolean {
+  // CheckPlayerVertical rejects Y >= $d0 on page 1 and Y <= -$20 on page 0.
+  return y >= -31 && y < 0xd0
+}
+
 function blocksMovement(metatile: number): boolean {
   return metatile !== 0
     && !isClimbableMetatile(metatile)
@@ -460,25 +465,25 @@ export class MarioPlayer {
   }
 
   overlapsBox(box: CollisionBox, byteY = false): boolean {
-    if (this.state === PlayerState.Climbing || this.y < 0 || this.y >= 0xd0) return false
+    if (this.state === PlayerState.Climbing || !playerInVerticalContactRange(this.y)) return false
     const playerBox = this.controlCollisionBox && this.x === this.postStepX && this.y === this.postStepY
       ? this.controlCollisionBox : this.collisionBox
-    return boxesOverlap(box, playerBox, byteY)
+    return boxesOverlap(box, playerBox, byteY || this.y < 0)
   }
 
   checkPlatformContact(box: CollisionBox): 'miss' | 'contact' | 'landing' {
-    if (this.state === PlayerState.Climbing || this.y < 0 || this.y >= 0xd0) return 'miss'
-    const { left, right, top, bottom } = this.collisionBox
-    if (left > box.right || right < box.left) return 'miss'
+    if (this.state === PlayerState.Climbing || !playerInVerticalContactRange(this.y)) return 'miss'
+    const playerBox = this.collisionBox
+    if (!boxesOverlap(box, playerBox, true)) return 'miss'
+    const { left, right, top, bottom } = playerBox
     const platformBottom = box.bottom & 0xff
-    if (platformBottom < box.top ? bottom < box.top && top > platformBottom
-      : bottom < box.top || top > platformBottom) return 'miss'
 
     if (this.ySpeed < 0 && ((platformBottom - top) & 0xff) < 4) this.ySpeed = 1
     if (this.ySpeed >= 0 && ((bottom - box.top) & 0xff) < 6) return 'landing'
 
-    if (right - box.left < 8) this.impedeMovement(Right_Dir)
-    else if (box.right - left < 8) this.impedeMovement(Left_Dir)
+    if (((right - box.left) & 0xff) < 8) this.impedeMovement(Right_Dir)
+    // PlatformSideCollisions clears carry before subtracting UL_XPos, borrowing 1.
+    else if (((box.right - left - 1) & 0xff) < 9) this.impedeMovement(Left_Dir)
     return 'contact'
   }
 

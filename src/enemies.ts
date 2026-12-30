@@ -27,7 +27,7 @@ import { blocksEnemy } from './metatileResolver'
 import type { HammerOwner, MiscObjects } from './miscObjects'
 import type { Nametable } from './nametableModel'
 import { imposeGravity, moveHorizontalPatrol, moveObjectHorizontally, moveObjectVertically, moveVerticalPatrol, signedByte } from './objectMotion'
-import { boxesOverlap, PlayerState, type CollisionBox, type MarioPlayer } from './player'
+import { boxesOverlap, playerInVerticalContactRange, PlayerState, type CollisionBox, type MarioPlayer } from './player'
 import type { ActiveSlotKoopa, AliasedPowerUpContact, PowerUpMotion, PowerUpTakeover, RearmedSlotPosition, RetainedPowerUpMotion, RetainedSlotKoopa } from './powerUps'
 import { advanceRandomRegister, createRandomRegister } from './randomRegister'
 import { ENEMY_POINTS, EXTRA_LIFE_CODE, FloatingScore, KICK_POINTS, type ScorePopupSprite } from './scorePopup'
@@ -114,10 +114,6 @@ interface EnemySprite {
 
 function savedEnemyBoxInView(screenX: number, y: number): boolean {
   return screenX >= -7 && screenX <= 255 && y >= -15 && y < 0xf0
-}
-
-function playerInVerticalContactRange(player: MarioPlayer): boolean {
-  return player.y >= 0 && player.y < 0xd0
 }
 
 function nearFirebarPoint(a: number, b: number): boolean {
@@ -228,6 +224,22 @@ class NormalEnemy {
     enemy.yMoveForce = residue?.yMoveForce ?? 0
     enemy.yPositionFraction = residue?.yPositionFraction ?? 0
     enemy.retainedDirection = residue?.movingDirection ?? 0
+    return enemy
+  }
+
+  static fromDemotedSpiny(id: typeof GreenKoopa | typeof DemotedRedKoopa, spiny: SpinyEnemy, walkingSpeed: number): NormalEnemy {
+    const enemy = new NormalEnemy(id, spiny.x, spiny.y, walkingSpeed, true, spiny.boundBoxControl)
+    enemy.state = 'knocked'
+    enemy.xSpeed = spiny.xSpeed
+    enemy.xPositionFraction = spiny.xPositionFraction
+    enemy.ySpeed = spiny.ySpeed
+    enemy.yMoveForce = spiny.yMoveForce
+    enemy.yPositionFraction = spiny.yPositionFraction
+    enemy.playerContact = spiny.playerContact
+    enemy.enemyContacts = spiny.enemyContacts
+    enemy.screenX = spiny.screenX
+    enemy.scorePopup = spiny.scorePopup
+    enemy.collisionBox = spiny.collisionBox
     return enemy
   }
 
@@ -428,7 +440,7 @@ class NormalEnemy {
     }
     const retainedKoopa = this.retainedDirection !== undefined
     // The score setup leaves the projected X byte in A before the stun compares it.
-    if (retainedKoopa) this.id = stunDemotionId(this.screenX & 0xff) ?? this.id
+    this.id = stunDemotionId(this.screenX & 0xff) ?? this.id
     this.launchFromBlock(playerX, retainedKoopa && underwater ? -1 : -3)
   }
 
@@ -1576,6 +1588,8 @@ export class EnemySystem {
   private noiseCue?: NoiseCue
   private _score = 0
   private _extraLives = 0
+  private _estimatedEnemyCycles = 0
+  private _estimatedCannonCycles = 141
 
   constructor(
     data: Uint8Array, private readonly blocks: BlockBuffer, private readonly worldNumber: number = World1,
@@ -1620,6 +1634,14 @@ export class EnemySystem {
     this.randomBits = sharedRandomRegister ?? createRandomRegister()
     this.stream = new EnemyDataStream(data)
     this.largePlatformBoxControl = areaType === AreaType.Castle || secondaryHardMode ? 5 : 6
+  }
+
+  get estimatedEnemyCycles(): number {
+    return this._estimatedEnemyCycles
+  }
+
+  get estimatedCannonCycles(): number {
+    return this._estimatedCannonCycles
   }
 
   get sprites(): readonly EnemySprite[] {
@@ -2041,11 +2063,17 @@ export class EnemySystem {
     screenLeftX: number, player: MarioPlayer, timersRunning: boolean, playerControl: boolean, phase = this.frame,
     spriteOffsets?: Uint8Array,
   ): void {
-    if (this.areaType === AreaType.Water) return
+    if (this.areaType === AreaType.Water) {
+      this._estimatedCannonCycles = 15
+      return
+    }
+    let cycles = 141
     for (let slot = 2; slot >= 0; slot--) {
       const enemy = this.slots[slot]
       if (enemy instanceof BulletBillEnemy && enemy.fromCannon) {
+        const prevLaunched = enemy.launched
         this.stepCannonBill(enemy, slot, screenLeftX, player, timersRunning, playerControl, phase, spriteOffsets?.[slot])
+        cycles += this.slots[slot] === enemy ? (prevLaunched ? 2050 : 2100) : 250
       } else if (enemy === undefined) {
         const index = this.randomBits[slot + 1] & (this.secondaryHardMode ? 7 : 15)
         const cannon = this.cannons[index]
@@ -2054,9 +2082,11 @@ export class EnemySystem {
         else if (!player.isFrozen) {
           cannon.timer = 0x0e
           this.spawnBill(slot, cannon.x, (cannon.y - 8) & 0xff, 'cannon')
+          cycles += 120
         }
       }
     }
+    this._estimatedCannonCycles = cycles
   }
 
   private stepCannonBill(
@@ -2278,7 +2308,7 @@ export class EnemySystem {
     this.fireballBoxMasked[slot] = Number(masked)
     const base = masked ? MASKED_ENEMY_BOX : clipEnemyBox(retainedEnemyBox(relativeX, lift.y, 4), 0)
     this.savedFireballBoxes[slot] = base
-    if (!player || player.isFrozen || player.y < 0 || player.y >= 0xd0 || masked || relativeX >= 240) return
+    if (!player || player.isFrozen || !playerInVerticalContactRange(player.y) || masked || relativeX >= 240) return
     const playerBox = clipEnemyBox(player.collisionBox, screenLeftX)
     playerBox.left -= screenLeftX
     playerBox.right -= screenLeftX
@@ -2515,7 +2545,9 @@ export class EnemySystem {
       }
       else this.unreservedBowserRears.delete(slot)
     }
+    let enemyCycles = 100
     for (let slot = 0; slot < slotLimit; finishSlot(slot++)) {
+      enemyCycles += this.estimateSlotCycles(slot, screenLeftX, evenContactFrame, canLoadEnemies)
       const ownOffset = spriteOffsets?.[slot]
       const special = slot === ORDINARY_ENEMY_SLOTS
       if (special && this.slots[slot] === undefined && this.externalSpecialSlotActive
@@ -2843,14 +2875,33 @@ export class EnemySystem {
         const box = enemy.collisionBox = !defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240
           ? clipEnemyBox(retainedEnemyBox(enemy.x, enemy.y, enemy.boundBoxControl), screenLeftX) : undefined
         if (!frozen) {
+          let active: SpinyEnemy | NormalEnemy = enemy
           if (enemy.checkBackground(this.blocks, phase, areaPlayer?.x ?? enemy.x, this.areaType === AreaType.Water)) {
             this.queuePoints(enemy, 1, enemy.y + 2)
+            // SetupFloateyNumber leaves Enemy_Rel_XPos in A before ChkToStunEnemies runs.
+            const demotedId = stunDemotionId(enemy.screenX & 0xff)
+            if (demotedId !== undefined) {
+              const koopa = NormalEnemy.fromDemotedSpiny(demotedId, enemy, this.normalWalkingSpeed)
+              this.slots[slot] = koopa
+              active = koopa
+            }
           }
           if (box) {
-            this.checkEnemyContacts(slot, enemy, box, areaPlayer?.x, phase)
-            if (evenContactFrame && player) this.checkSpinyContact(enemy, box, player)
+            this.checkEnemyContacts(slot, active, box, areaPlayer?.x, phase)
+            if (evenContactFrame && player) {
+              if (active instanceof NormalEnemy) this.checkPlayerContact(active, box, player, false)
+              else this.checkSpinyContact(active, box, player)
+            }
           }
-          if (!areaPlayer?.isFrozen) enemy.move(phase, this.normalWalkingSpeed)
+          if (!areaPlayer?.isFrozen) {
+            if (active instanceof NormalEnemy) active.move(phase)
+            else active.move(phase, this.normalWalkingSpeed)
+          }
+          if (active instanceof NormalEnemy) {
+            if (outsideOrdinaryBounds(active.x, 0x49)) this.eraseSlot(slot)
+            else this.composeNormalEnemyScore(slot, active, ownOffset, popupAlternateOffset)
+            continue
+          }
         }
         if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot)
         else this.composeScorePopup(enemy, ownOffset, linked)
@@ -3089,7 +3140,7 @@ export class EnemySystem {
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
         enemy.collisionBox = enemy.defeated ? undefined : enemy.box(screenLeftX)
         const box = enemy.collisionBox
-        if (box && player && !player.isFrozen && evenContactFrame && playerInVerticalContactRange(player)) {
+        if (box && player && !player.isFrozen && evenContactFrame && playerInVerticalContactRange(player.y)) {
           this.checkHazardContact(enemy, player, boxesOverlap(box, player.collisionBoxForLateContact(screenLeftX), true))
         }
         if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot)
@@ -3534,7 +3585,54 @@ export class EnemySystem {
         }
       }
     }
+    this._estimatedEnemyCycles = enemyCycles
     return platformDisplacement
+  }
+
+  private estimateSlotCycles(slot: number, screenLeftX: number, evenContactFrame: boolean, canLoadEnemies: boolean): number {
+    const enemy = this.slots[slot]
+    if (enemy === undefined) return slot === ORDINARY_ENEMY_SLOTS ? 90 : canLoadEnemies ? 210 : 60
+    if (enemy instanceof BowserEnemy) {
+      if (slot !== enemy.frontSlot) return 60
+      return enemy.disguise !== undefined ? 1800 : evenContactFrame ? 3490 : 3180
+    }
+    if (enemy instanceof OccupiedBowserRear) {
+      return enemy.disguise !== undefined ? 1800 : evenContactFrame ? 3490 : 3180
+    }
+    if (enemy instanceof FirebarEnemy) {
+      if (slot === enemy.duplicateSlot) return 60
+      const x = enemy.x - screenLeftX
+      if (x < 1 || x > 255) return 580
+      return enemy.id === LongFirebar ? 6200 : 3395
+    }
+    if (enemy instanceof PipePlant) {
+      return enemy.defeated ? 1320 : enemy.ySpeed < 0 || enemy.frameTimer === 0 ? 1930 : 230
+    }
+    if (enemy instanceof PodobooEnemy) return 2180
+    if (enemy instanceof HammerBroEnemy) return 2850
+    if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? 117 : 2100
+    if (enemy instanceof LakituEnemy) return 2300
+    if (enemy instanceof SpinyEnemy) return 2700
+    if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return 2300
+    if (enemy instanceof ParatroopaEnemy) return 2750
+    if (enemy instanceof BalanceLift) return 2400
+    if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) return 2400
+    if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform
+      || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
+      return 2120
+    }
+    if (enemy instanceof Jumpspring) return 1400
+    if (enemy instanceof Vine) return 1500
+    if (enemy instanceof RetainerEnemy) return 1000
+    if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120
+    if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900
+    if (enemy === OrdinaryPowerUpSlot) return 1500
+    if (enemy instanceof NormalEnemy) {
+      if (enemy.state === 'defeated') return 2450
+      if (enemy.state === 'sliding') return 3100
+      return 2680 + (!evenContactFrame ? slot * 70 : 0)
+    }
+    return 200
   }
 
   private get normalWalkingSpeed(): number {
@@ -4401,7 +4499,7 @@ export class EnemySystem {
     }
     if (!savedEnemyBoxInView(contact.screenX, y)) return
     const box = contact.collisionBox = clipEnemyBox(retainedEnemyBox(x, y, 10), screenLeftX)
-    if (!player || player.isFrozen || !playerInVerticalContactRange(player)) return
+    if (!player || player.isFrozen || !playerInVerticalContactRange(player.y)) return
     if (!boxesOverlap(box, player.collisionBoxForLateContact(screenLeftX), true)) {
       contact.playerContact = false
     } else if (player.isStarInvincible) {

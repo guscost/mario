@@ -54,7 +54,7 @@ function hasOffscreenBits(x: number, y: number, rightLimit: number): boolean {
 }
 
 class Hammer {
-  private state = 0x10
+  state = 0x10
   private collisionBox?: CollisionBox
   private boxScreenLeftX = 0
   private playerContact = false
@@ -114,6 +114,11 @@ export class MiscObjects {
   private readonly visible: JumpingCoinSprite[] = []
   private readonly visibleHammers: HammerSprite[] = []
   private readonly stagedHammerOamWrites: number[] = []
+  private _estimatedCycles = 148
+
+  get estimatedCycles(): number {
+    return this._estimatedCycles
+  }
 
   get sprites(): readonly JumpingCoinSprite[] {
     return this.visible
@@ -144,12 +149,17 @@ export class MiscObjects {
     this.visible.length = 0
     this.visibleHammers.length = 0
     this.stagedHammerOamWrites.length = 0
+    let cycles = 148
+    const oddFrame = (frame & 1) !== 0
     for (let i = this.slots.length - 1; i >= 0; i--) {
       const object = this.slots[i]
       if (object === undefined) continue
       const oamOffset = spriteBases === undefined ? undefined : spriteBases[Math.floor(i / 3)] + (i % 3) * 8
       if (object instanceof Hammer) {
+        const airborne = object.state === 1
+        const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen
         const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player)
+        cycles += sprite === undefined ? 200 : airborne ? (checkHit ? 1230 : 1120) : 780
         // Contact reads the last misc object's bits before RunHSubs overwrites them.
         if (sprite !== undefined) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         // Offscreen retirement still writes both Y bytes.
@@ -161,12 +171,15 @@ export class MiscObjects {
         }
       } else if (!object.tick(frame, scrollAmount)) {
         this.slots[i] = undefined
+        cycles += 400
       } else {
         this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         const sprite: JumpingCoinSprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? (frame >> 1) & 3 : undefined }
         if (oamOffset !== undefined) sprite.oamOffset = oamOffset
         this.visible.push(sprite)
+        cycles += 915
       }
     }
+    this._estimatedCycles = cycles
   }
 }

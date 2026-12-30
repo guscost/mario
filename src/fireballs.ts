@@ -89,6 +89,7 @@ export class FireballSystem {
   private readonly slots = [new Fireball(), new Fireball()]
   private readonly visible: FireballSprite[] = []
   private _spriteScrollX = 0
+  private _estimatedCycles = 100
   private nextSlot = 0
   private previousBHeld = false
 
@@ -129,6 +130,10 @@ export class FireballSystem {
     return this.slots[1].y
   }
 
+  get estimatedCycles(): number {
+    return this._estimatedCycles
+  }
+
   hideSprites(): void {
     this.visible.length = 0
   }
@@ -146,26 +151,37 @@ export class FireballSystem {
     }
     this.hideSprites()
     // Non-fiery Mario skips both slot updates; no fireball sprites are composed this tick.
-    if (!player.isFiery) return
+    if (!player.isFiery) {
+      this._estimatedCycles = 100
+      return
+    }
 
+    let cycles = 320
     const slot = this.slots[this.nextSlot]
     if (bPressed && !player.isFrozen && !player.isCrouching
       && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 0x100 && slot.state === 0) {
       slot.launch(player)
       player.startFireballThrow()
       this.nextSlot ^= 1
+      cycles += 150
     }
 
+    const evenFrame = (frame & 1) === 0
     for (const [index, fireball] of this.slots.entries()) {
+      const prevState = fireball.state
       const sprite = fireball.step(this.blocks, scrollX, frame, player)
-      if (sprite?.kind === 'fireball' && fireball.state === 1 && (frame & 1) === 0
+      if (prevState >= 0x80) cycles += 450
+      else if (prevState === 1) cycles += evenFrame ? 1615 : 1075
+      if (sprite?.kind === 'fireball' && fireball.state === 1 && evenFrame
         && this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
         fireball.state = 0x80
+        cycles += 260
       }
       if (sprite !== undefined) {
         if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index]
         this.visible.push(sprite)
       }
     }
+    this._estimatedCycles = cycles
   }
 }

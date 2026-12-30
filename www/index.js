@@ -2029,6 +2029,9 @@
     if (firstTop > secondTop) return firstTop < secondBottom || firstBottom < firstTop && firstBottom >= secondTop;
     return firstBottom >= secondTop || (firstTop < secondBottom ? secondBottom < secondTop : firstBottom < firstTop);
   }
+  function playerInVerticalContactRange(y) {
+    return y >= -31 && y < 208;
+  }
   function blocksMovement(metatile) {
     return metatile !== 0 && !isClimbableMetatile(metatile) && metatile !== 95 && metatile !== 96 && !isCoinMetatile(metatile);
   }
@@ -2336,20 +2339,20 @@
       return scroll === 0 ? box : { ...box, left: box.left + scroll, right: box.right + scroll };
     }
     overlapsBox(box, byteY = false) {
-      if (this.state === PlayerState.Climbing || this.y < 0 || this.y >= 208) return false;
+      if (this.state === PlayerState.Climbing || !playerInVerticalContactRange(this.y)) return false;
       const playerBox = this.controlCollisionBox && this.x === this.postStepX && this.y === this.postStepY ? this.controlCollisionBox : this.collisionBox;
-      return boxesOverlap(box, playerBox, byteY);
+      return boxesOverlap(box, playerBox, byteY || this.y < 0);
     }
     checkPlatformContact(box) {
-      if (this.state === PlayerState.Climbing || this.y < 0 || this.y >= 208) return "miss";
-      const { left, right, top, bottom } = this.collisionBox;
-      if (left > box.right || right < box.left) return "miss";
+      if (this.state === PlayerState.Climbing || !playerInVerticalContactRange(this.y)) return "miss";
+      const playerBox = this.collisionBox;
+      if (!boxesOverlap(box, playerBox, true)) return "miss";
+      const { left, right, top, bottom } = playerBox;
       const platformBottom = box.bottom & 255;
-      if (platformBottom < box.top ? bottom < box.top && top > platformBottom : bottom < box.top || top > platformBottom) return "miss";
       if (this.ySpeed < 0 && (platformBottom - top & 255) < 4) this.ySpeed = 1;
       if (this.ySpeed >= 0 && (bottom - box.top & 255) < 6) return "landing";
-      if (right - box.left < 8) this.impedeMovement(Right_Dir);
-      else if (box.right - left < 8) this.impedeMovement(Left_Dir);
+      if ((right - box.left & 255) < 8) this.impedeMovement(Right_Dir);
+      else if ((box.right - left - 1 & 255) < 9) this.impedeMovement(Left_Dir);
       return "contact";
     }
     landOnPlatform(platformY) {
@@ -3947,6 +3950,10 @@
       this.visible = [];
       this.visibleHammers = [];
       this.stagedHammerOamWrites = [];
+      this._estimatedCycles = 148;
+    }
+    get estimatedCycles() {
+      return this._estimatedCycles;
     }
     get sprites() {
       return this.visible;
@@ -3971,12 +3978,17 @@
       this.visible.length = 0;
       this.visibleHammers.length = 0;
       this.stagedHammerOamWrites.length = 0;
+      let cycles = 148;
+      const oddFrame = (frame & 1) !== 0;
       for (let i = this.slots.length - 1; i >= 0; i--) {
         const object = this.slots[i];
         if (object === void 0) continue;
         const oamOffset = spriteBases === void 0 ? void 0 : spriteBases[Math.floor(i / 3)] + i % 3 * 8;
         if (object instanceof Hammer) {
+          const airborne = object.state === 1;
+          const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen;
           const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player);
+          cycles += sprite === void 0 ? 200 : airborne ? checkHit ? 1230 : 1120 : 780;
           if (sprite !== void 0) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           if (sprite !== void 0 && oamOffset !== void 0) this.stagedHammerOamWrites.push(oamOffset);
           if (sprite === false) this.slots[i] = void 0;
@@ -3986,13 +3998,16 @@
           }
         } else if (!object.tick(frame, scrollAmount)) {
           this.slots[i] = void 0;
+          cycles += 400;
         } else {
           this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           const sprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? frame >> 1 & 3 : void 0 };
           if (oamOffset !== void 0) sprite.oamOffset = oamOffset;
           this.visible.push(sprite);
+          cycles += 915;
         }
       }
+      this._estimatedCycles = cycles;
     }
   };
 
@@ -4155,9 +4170,6 @@
   function savedEnemyBoxInView(screenX, y) {
     return screenX >= -7 && screenX <= 255 && y >= -15 && y < 240;
   }
-  function playerInVerticalContactRange(player) {
-    return player.y >= 0 && player.y < 208;
-  }
   function nearFirebarPoint(a, b) {
     return Math.abs((a - b + 128 & 255) - 128) < 8;
   }
@@ -4231,6 +4243,21 @@
       enemy.yMoveForce = residue?.yMoveForce ?? 0;
       enemy.yPositionFraction = residue?.yPositionFraction ?? 0;
       enemy.retainedDirection = residue?.movingDirection ?? 0;
+      return enemy;
+    }
+    static fromDemotedSpiny(id, spiny, walkingSpeed) {
+      const enemy = new _NormalEnemy(id, spiny.x, spiny.y, walkingSpeed, true, spiny.boundBoxControl);
+      enemy.state = "knocked";
+      enemy.xSpeed = spiny.xSpeed;
+      enemy.xPositionFraction = spiny.xPositionFraction;
+      enemy.ySpeed = spiny.ySpeed;
+      enemy.yMoveForce = spiny.yMoveForce;
+      enemy.yPositionFraction = spiny.yPositionFraction;
+      enemy.playerContact = spiny.playerContact;
+      enemy.enemyContacts = spiny.enemyContacts;
+      enemy.screenX = spiny.screenX;
+      enemy.scorePopup = spiny.scorePopup;
+      enemy.collisionBox = spiny.collisionBox;
       return enemy;
     }
     static fromSlotKoopa(retained, walkingSpeed) {
@@ -4406,7 +4433,7 @@
         this.falling = true;
       }
       const retainedKoopa = this.retainedDirection !== void 0;
-      if (retainedKoopa) this.id = stunDemotionId(this.screenX & 255) ?? this.id;
+      this.id = stunDemotionId(this.screenX & 255) ?? this.id;
       this.launchFromBlock(playerX, retainedKoopa && underwater ? -1 : -3);
     }
     launchFromBlock(playerX, ySpeed = -3) {
@@ -5354,6 +5381,8 @@
       this.pendingFlame = false;
       this._score = 0;
       this._extraLives = 0;
+      this._estimatedEnemyCycles = 0;
+      this._estimatedCannonCycles = 141;
       this.creditPoints = (index) => {
         if (index < ENEMY_POINTS.length) {
           this._score += ENEMY_POINTS[index];
@@ -5365,6 +5394,12 @@
       this.randomBits = sharedRandomRegister ?? createRandomRegister();
       this.stream = new EnemyDataStream(data);
       this.largePlatformBoxControl = areaType === AreaType.Castle || secondaryHardMode ? 5 : 6;
+    }
+    get estimatedEnemyCycles() {
+      return this._estimatedEnemyCycles;
+    }
+    get estimatedCannonCycles() {
+      return this._estimatedCannonCycles;
     }
     get sprites() {
       return this.output;
@@ -5711,11 +5746,17 @@
       }
     }
     stepCannons(screenLeftX, player, timersRunning, playerControl, phase = this.frame, spriteOffsets) {
-      if (this.areaType === AreaType.Water) return;
+      if (this.areaType === AreaType.Water) {
+        this._estimatedCannonCycles = 15;
+        return;
+      }
+      let cycles = 141;
       for (let slot = 2; slot >= 0; slot--) {
         const enemy = this.slots[slot];
         if (enemy instanceof BulletBillEnemy && enemy.fromCannon) {
+          const prevLaunched = enemy.launched;
           this.stepCannonBill(enemy, slot, screenLeftX, player, timersRunning, playerControl, phase, spriteOffsets?.[slot]);
+          cycles += this.slots[slot] === enemy ? prevLaunched ? 2050 : 2100 : 250;
         } else if (enemy === void 0) {
           const index = this.randomBits[slot + 1] & (this.secondaryHardMode ? 7 : 15);
           const cannon = this.cannons[index];
@@ -5724,9 +5765,11 @@
           else if (!player.isFrozen) {
             cannon.timer = 14;
             this.spawnBill(slot, cannon.x, cannon.y - 8 & 255, "cannon");
+            cycles += 120;
           }
         }
       }
+      this._estimatedCannonCycles = cycles;
     }
     stepCannonBill(bill, slot, screenLeftX, player, timersRunning, playerControl, phase, oamOffset) {
       const x = bill.x - screenLeftX;
@@ -5906,7 +5949,7 @@
       this.fireballBoxMasked[slot] = Number(masked);
       const base = masked ? MASKED_ENEMY_BOX : clipEnemyBox(retainedEnemyBox(relativeX, lift.y, 4), 0);
       this.savedFireballBoxes[slot] = base;
-      if (!player || player.isFrozen || player.y < 0 || player.y >= 208 || masked || relativeX >= 240) return;
+      if (!player || player.isFrozen || !playerInVerticalContactRange(player.y) || masked || relativeX >= 240) return;
       const playerBox = clipEnemyBox(player.collisionBox, screenLeftX);
       playerBox.left -= screenLeftX;
       playerBox.right -= screenLeftX;
@@ -6120,7 +6163,9 @@
           this.composeBowserScore(rear, alternatePair ? void 0 : rear.disguise, ownOffset, popupAlternateOffset, true);
         } else this.unreservedBowserRears.delete(slot);
       };
+      let enemyCycles = 100;
       for (let slot = 0; slot < slotLimit; finishSlot(slot++)) {
+        enemyCycles += this.estimateSlotCycles(slot, screenLeftX, evenContactFrame, canLoadEnemies);
         const ownOffset = spriteOffsets?.[slot];
         const special = slot === ORDINARY_ENEMY_SLOTS;
         if (special && this.slots[slot] === void 0 && this.externalSpecialSlotActive && ((this.specialSlotFlagOverride ?? 0) & 128) === 0) {
@@ -6454,14 +6499,32 @@
           }
           const box = enemy.collisionBox = !defeated && x >= -7 && x <= 255 && enemy.y >= 0 && enemy.y < 240 ? clipEnemyBox(retainedEnemyBox(enemy.x, enemy.y, enemy.boundBoxControl), screenLeftX) : void 0;
           if (!frozen) {
+            let active = enemy;
             if (enemy.checkBackground(this.blocks, phase, areaPlayer?.x ?? enemy.x, this.areaType === AreaType.Water)) {
               this.queuePoints(enemy, 1, enemy.y + 2);
+              const demotedId = stunDemotionId(enemy.screenX & 255);
+              if (demotedId !== void 0) {
+                const koopa = NormalEnemy.fromDemotedSpiny(demotedId, enemy, this.normalWalkingSpeed);
+                this.slots[slot] = koopa;
+                active = koopa;
+              }
             }
             if (box) {
-              this.checkEnemyContacts(slot, enemy, box, areaPlayer?.x, phase);
-              if (evenContactFrame && player) this.checkSpinyContact(enemy, box, player);
+              this.checkEnemyContacts(slot, active, box, areaPlayer?.x, phase);
+              if (evenContactFrame && player) {
+                if (active instanceof NormalEnemy) this.checkPlayerContact(active, box, player, false);
+                else this.checkSpinyContact(active, box, player);
+              }
             }
-            if (!areaPlayer?.isFrozen) enemy.move(phase, this.normalWalkingSpeed);
+            if (!areaPlayer?.isFrozen) {
+              if (active instanceof NormalEnemy) active.move(phase);
+              else active.move(phase, this.normalWalkingSpeed);
+            }
+            if (active instanceof NormalEnemy) {
+              if (outsideOrdinaryBounds(active.x, 73)) this.eraseSlot(slot);
+              else this.composeNormalEnemyScore(slot, active, ownOffset, popupAlternateOffset);
+              continue;
+            }
           }
           if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot);
           else this.composeScorePopup(enemy, ownOffset, linked);
@@ -6697,7 +6760,7 @@
           this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl);
           enemy.collisionBox = enemy.defeated ? void 0 : enemy.box(screenLeftX);
           const box = enemy.collisionBox;
-          if (box && player && !player.isFrozen && evenContactFrame && playerInVerticalContactRange(player)) {
+          if (box && player && !player.isFrozen && evenContactFrame && playerInVerticalContactRange(player.y)) {
             this.checkHazardContact(enemy, player, boxesOverlap(box, player.collisionBoxForLateContact(screenLeftX), true));
           }
           if (outsideOrdinaryBounds(enemy.x)) this.eraseSlot(slot);
@@ -7150,7 +7213,52 @@
           }
         }
       }
+      this._estimatedEnemyCycles = enemyCycles;
       return platformDisplacement;
+    }
+    estimateSlotCycles(slot, screenLeftX, evenContactFrame, canLoadEnemies) {
+      const enemy = this.slots[slot];
+      if (enemy === void 0) return slot === ORDINARY_ENEMY_SLOTS ? 90 : canLoadEnemies ? 210 : 60;
+      if (enemy instanceof BowserEnemy) {
+        if (slot !== enemy.frontSlot) return 60;
+        return enemy.disguise !== void 0 ? 1800 : evenContactFrame ? 3490 : 3180;
+      }
+      if (enemy instanceof OccupiedBowserRear) {
+        return enemy.disguise !== void 0 ? 1800 : evenContactFrame ? 3490 : 3180;
+      }
+      if (enemy instanceof FirebarEnemy) {
+        if (slot === enemy.duplicateSlot) return 60;
+        const x = enemy.x - screenLeftX;
+        if (x < 1 || x > 255) return 580;
+        return enemy.id === LongFirebar ? 6200 : 3395;
+      }
+      if (enemy instanceof PipePlant) {
+        return enemy.defeated ? 1320 : enemy.ySpeed < 0 || enemy.frameTimer === 0 ? 1930 : 230;
+      }
+      if (enemy instanceof PodobooEnemy) return 2180;
+      if (enemy instanceof HammerBroEnemy) return 2850;
+      if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? 117 : 2100;
+      if (enemy instanceof LakituEnemy) return 2300;
+      if (enemy instanceof SpinyEnemy) return 2700;
+      if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return 2300;
+      if (enemy instanceof ParatroopaEnemy) return 2750;
+      if (enemy instanceof BalanceLift) return 2400;
+      if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) return 2400;
+      if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
+        return 2120;
+      }
+      if (enemy instanceof Jumpspring) return 1400;
+      if (enemy instanceof Vine) return 1500;
+      if (enemy instanceof RetainerEnemy) return 1e3;
+      if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120;
+      if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900;
+      if (enemy === OrdinaryPowerUpSlot) return 1500;
+      if (enemy instanceof NormalEnemy) {
+        if (enemy.state === "defeated") return 2450;
+        if (enemy.state === "sliding") return 3100;
+        return 2680 + (!evenContactFrame ? slot * 70 : 0);
+      }
+      return 200;
     }
     get normalWalkingSpeed() {
       return this.primaryHardMode ? 12 : 8;
@@ -7932,7 +8040,7 @@
       }
       if (!savedEnemyBoxInView(contact.screenX, y)) return;
       const box = contact.collisionBox = clipEnemyBox(retainedEnemyBox(x, y, 10), screenLeftX);
-      if (!player || player.isFrozen || !playerInVerticalContactRange(player)) return;
+      if (!player || player.isFrozen || !playerInVerticalContactRange(player.y)) return;
       if (!boxesOverlap(box, player.collisionBoxForLateContact(screenLeftX), true)) {
         contact.playerContact = false;
       } else if (player.isStarInvincible) {
@@ -8776,6 +8884,12 @@
     get wroteBlockTileThisStep() {
       return this._wroteBlockTileThisStep;
     }
+    get hitThisStep() {
+      return this._hitThisStep;
+    }
+    get activeShatteredCount() {
+      return Number(this.shatteredBricks[0] !== void 0) + Number(this.shatteredBricks[1] !== void 0);
+    }
     takeSquareTwoCue() {
       const cue = this.squareTwoCue;
       this.squareTwoCue = void 0;
@@ -8842,7 +8956,7 @@
         this.noiseCue = Sfx_BrickShatter;
         this._score += 50;
         this.vramBuffer1?.addScoreAndCoinWrite();
-        return "shattered";
+        return this._hitThisStep = "shattered";
       }
       this.shatteredBricks[slot] = void 0;
       this.active = new BouncingBlock(replacement, slot, this.yPositionFractions[slot]);
@@ -8856,7 +8970,7 @@
         this.powerUp.spawn(x, y, starBlock ? "star" : extraLifeBlock ? "extraLife" : big ? "flower" : "mushroom");
         this.queueSquareTwoCue(Sfx_GrowPowerUp);
       }
-      return "bumped";
+      return this._hitThisStep = "bumped";
     }
     tryCollectCoin(column, row) {
       if (!isCoinMetatile(this.blocks.getMetatile(column, row))) return false;
@@ -8914,6 +9028,7 @@
     }
     tickTimers(frozen, sharedIntervalTick) {
       this._wroteBlockTileThisStep = false;
+      this._hitThisStep = void 0;
       if (frozen) return false;
       if (this.cooldown > 0) this.cooldown--;
       if (sharedIntervalTick === void 0) {
@@ -9156,6 +9271,7 @@
       this.slots = [new Fireball(), new Fireball()];
       this.visible = [];
       this._spriteScrollX = 0;
+      this._estimatedCycles = 100;
       this.nextSlot = 0;
       this.previousBHeld = false;
       if (initialSlotStates) {
@@ -9185,6 +9301,9 @@
     get secondSlotY() {
       return this.slots[1].y;
     }
+    get estimatedCycles() {
+      return this._estimatedCycles;
+    }
     hideSprites() {
       this.visible.length = 0;
     }
@@ -9197,23 +9316,34 @@
         this.previousBHeld = bHeld;
       }
       this.hideSprites();
-      if (!player.isFiery) return;
+      if (!player.isFiery) {
+        this._estimatedCycles = 100;
+        return;
+      }
+      let cycles = 320;
       const slot = this.slots[this.nextSlot];
       if (bPressed && !player.isFrozen && !player.isCrouching && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 256 && slot.state === 0) {
         slot.launch(player);
         player.startFireballThrow();
         this.nextSlot ^= 1;
+        cycles += 150;
       }
+      const evenFrame = (frame & 1) === 0;
       for (const [index, fireball] of this.slots.entries()) {
+        const prevState = fireball.state;
         const sprite = fireball.step(this.blocks, scrollX, frame, player);
-        if (sprite?.kind === "fireball" && fireball.state === 1 && (frame & 1) === 0 && this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
+        if (prevState >= 128) cycles += 450;
+        else if (prevState === 1) cycles += evenFrame ? 1615 : 1075;
+        if (sprite?.kind === "fireball" && fireball.state === 1 && evenFrame && this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
           fireball.state = 128;
+          cycles += 260;
         }
         if (sprite !== void 0) {
           if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index];
           this.visible.push(sprite);
         }
       }
+      this._estimatedCycles = cycles;
     }
   };
 
