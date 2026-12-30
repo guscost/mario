@@ -1,6 +1,6 @@
 mkdir -p /tmp/tas_states
 cat << 'EOF' > /tmp/trace_chunk.lua
-local fm2_path = "Super Mario Bros. Warpless.fm2"
+local fm2_path = "smb1 playaround2.fm2"
 local frames = {}
 for line in io.lines(fm2_path) do
   if line:sub(1,1) == "|" then
