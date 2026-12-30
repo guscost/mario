@@ -8,7 +8,7 @@ import { GameAudio } from '../../src/gameAudio'
 import { areaMusicTracks, eventMusicTracks } from '../../src/constants/musicData'
 import { parseRandomRegisterHex } from '../../src/worldOneGame'
 
-const root = path.resolve(__dirname, '..')
+const root = path.resolve(__dirname, '../..')
 loadRomData(new Uint8Array(fs.readFileSync(path.join(root, 'www/smb.nes'))))
 
 async function main(): Promise<void> {
