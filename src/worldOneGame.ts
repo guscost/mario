@@ -1484,6 +1484,10 @@ export class WorldOneGame {
     return this.currentWorld
   }
 
+  get currentAreaNumber(): number {
+    return this.areaNumber
+  }
+
   get worldSelectUnlocked(): boolean {
     return this._worldSelectUnlocked
   }
@@ -1748,7 +1752,7 @@ export class WorldOneGame {
       if (this.gameOverScreenTimer > 0) this.gameOverScreenTimer--
       if (this.intermediateScreenTimer > 0) this.intermediateScreenTimer--
     } else if (!paused && !pressedStart && this.screen === 'gameOver' && this.gameOverScreenTimer > 0 && !this.preparingIntermission
-      && this.attempt.player['deathTimer'] !== undefined && this.attempt.player['deathTimer'] > 1) {
+      && this.attempt.player.deathHoldActive) {
       // ScreenTimer counts on interval edges even while the death hold freezes the phase.
       if (--this.intervalControl < 0) {
         this.intervalControl = INTERVAL_TIMER_RELOAD

@@ -2240,6 +2240,9 @@
     get timersRunOnNextTick() {
       return this.deathTimer === 1 || !this.isFrozen;
     }
+    get deathHoldActive() {
+      return this.deathTimer !== void 0 && this.deathTimer > 1;
+    }
     tickDeathTimer() {
       if (this.deathTimer === void 0) return 0;
       if (this.deathTimer > 0) this.deathTimer--;
@@ -10719,6 +10722,9 @@
     get worldNumber() {
       return this.currentWorld;
     }
+    get currentAreaNumber() {
+      return this.areaNumber;
+    }
     get worldSelectUnlocked() {
       return this._worldSelectUnlocked;
     }
@@ -10931,7 +10937,7 @@
         if (this.demoTimer > 0) this.demoTimer--;
         if (this.gameOverScreenTimer > 0) this.gameOverScreenTimer--;
         if (this.intermediateScreenTimer > 0) this.intermediateScreenTimer--;
-      } else if (!paused && !pressedStart && this.screen === "gameOver" && this.gameOverScreenTimer > 0 && !this.preparingIntermission && this.attempt.player["deathTimer"] !== void 0 && this.attempt.player["deathTimer"] > 1) {
+      } else if (!paused && !pressedStart && this.screen === "gameOver" && this.gameOverScreenTimer > 0 && !this.preparingIntermission && this.attempt.player.deathHoldActive) {
         if (--this.intervalControl < 0) {
           this.intervalControl = INTERVAL_TIMER_RELOAD;
           this.gameOverScreenTimer--;

@@ -97,7 +97,7 @@ async function main(): Promise<void> {
     const got: Record<string, number | string> = {
       world: game.worldNumber,
       level: game.levelNumber,
-      area: game['areaNumber'] as number,
+      area: game.currentAreaNumber,
       frameCounter: game.frameCounterValue,
       intervalTimerControl: game.intervalControlValue,
       playerX: p.x,

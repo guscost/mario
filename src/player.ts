@@ -341,6 +341,10 @@ export class MarioPlayer {
     return this.deathTimer === 1 || !this.isFrozen
   }
 
+  get deathHoldActive(): boolean {
+    return this.deathTimer !== undefined && this.deathTimer > 1
+  }
+
   tickDeathTimer(): number {
     if (this.deathTimer === undefined) return 0
     if (this.deathTimer > 0) this.deathTimer--
