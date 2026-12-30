@@ -39,9 +39,15 @@ local function dump()
   end
   out:write(table.concat(parts, ",") .. "\n")
 end
+-- emu.setInput at startFrame takes effect on the next frame, and each
+-- InitializeArea drops one NMI (lag frame) that consumes an input without
+-- advancing the game. Feed inputs[frame - lag] so the NMI that reads it
+-- sees the FM2 line for that frame; lag grows by one per area transition.
+local lag = 1
+local prevArea, prevLevel
 emu.addEventCallback(function()
   frame = frame + 1
-  local inp = inputs[frame]
+  local inp = inputs[frame - lag]
   if inp then
     emu.setInput({
       right = inp:find("R") ~= nil, left = inp:find("L") ~= nil,
@@ -53,4 +59,9 @@ emu.addEventCallback(function()
 end, emu.eventType.startFrame)
 emu.addEventCallback(function()
   dump()
+  local area, level = r(0x760), r(0x75c)
+  if r(0x772) == 1 and r(0x09) == 0 and prevArea ~= nil and (area ~= prevArea or level ~= prevLevel) then
+    lag = lag + 1
+  end
+  prevArea, prevLevel = area, level
 end, emu.eventType.endFrame)

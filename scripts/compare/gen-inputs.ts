@@ -6,7 +6,7 @@ import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start
 
 async function main(): Promise<void> {
   const outDir = process.argv[2] ?? path.resolve(__dirname, 'out')
-  const fm2Path = process.argv[3] ?? path.resolve(__dirname, '../../Super Mario Bros. Warpless.fm2')
+  const fm2Path = process.argv[3] ?? path.resolve(__dirname, '../../smb_all items, rta rule_NTA2008.fm2')
   const romPath = process.argv[4] ?? path.resolve(__dirname, '../../www/smb.nes')
   fs.mkdirSync(outDir, { recursive: true })
   loadRomData(new Uint8Array(fs.readFileSync(romPath)))
