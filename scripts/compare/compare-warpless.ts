@@ -1,12 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadRomData } from '../src/romLoader'
-import { resolveAreaData } from '../src/areaPointer'
-import { MoviePlayer, parseMovieFile } from '../src/movie'
-import { WorldOneGame } from '../src/worldOneGame'
-import { GameAudio } from '../src/gameAudio'
-import { areaMusicTracks, eventMusicTracks } from '../src/constants/musicData'
-import { parseRandomRegisterHex } from '../src/worldOneGame'
+import { loadRomData } from '../../src/romLoader'
+import { resolveAreaData } from '../../src/areaPointer'
+import { MoviePlayer, parseMovieFile } from '../../src/movie'
+import { WorldOneGame } from '../../src/worldOneGame'
+import { GameAudio } from '../../src/gameAudio'
+import { areaMusicTracks, eventMusicTracks } from '../../src/constants/musicData'
+import { parseRandomRegisterHex } from '../../src/worldOneGame'
 
 const root = path.resolve(__dirname, '..')
 loadRomData(new Uint8Array(fs.readFileSync(path.join(root, 'www/smb.nes'))))
