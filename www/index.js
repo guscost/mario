@@ -7342,7 +7342,7 @@
         if (enemy.state === "defeated") return offscreen ? 2400 : 2600;
         if (enemy.state === "sliding") return 2800;
         if (offscreen) return relX < -16 ? 1500 : 2400;
-        return 2350 + (!evenContactFrame ? slot * 60 : 0);
+        return 2350 + (!evenContactFrame ? slot * 60 : 150);
       }
       return 200;
     }
