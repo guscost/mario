@@ -493,12 +493,10 @@ class AreaAttempt {
       + (this.timerWroteThisStep ? 297 : 0)
       + (this.colorWroteThisStep ? 200 : 0)
     const task = this.columnStream.lastStepTask
-    const parserCycles = task === 7 || task === 3 ? 2530
-      : task === 6 || task === 2 ? 2480
-      : task === 5 || task === 1 ? 2120
+    const parserCycles = task === 7 || task === 3 ? 2900
+      : task === 6 || task === 2 || task === 5 || task === 1 ? 2150
       : task === 4 ? 145
       : task === 0 ? 644
-      : this.columnStream.parserDue ? 2530
       : this.blockObjects.hasPendingRemoval ? 15 : 29
     const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles
       + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles

@@ -23,14 +23,6 @@ export class AreaColumnStream {
     return this._lastStepTask
   }
 
-  /** True when the next parser task is due within one frame: the ASM's
-   *  ScrollThirtyTwo reaches $20 one frame before this stream's scrollSinceSet
-   *  does, so the task runs in the current NMI even though lastStepTask is
-   *  still undefined. */
-  get parserDue(): boolean {
-    return this.tasks.remainingTasks === 0 && this.scrollSinceSet >= 0x1f
-  }
-
   preload(): void {
     while (this.queuePreloadSet()) this.upload()
   }

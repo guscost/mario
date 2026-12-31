@@ -3850,13 +3850,6 @@
     get lastStepTask() {
       return this._lastStepTask;
     }
-    /** True when the next parser task is due within one frame: the ASM's
-     *  ScrollThirtyTwo reaches $20 one frame before this stream's scrollSinceSet
-     *  does, so the task runs in the current NMI even though lastStepTask is
-     *  still undefined. */
-    get parserDue() {
-      return this.tasks.remainingTasks === 0 && this.scrollSinceSet >= 31;
-    }
     preload() {
       while (this.queuePreloadSet()) this.upload();
     }
@@ -10096,7 +10089,7 @@
       const cannonCycles = this.enemies.estimatedCannonCycles;
       const timerCycles = 111 + (this.timerWroteThisStep ? 297 : 0) + (this.colorWroteThisStep ? 200 : 0);
       const task = this.columnStream.lastStepTask;
-      const parserCycles = task === 7 || task === 3 ? 2530 : task === 6 || task === 2 ? 2480 : task === 5 || task === 1 ? 2120 : task === 4 ? 145 : task === 0 ? 644 : this.columnStream.parserDue ? 2530 : this.blockObjects.hasPendingRemoval ? 15 : 29;
+      const parserCycles = task === 7 || task === 3 ? 2900 : task === 6 || task === 2 || task === 5 || task === 1 ? 2150 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
       const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles;
       return total >= 23820;
     }
