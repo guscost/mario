@@ -3698,7 +3698,7 @@ export class EnemySystem {
     if (enemy instanceof BalanceLift) return 1950
     if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) {
       const x = enemy.x - screenLeftX
-      return x >= -7 && x <= 239 ? 1960 : 1580
+      return x >= -7 && x <= 239 ? 1400 : 1100
     }
     if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform
       || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
