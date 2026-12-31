@@ -7340,7 +7340,7 @@
       if (enemy instanceof NormalEnemy) {
         const relX = enemy.x - screenLeftX;
         const offscreen = relX < -7 || relX > 255;
-        if (enemy.state === "defeated") return offscreen ? 2400 : 2600;
+        if (enemy.state === "defeated") return enemy.y >= 256 ? 1200 : offscreen ? 2400 : 2600;
         if (enemy.state === "sliding") return 2800;
         if (enemy.state === "stunned") return 2400;
         if (offscreen) return relX < -16 ? 1500 : 2400;
