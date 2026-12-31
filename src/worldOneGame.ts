@@ -36,6 +36,7 @@ import type { GameAudio } from './gameAudio'
 import { writeWarpZone } from './gameText'
 import { Nametable, NAMETABLE_WIDTH_TILES } from './nametableModel'
 import { MarioPlayer, PlayerState, type PlayerForm, type SidePipeMotion } from './player'
+import { computeNmiEstimateBreakdown, DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateBreakdown, type NmiEstimateParams } from './nmiEstimate'
 import { advanceRandomRegister, createRandomRegister } from './randomRegister'
 import type { ScorePopupSprite } from './scorePopup'
 import { renderTitleScreen, type StatusBarValues } from './statusBarRenderer'
@@ -106,6 +107,7 @@ interface AttemptOptions {
   runStandingEntrance?: boolean
   deferPreload?: boolean
   fireballSlotStates?: FireballSlotState[]
+  estimateParams?: NmiEstimateParams
 }
 
 type PlayerArtwork = Pick<MarioPlayer,
@@ -235,6 +237,9 @@ class AreaAttempt {
   enemySprites: EnemySystem['sprites'] = []
   specialBankWrites: EnemySystem['specialBankWrites'] = []
   linkedTileOwners: EnemySystem['linkedTileOwners'] = new Map()
+  private readonly estimateParams: NmiEstimateParams
+  /** Breakdown of the most recent `estimatedNmiOverran` evaluation, for diagnostics. */
+  lastEstimateBreakdown?: NmiEstimateBreakdown
   private readonly spriteGroupOffsets = Uint8Array.of(0x30, 0x48, 0x60, 0x78, 0x90, 0xa8, 0xc0, 0xd8, 0xe8, 0x24, 0xf8, 0xfc, 0x28, 0x2c)
   private readonly enemySpriteOffsets = this.spriteGroupOffsets.subarray(0, 6)
   private readonly miscSpriteBases = this.spriteGroupOffsets.subarray(4, 7)
@@ -255,8 +260,9 @@ class AreaAttempt {
     private readonly worldNumber: number, areaNumber: number, randomRegister: Uint8Array,
     { levelNumber = Level1, primaryHardMode = false, form = 'small', arrival, previousTime,
       timerReloadRequested = true, retry = false, runStandingEntrance = retry, deferPreload = false,
-      fireballSlotStates }: AttemptOptions = {},
+      fireballSlotStates, estimateParams = DEFAULT_NMI_ESTIMATE_PARAMS }: AttemptOptions = {},
   ) {
+    this.estimateParams = estimateParams
     this.primaryHardMode = primaryHardMode
     this.secondaryHardMode = primaryHardMode || worldNumber > World5 || (worldNumber === World5 && levelNumber >= Level3)
     this.entranceSetupPending = deferPreload
@@ -327,6 +333,7 @@ class AreaAttempt {
         this.flagpoleOwnsSlot = false
         return koopa
       },
+      estimateParams,
     )
     this.tasks = new AreaParserTaskHandler(this.parser, startPage)
     this.columnStream = new AreaColumnStream(this.tasks, this.world)
@@ -440,8 +447,9 @@ class AreaAttempt {
         },
       },
       () => this.blockObjects.powerUp.takePendingScore(),
+      estimateParams,
     )
-    this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates)
+    this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates, estimateParams)
     if (!deferPreload) {
       this.columnStream.preload()
       this.upload()
@@ -469,38 +477,37 @@ class AreaAttempt {
   /**
    * Estimates whether this gameplay step exceeded the ~23,820-cycle NTSC post-Sprite-0 NMI budget
    * (29,780.5 CPU cycles/frame minus ~5,960 cycles for VBlank + Sprite-0 wait at scanline 31).
+   * The per-subsystem constants live in `nmiEstimate.ts` and are tunable via
+   * `AttemptOptions.estimateParams`; the last breakdown is kept for diagnostics.
    */
   get estimatedNmiOverran(): boolean {
-    if (this.castleEndTask !== undefined || this.pipeTransitionComplete || this.cloudExitComplete
-      || this.axeContactFrame || this.castleExitDrawHeld) {
-      return false
-    }
-    const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955
-      : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950
-      : this.player.state === PlayerState.Grounded ? 3230 : 3175)
-      + (this.blockObjects.hitThisStep === 'shattered' ? 2900 : this.blockObjects.hitThisStep === 'bumped' ? 920 : 0)
-    const fireballCycles = this.fireballs.estimatedCycles
-      + (this.airBubbles !== undefined ? 450 : 0)
-    const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles
-    const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295
-    const blockCycles = 112
-      + (this.blockObjects.steppedActiveBlock ? 1050 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0)
-      + this.blockObjects.steppedShatteredCount * 1350
-      + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === undefined ? 290 : 0)
-    const miscCycles = this.blockObjects.miscObjects.estimatedCycles
-    const cannonCycles = this.enemies.estimatedCannonCycles
-    const timerCycles = 111
-      + (this.timerWroteThisStep ? 297 : 0)
-      + (this.colorWroteThisStep ? 200 : 0)
-    const task = this.columnStream.lastStepTask
-    const parserCycles = task === 7 || task === 3 ? 2600
-      : task === 6 || task === 2 || task === 5 || task === 1 ? 2200
-      : task === 4 ? 145
-      : task === 0 ? 644
-      : this.blockObjects.hasPendingRemoval ? 15 : 29
-    const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles
-      + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles
-    return total >= 23820
+    const breakdown = computeNmiEstimateBreakdown({
+      suppressed: this.castleEndTask !== undefined || this.pipeTransitionComplete || this.cloudExitComplete
+        || this.axeContactFrame || this.castleExitDrawHeld,
+      isCrouching: this.player.isCrouching,
+      scrolledThisStep: this.scrolledThisStep,
+      scrollLocked: this.scrollLocked,
+      playerXSpeed: this.player.xSpeed,
+      playerState: this.player.state,
+      hitThisStep: this.blockObjects.hitThisStep,
+      throwingRows: this.player.throwingRows,
+      fireballCycles: this.fireballs.estimatedCycles,
+      airBubblesPresent: this.airBubbles !== undefined,
+      enemyCycles: this.enemies.estimatedEnemyCycles,
+      slotFivePowerUpCycles: this.slotFivePowerUpCycles,
+      steppedActiveBlock: this.blockObjects.steppedActiveBlock,
+      hasActiveBlock: this.blockObjects.hasActiveBlock,
+      steppedShatteredCount: this.blockObjects.steppedShatteredCount,
+      wroteBlockTileThisStep: this.blockObjects.wroteBlockTileThisStep,
+      hasPendingRemoval: this.blockObjects.hasPendingRemoval,
+      miscCycles: this.blockObjects.miscObjects.estimatedCycles,
+      cannonCycles: this.enemies.estimatedCannonCycles,
+      timerWroteThisStep: this.timerWroteThisStep,
+      colorWroteThisStep: this.colorWroteThisStep,
+      parserTask: this.columnStream.lastStepTask,
+    }, this.estimateParams)
+    this.lastEstimateBreakdown = breakdown
+    return breakdown.overran
   }
 
   get awaitingEntranceSetup(): boolean {
@@ -1011,9 +1018,10 @@ class AreaAttempt {
       )
       if (prePowerUpState !== 0) {
         const nextState = powerUp.state ?? 0
-        this.slotFivePowerUpCycles = nextState < 6 ? 155
-          : nextState < 0x80 ? (1360 + ((phase & 3) === 0 ? 180 : 0))
-          : powerUp.isFlower ? 1590 : 1850
+        const p = this.estimateParams
+        this.slotFivePowerUpCycles = nextState < 6 ? p.slotFiveIdle
+          : nextState < 0x80 ? (p.slotFiveActiveBase + ((phase & 3) === 0 ? p.slotFiveActivePhase : 0))
+          : powerUp.isFlower ? p.slotFiveFlower : p.slotFiveOther
       }
     }
     const collected = scriptedMovement ? undefined : powerUp.collect(phase, this.scrollX, this.player)
@@ -1417,6 +1425,7 @@ export class WorldOneGame {
   private intervalControl = 0
   private frameCounter = 0
   private readonly randomRegister = createRandomRegister()
+  private estimateParams: NmiEstimateParams = { ...DEFAULT_NMI_ESTIMATE_PARAMS }
   private retryPage = 0
   private intermissionSetupTicks = 0
   private uploadedIntermissionCard?: IntermissionCard
@@ -1462,7 +1471,13 @@ export class WorldOneGame {
     private readonly areaSources: AreaDataSources = availableAreaData,
   ) {
     this.checkpointArea = initialArea
-    this.attempt = new AreaAttempt(initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister)
+    this.attempt = new AreaAttempt(initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister,
+      { estimateParams: this.estimateParams })
+  }
+
+  /** Replaces the NMI cycle-estimate parameters used by subsequent attempts. */
+  setEstimateParams(params: NmiEstimateParams): void {
+    this.estimateParams = params
   }
 
   /** Reset: warm boot preserves the top score; everything else restarts at the title screen. */
@@ -1505,7 +1520,8 @@ export class WorldOneGame {
     this._paused = false
     this.frameCounter = 0
     this.intervalControl = 0
-    this.attempt = new AreaAttempt(this.initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister)
+    this.attempt = new AreaAttempt(this.initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister,
+      { estimateParams: this.estimateParams })
     this.screen = 'title'
     this.uploadedPlayfield = undefined
   }
@@ -2080,7 +2096,8 @@ export class WorldOneGame {
     this._paused = false
     this.frameCounter = 0
     this.intervalControl = 0
-    this.attempt = new AreaAttempt(this.initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister)
+    this.attempt = new AreaAttempt(this.initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister,
+      { estimateParams: this.estimateParams })
     this.screen = 'title'
     this.uploadedPlayfield = undefined
   }
@@ -2193,6 +2210,7 @@ export class WorldOneGame {
         timerReloadRequested: !fromEntrance || this.attempt.timerReloadPending,
         runStandingEntrance: true,
         deferPreload: true,
+        estimateParams: this.estimateParams,
         arrival: request.vineEntrance ? { mode: 'vine' } : request.cloudReturn ? { mode: 'cloudReturn' }
           : fromEntrance ? {
           mode: riseFromPipe ? 'rise' : 'drop',
@@ -2256,6 +2274,7 @@ export class WorldOneGame {
       levelNumber: this.levelNumber,
       primaryHardMode: this.attempt.primaryHardMode,
       fireballSlotStates: this.fireballSlotStates,
+      estimateParams: this.estimateParams,
       ...options,
     })
   }

@@ -9,6 +9,7 @@ import { STRUCK_BLOCK_METATILE, type BlockBuffer } from './blockBuffer'
 import { Sfx_BrickShatter, Sfx_CoinGrab, Sfx_GrowPowerUp, Sfx_GrowVine, type NoiseCue, type SquareTwoCue } from './constants/bitmasks'
 import { INTERVAL_TIMER_RELOAD } from './constants/gameTimers'
 import { MiscObjects } from './miscObjects'
+import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
 import { isCoinMetatile, resolveMetatileTilePair } from './metatileResolver'
 import type { Nametable } from './nametableModel'
 import { imposeGravity, moveObjectHorizontally } from './objectMotion'
@@ -86,7 +87,7 @@ class BouncingBlock {
 }
 
 export class BlockObjects {
-  readonly miscObjects = new MiscObjects()
+  readonly miscObjects: MiscObjects
   readonly powerUp: PowerUpSlot
   private active?: BouncingBlock
   private readonly pendingTiles: BlockTile[] = []
@@ -120,7 +121,9 @@ export class BlockObjects {
     private readonly areaType: number = AreaType.Ground,
     private readonly vramBuffer1?: VramBuffer1Budget,
     claimPowerUpSlot?: () => RetainedSlotKoopa | undefined,
+    estimateParams: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
   ) {
+    this.miscObjects = new MiscObjects(estimateParams)
     this.powerUp = new PowerUpSlot(blocks, areaType === AreaType.Water, claimPowerUpSlot)
   }
 

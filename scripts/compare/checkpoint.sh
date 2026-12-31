@@ -1,6 +1,6 @@
 mkdir -p /tmp/tas_states
 cat << 'EOF' > /tmp/trace_chunk.lua
-local fm2_path = "smb1 playaround2.fm2"
+local fm2_path = "smb_all items, rta rule_NTA2008.fm2"
 local frames = {}
 for line in io.lines(fm2_path) do
   if line:sub(1,1) == "|" then
@@ -94,11 +94,11 @@ emu.addEventCallback(function()
   out:close()
 end, emu.eventType.scriptEnded)
 EOF
-rm -f /tmp/tas_states/mesen_run.tsv
+rm -f /tmp/mesen_run_allitems/mesen_run.tsv
 prev=""
-for endf in 5000 10000 15000 20000 25000 30000 35000 40000 45000 50000 55000 60000 65000 70000 75000 80000 85000 86100; do
-  if [ "$endf" = "86100" ]; then chunk=1100; else chunk=5000; fi
-  outstate="/tmp/tas_states/f_${endf}.mss"
+for endf in 5000 10000 15000 20000 25000 30000 35000 40000 45000 50000 55000 60000 65000 70000 72300; do
+  if [ "$endf" = "72300" ]; then chunk=2300; else chunk=5000; fi
+  outstate="/tmp/mesen_run_allitems/f_${endf}.mss"
   if [ -z "$prev" ]; then
     mesen-agent www/smb.nes --lua /tmp/trace_chunk.lua --lua-allow-io --frames "$chunk" --save-state "$outstate" --timeout 180 || exit 1
   else

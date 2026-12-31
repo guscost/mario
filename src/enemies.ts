@@ -29,6 +29,7 @@ import type { Nametable } from './nametableModel'
 import { imposeGravity, moveHorizontalPatrol, moveObjectHorizontally, moveObjectVertically, moveVerticalPatrol, signedByte } from './objectMotion'
 import { boxesOverlap, playerInVerticalContactRange, PlayerState, type CollisionBox, type MarioPlayer } from './player'
 import type { ActiveSlotKoopa, AliasedPowerUpContact, PowerUpMotion, PowerUpTakeover, RearmedSlotPosition, RetainedPowerUpMotion, RetainedSlotKoopa } from './powerUps'
+import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
 import { advanceRandomRegister, createRandomRegister } from './randomRegister'
 import { ENEMY_POINTS, EXTRA_LIFE_CODE, FloatingScore, KICK_POINTS, type ScorePopupSprite } from './scorePopup'
 import type { VramBuffer1Budget } from './vramBuffer1Budget'
@@ -1590,6 +1591,7 @@ export class EnemySystem {
   private _extraLives = 0
   private _estimatedEnemyCycles = 0
   private _estimatedCannonCycles = 141
+  private readonly estimateParams: NmiEstimateParams
 
   constructor(
     data: Uint8Array, private readonly blocks: BlockBuffer, private readonly worldNumber: number = World1,
@@ -1630,7 +1632,9 @@ export class EnemySystem {
       rearmSlotFiveFirework: (retired?: FireworkState) => FireworkState | undefined
     },
     private readonly takeSlotFivePickupScore?: () => FloatingScore | undefined,
+    estimateParams: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
   ) {
+    this.estimateParams = estimateParams
     this.randomBits = sharedRandomRegister ?? createRandomRegister()
     this.stream = new EnemyDataStream(data)
     this.largePlatformBoxControl = areaType === AreaType.Castle || secondaryHardMode ? 5 : 6
@@ -1646,7 +1650,8 @@ export class EnemySystem {
 
   checkFireballHit(x: number, y: number, screenLeftX: number, playerX: number): { hit: boolean; cycles: number } {
     const screenX = x - screenLeftX
-    let cycles = 200
+    const p = this.estimateParams
+    let cycles = p.fireballHitCheckBase
     for (let slot = 0; slot < ORDINARY_ENEMY_SLOTS; slot++) {
       const enemy = this.slots[slot]
       if (enemy === undefined) continue
@@ -1660,23 +1665,23 @@ export class EnemySystem {
       if (enemy instanceof VerticalLift || enemy instanceof BalanceLift || enemy instanceof OscillatingPlatform
         || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
         if (!(enemy instanceof VerticalLift && enemy.boundBoxControl === 4)) {
-          cycles += 12
+          cycles += p.fireballHitCheckPlatform
           continue
         }
       }
       if (enemy instanceof NormalEnemy && enemy.flattened) {
-        cycles += 18
+        cycles += p.fireballHitCheckFlattened
         continue
       }
       if (this.fireballBoxMasked[slot]) {
-        cycles += 18
+        cycles += p.fireballHitCheckMasked
         continue
       }
       const box = this.savedFireballBoxes[slot]
       // FireballEnemyCDLoop evaluates enemy_UL <= fb_DR, then enemy_UL <= fb_UL (only if enemy_UL > fb_UL does it immediately exit on enemy_UL > fb_DR).
-      if (box.left > screenX + 8) cycles += 70
-      else if (box.right < screenX) cycles += 90
-      else cycles += 150
+      if (box.left > screenX + 8) cycles += p.fireballHitCheckLeft
+      else if (box.right < screenX) cycles += p.fireballHitCheckRight
+      else cycles += p.fireballHitCheckOverlap
     }
     return { hit: this.hitByFireball(x, y, screenLeftX, playerX), cycles }
   }
@@ -2100,17 +2105,18 @@ export class EnemySystem {
     screenLeftX: number, player: MarioPlayer, timersRunning: boolean, playerControl: boolean, phase = this.frame,
     spriteOffsets?: Uint8Array,
   ): void {
+    const p = this.estimateParams
     if (this.areaType === AreaType.Water) {
-      this._estimatedCannonCycles = 15
+      this._estimatedCannonCycles = p.cannonWater
       return
     }
-    let cycles = 141
+    let cycles = p.cannonBase
     for (let slot = 2; slot >= 0; slot--) {
       const enemy = this.slots[slot]
       if (enemy instanceof BulletBillEnemy && enemy.fromCannon) {
         const prevLaunched = enemy.launched
         this.stepCannonBill(enemy, slot, screenLeftX, player, timersRunning, playerControl, phase, spriteOffsets?.[slot])
-        cycles += this.slots[slot] === enemy ? (prevLaunched ? 2050 : 2100) : 250
+        cycles += this.slots[slot] === enemy ? (prevLaunched ? p.cannonBillLaunched : p.cannonBillUnlaunched) : p.cannonBillErased
       } else if (enemy === undefined) {
         const index = this.randomBits[slot + 1] & (this.secondaryHardMode ? 7 : 15)
         const cannon = this.cannons[index]
@@ -2119,7 +2125,7 @@ export class EnemySystem {
         else if (!player.isFrozen) {
           cannon.timer = 0x0e
           this.spawnBill(slot, cannon.x, (cannon.y - 8) & 0xff, 'cannon')
-          cycles += 120
+          cycles += p.cannonSpawn
         }
       }
     }
@@ -2582,7 +2588,8 @@ export class EnemySystem {
       }
       else this.unreservedBowserRears.delete(slot)
     }
-    let enemyCycles = 700
+    const p = this.estimateParams
+    let enemyCycles = p.enemyBase
     let preSlotCycles = 0
     let preSlotEnemy: typeof this.slots[number]
     let prePlantVisible = false
@@ -2590,31 +2597,31 @@ export class EnemySystem {
       const post = this.slots[slot]
       let cycles = preSlotCycles
       if (preSlotEnemy === undefined && post !== undefined && slot < ORDINARY_ENEMY_SLOTS) {
-        cycles = post instanceof PipePlant ? 227 : cycles + 280
+        cycles = post instanceof PipePlant ? p.enemySpawnedPipePlant : cycles + p.enemySpawned
       } else if (preSlotEnemy instanceof PipePlant) {
-        if (post === undefined) cycles = 1080
-        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1700 : 1320
+        if (post === undefined) cycles = p.enemyPipePlantErased
+        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? p.enemyPipePlantDefeatedVisible : p.enemyPipePlantDefeatedHidden
         else if (prePlantVisible) {
           // Visible plants still skip EnemiesCollision and the background
           // collision core, so they cost less than a normal enemy; the
           // on-screen charge is the off-screen one plus the sprite writes
           // and player-collision core that visibility enables. Even frames
           // also run PlayerEnemyCollision's collision core.
-          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1500)
-            + (evenContactFrame ? 100 : 0)
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? p.enemyPipePlantVisibleOnscreen : p.enemyPipePlantVisibleOffscreen)
+            + (evenContactFrame ? p.enemyPipePlantEvenExtra : 0)
         } else {
           // Hidden in the pipe: EnemyGfxHandler returns before writing sprites and
           // PlayerEnemyCollision leaves before the collision core, so only the
           // RunNormalEnemies prologue (offscreen bits, relative position, bound
           // box, background/enemy collision checks) and MovePiranhaPlant's early
           // exits run. Charge half the visible cost.
-          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? p.enemyPipePlantHiddenOnscreen : p.enemyPipePlantHiddenOffscreen) / 2
         }
       } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
-        cycles = preSlotEnemy.height < 8 ? 160 : 1300
+        cycles = preSlotEnemy.height < 8 ? p.enemyVineShort : p.enemyVineSpecial
       }
       if (post && typeof post === 'object' && 'scorePopup' in post && post.scorePopup !== undefined
-        && !(post instanceof PipePlant)) cycles += 120
+        && !(post instanceof PipePlant)) cycles += p.enemyScorePopup
       enemyCycles += cycles
       finishSlot(slot)
     }
@@ -3669,65 +3676,66 @@ export class EnemySystem {
   private estimateSlotCycles(
     slot: number, screenLeftX: number, evenContactFrame: boolean, canLoadEnemies: boolean,
   ): number {
+    const p = this.estimateParams
     const enemy = this.slots[slot]
-    if (enemy === undefined) return slot === ORDINARY_ENEMY_SLOTS ? 90 : canLoadEnemies ? 210 : 60
+    if (enemy === undefined) return slot === ORDINARY_ENEMY_SLOTS ? p.enemyEmptySlotSpecial : canLoadEnemies ? p.enemyEmptySlot : p.enemyEmptySlotNoLoad
     if (enemy instanceof BowserEnemy) {
-      if (slot !== enemy.frontSlot) return 60
-      const jumping = enemy.frameTimer === 0 ? 120 : 0
-      return enemy.disguise !== undefined ? 1800 : (evenContactFrame ? 3495 : 3135) + jumping
+      if (slot !== enemy.frontSlot) return p.enemyEmptySlotNoLoad
+      const jumping = enemy.frameTimer === 0 ? p.enemyBowserJump : 0
+      return enemy.disguise !== undefined ? p.enemyBowserDisguise : (evenContactFrame ? p.enemyBowserEven : p.enemyBowserOdd) + jumping
     }
     if (enemy instanceof OccupiedBowserRear) {
-      const jumping = enemy.frameTimer === 0 ? 120 : 0
-      return enemy.disguise !== undefined ? 1800 : (evenContactFrame ? 3495 : 3135) + jumping
+      const jumping = enemy.frameTimer === 0 ? p.enemyBowserJump : 0
+      return enemy.disguise !== undefined ? p.enemyBowserDisguise : (evenContactFrame ? p.enemyBowserEven : p.enemyBowserOdd) + jumping
     }
     if (enemy instanceof FirebarEnemy) {
-      if (slot === enemy.duplicateSlot) return 60
+      if (slot === enemy.duplicateSlot) return p.enemyEmptySlotNoLoad
       const x = enemy.x - screenLeftX
-      if (x < 1 || x > 255) return 580
-      return enemy.id === LongFirebar ? 5000 : 2600
+      if (x < 1 || x > 255) return p.enemyFirebarOffscreen
+      return enemy.id === LongFirebar ? p.enemyFirebarLong : p.enemyFirebarShort
     }
-    if (enemy instanceof PipePlant) return 1960
-    if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? 2400 : 2600
-    if (enemy instanceof HammerBroEnemy) return 2850
-    if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? 117 : 2100
-    if (enemy instanceof LakituEnemy) return 2300
-    if (enemy instanceof SpinyEnemy) return 2700
-    if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return 2300
+    if (enemy instanceof PipePlant) return p.enemyPipePlant
+    if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? p.enemyPodobooHigh : p.enemyPodobooLow
+    if (enemy instanceof HammerBroEnemy) return p.enemyHammerBro
+    if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? p.enemyBulletBillCannon : p.enemyBulletBill
+    if (enemy instanceof LakituEnemy) return p.enemyLakitu
+    if (enemy instanceof SpinyEnemy) return p.enemySpiny
+    if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return p.enemyBlooberCheep
     if (enemy instanceof ParatroopaEnemy) {
-      return enemy.x - screenLeftX > 255 ? 2300 : 2730
+      return enemy.x - screenLeftX > 255 ? p.enemyParatroopaOffscreen : p.enemyParatroopa
     }
-    if (enemy instanceof BalanceLift) return 1950
+    if (enemy instanceof BalanceLift) return p.enemyBalanceLift
     if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) {
       const x = enemy.x - screenLeftX
-      return x >= -7 && x <= 239 ? 1400 : 1100
+      return x >= -7 && x <= 239 ? p.enemySmallLiftOnscreen : p.enemySmallLiftOffscreen
     }
     if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform
       || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
       const width = enemy.boundBoxControl === 5 ? 32 : 48
-      return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 1850 : 1580
+      return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? p.enemyPlatformOnscreen : p.enemyPlatformOffscreen
     }
-    if (enemy instanceof Jumpspring) return 1400
-    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1300 : 125
-    if (enemy instanceof RetainerEnemy) return 1000
-    if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120
-    if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900
-    if (enemy === OrdinaryPowerUpSlot) return 1500
+    if (enemy instanceof Jumpspring) return p.enemyJumpspring
+    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? p.enemyVineSpecial : p.enemyVine
+    if (enemy instanceof RetainerEnemy) return p.enemyRetainer
+    if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return p.enemyNoRun
+    if (enemy === CastleFlagSlot || enemy === FireworkSlot) return p.enemyCastleFlag
+    if (enemy === OrdinaryPowerUpSlot) return p.enemyOrdinaryPowerUp
     if (enemy instanceof NormalEnemy) {
       const relX = enemy.x - screenLeftX
       const offscreen = relX < -7 || relX > 255
-      if (enemy.state === 'defeated') return offscreen ? 2400 : 2200
-      if (enemy.state === 'sliding') return 2800
-      if (enemy.state === 'stunned') return 2200
-      if (offscreen) return relX < -16 ? 1500 : 2400
+      if (enemy.state === 'defeated') return offscreen ? p.enemyNormalDefeatedOffscreen : p.enemyNormalDefeated
+      if (enemy.state === 'sliding') return p.enemyNormalSliding
+      if (enemy.state === 'stunned') return p.enemyNormalStunned
+      if (offscreen) return relX < -16 ? p.enemyNormalOffscreenFar : p.enemyNormalOffscreen
       // Odd frames run EnemiesCollision against each collidable previous slot
       // (plants and Lakitus exit early); even frames run PlayerEnemyCollision.
       const pairCost = !evenContactFrame
-        ? 140 * this.slots.slice(0, slot).filter(other => other !== undefined
+        ? p.enemyNormalPairOdd * this.slots.slice(0, slot).filter(other => other !== undefined
           && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length
-        : 100
-      return 2650 + pairCost
+        : p.enemyNormalPairEven
+      return p.enemyNormalBase + pairCost
     }
-    return 200
+    return p.enemyFallback
   }
 
   private get normalWalkingSpeed(): number {
