@@ -189,7 +189,7 @@ export class FireballSystem {
         cycles += fireball.state === 0 ? 60 : 120
       } else if (prevState === 1) {
         const extra = (index === spawnedSlot ? 120 : 0) + (hit ? 250 : 0)
-        cycles += (fireball.state === 0 ? 550 : 1125 + collisionCycles) + extra
+        cycles += (fireball.state === 0 ? 550 : 1120 + collisionCycles) + extra
       }
       if (sprite !== undefined) {
         if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index]

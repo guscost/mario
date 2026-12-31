@@ -1646,7 +1646,7 @@ export class EnemySystem {
 
   checkFireballHit(x: number, y: number, screenLeftX: number, playerX: number): { hit: boolean; cycles: number } {
     const screenX = x - screenLeftX
-    let cycles = 175
+    let cycles = 200
     for (let slot = 0; slot < ORDINARY_ENEMY_SLOTS; slot++) {
       const enemy = this.slots[slot]
       if (enemy === undefined) continue
@@ -1673,9 +1673,9 @@ export class EnemySystem {
       }
       const box = this.savedFireballBoxes[slot]
       // FireballEnemyCDLoop evaluates enemy_UL <= fb_DR, then enemy_UL <= fb_UL (only if enemy_UL > fb_UL does it immediately exit on enemy_UL > fb_DR).
-      if (box.left > screenX + 8) cycles += 60
-      else if (box.right < screenX) cycles += 85
-      else cycles += 165
+      if (box.left > screenX + 8) cycles += 90
+      else if (box.right < screenX) cycles += 120
+      else cycles += 190
     }
     return { hit: this.hitByFireball(x, y, screenLeftX, playerX), cycles }
   }
@@ -2597,15 +2597,17 @@ export class EnemySystem {
           // Visible plants still skip EnemiesCollision and the background
           // collision core, so they cost less than a normal enemy; the
           // on-screen charge is the off-screen one plus the sprite writes
-          // and player-collision core that visibility enables.
-          cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1500 : 1350
+          // and player-collision core that visibility enables. Even frames
+          // also run PlayerEnemyCollision's collision core.
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1900)
+            + (evenContactFrame ? 200 : 0)
         } else {
           // Hidden in the pipe: EnemyGfxHandler returns before writing sprites and
           // PlayerEnemyCollision leaves before the collision core, so only the
           // RunNormalEnemies prologue (offscreen bits, relative position, bound
           // box, background/enemy collision checks) and MovePiranhaPlant's early
           // exits run. Charge half the visible cost.
-          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2060 : 1835) / 2
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2
         }
       } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
         cycles = preSlotEnemy.height < 8 ? 160 : 1835
@@ -3712,10 +3714,10 @@ export class EnemySystem {
     if (enemy instanceof NormalEnemy) {
       const relX = enemy.x - screenLeftX
       const offscreen = relX < -7 || relX > 255
-      if (enemy.state === 'defeated') return offscreen ? 1900 : 2000
-      if (enemy.state === 'sliding') return 2500
-      if (offscreen) return relX < -16 ? 1300 : 2100
-      return 2050 + (!evenContactFrame ? slot * 60 : 0)
+      if (enemy.state === 'defeated') return offscreen ? 2400 : 2600
+      if (enemy.state === 'sliding') return 2800
+      if (offscreen) return relX < -16 ? 1500 : 2400
+      return 2350 + (!evenContactFrame ? slot * 60 : 0)
     }
     return 200
   }

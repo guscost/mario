@@ -36,7 +36,7 @@ async function main(): Promise<void> {
       console.log('miscCycles', a.blockObjects.miscObjects.estimatedCycles)
       console.log('cannonCycles', a.enemies.estimatedCannonCycles)
       console.log('timerWrote', a.timerWroteThisStep, 'colorWrote', a.colorWroteThisStep)
-      console.log('lastStepTask', a.columnStream.lastStepTask, 'hasPendingRemoval', a.blockObjects.hasPendingRemoval)
+      console.log('lastStepTask', a.columnStream.lastStepTask, 'parserDue', a.columnStream.parserDue, 'hasPendingRemoval', a.blockObjects.hasPendingRemoval)
       console.log('slots:', a.enemies.slots.map((s: any, i: number) => s ? `${i}:${s.constructor.name}@${s.x},${s.y} state=${s.state ?? ''} id=${s.id ?? ''} ySpeed=${s.ySpeed} frameTimer=${s.frameTimer} defeated=${s.defeated} scorePopup=${s.scorePopup !== undefined}` : `${i}:.`).join(' | '))
       console.log('miscObjects internals:', JSON.stringify(a.blockObjects.miscObjects, (k, v) => typeof v === 'function' ? undefined : v, 1)?.slice(0, 2000))
       console.log('fireballs:', a.fireballs.slots.map((f: any, i: number) => `${i}:state=${f.state} x=${f.x} y=${f.y}`).join(' | '))

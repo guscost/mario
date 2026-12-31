@@ -485,7 +485,7 @@ class AreaAttempt {
     const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295
     const blockCycles = 112
       + (this.blockObjects.steppedActiveBlock ? 1450 + (this.blockObjects.hasActiveBlock ? 400 : 0) : 0)
-      + this.blockObjects.steppedShatteredCount * 1000
+      + this.blockObjects.steppedShatteredCount * 1350
       + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === undefined ? 290 : 0)
     const miscCycles = this.blockObjects.miscObjects.estimatedCycles
     const cannonCycles = this.enemies.estimatedCannonCycles
@@ -498,6 +498,7 @@ class AreaAttempt {
       : task === 5 || task === 1 ? 2120
       : task === 4 ? 145
       : task === 0 ? 644
+      : this.columnStream.parserDue ? 2530
       : this.blockObjects.hasPendingRemoval ? 15 : 29
     const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles
       + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles
