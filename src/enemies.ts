@@ -2611,7 +2611,7 @@ export class EnemySystem {
           cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2
         }
       } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
-        cycles = preSlotEnemy.height < 8 ? 160 : 1500
+        cycles = preSlotEnemy.height < 8 ? 160 : 1300
       }
       if (post && typeof post === 'object' && 'scorePopup' in post && post.scorePopup !== undefined
         && !(post instanceof PipePlant)) cycles += 120
@@ -3707,7 +3707,7 @@ export class EnemySystem {
       return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 1850 : 1580
     }
     if (enemy instanceof Jumpspring) return 1400
-    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1500 : 125
+    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1300 : 125
     if (enemy instanceof RetainerEnemy) return 1000
     if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120
     if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900
@@ -3719,7 +3719,13 @@ export class EnemySystem {
       if (enemy.state === 'sliding') return 2800
       if (enemy.state === 'stunned') return 2200
       if (offscreen) return relX < -16 ? 1500 : 2400
-      return 2550 + (!evenContactFrame ? slot * 60 : 100)
+      // Odd frames run EnemiesCollision against each collidable previous slot
+      // (plants and Lakitus exit early); even frames run PlayerEnemyCollision.
+      const pairCost = !evenContactFrame
+        ? 140 * this.slots.slice(0, slot).filter(other => other !== undefined
+          && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length
+        : 100
+      return 2650 + pairCost
     }
     return 200
   }
