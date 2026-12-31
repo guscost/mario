@@ -95,7 +95,7 @@ export class FireballSystem {
 
   constructor(
     private readonly blocks: BlockBuffer,
-    private readonly enemies?: Pick<EnemySystem, 'hitByFireball'>,
+    private readonly enemies?: Pick<EnemySystem, 'hitByFireball'> & Partial<Pick<EnemySystem, 'checkFireballHit'>>,
     initialSlotStates?: readonly FireballSlotState[],
   ) {
     if (initialSlotStates) {
@@ -156,26 +156,40 @@ export class FireballSystem {
       return
     }
 
-    let cycles = 320
+    let cycles = 310
     const slot = this.slots[this.nextSlot]
+    let spawnedSlot = -1
     if (bPressed && !player.isFrozen && !player.isCrouching
       && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 0x100 && slot.state === 0) {
+      spawnedSlot = this.nextSlot
       slot.launch(player)
       player.startFireballThrow()
       this.nextSlot ^= 1
-      cycles += 150
+      cycles += 140
     }
 
     const evenFrame = (frame & 1) === 0
     for (const [index, fireball] of this.slots.entries()) {
       const prevState = fireball.state
       const sprite = fireball.step(this.blocks, scrollX, frame, player)
-      if (prevState >= 0x80) cycles += 450
-      else if (prevState === 1) cycles += evenFrame ? 1615 : 1075
-      if (sprite?.kind === 'fireball' && fireball.state === 1 && evenFrame
-        && this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
-        fireball.state = 0x80
-        cycles += 260
+      let hit = false
+      let collisionCycles = 0
+      if (sprite?.kind === 'fireball' && fireball.state === 1 && evenFrame) {
+        const result = this.enemies?.checkFireballHit?.(sprite.x, sprite.y, scrollX, player.x)
+        if (result !== undefined) {
+          hit = result.hit
+          collisionCycles = result.cycles
+        } else if (this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
+          hit = true
+          collisionCycles = 480
+        }
+        if (hit) fireball.state = 0x80
+      }
+      if (prevState >= 0x80) {
+        cycles += fireball.state === 0 ? 60 : 120
+      } else if (prevState === 1) {
+        const extra = (index === spawnedSlot ? 120 : 0) + (hit ? 250 : 0)
+        cycles += (fireball.state === 0 ? 550 : 1125 + collisionCycles) + extra
       }
       if (sprite !== undefined) {
         if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index]

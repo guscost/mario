@@ -197,6 +197,9 @@ class AreaAttempt {
   private timerTicks = GAME_TIMER_TICKS
   private timerWroteThisStep = false
   private colorWroteThisStep = false
+  private hudWroteThisStep = false
+  private lastStepPhase = 0
+  private scrolledThisStep = false
   private slotFivePowerUpCycles = 0
   private pipeChangeTicks = 0
   private verticalPipeTicks?: number
@@ -472,15 +475,17 @@ class AreaAttempt {
       || this.axeContactFrame || this.castleExitDrawHeld) {
       return false
     }
-    const playerControlCycles = (this.player.isCrouching && this.player.xSpeed === 0 ? 2950 : 3180)
-      + (this.blockObjects.hitThisStep !== undefined ? 2000 : 0)
+    const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955
+      : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950
+      : this.player.state === PlayerState.Grounded ? 3230 : 3175)
+      + (this.blockObjects.hitThisStep === 'shattered' ? 1640 : this.blockObjects.hitThisStep === 'bumped' ? 920 : 0)
     const fireballCycles = this.fireballs.estimatedCycles
       + (this.airBubbles !== undefined ? 450 : 0)
     const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles
-    const playerGfxCycles = this.player.throwingRows !== 0 ? 1820 : 1320
+    const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295
     const blockCycles = 112
-      + (this.blockObjects.hasActiveBlock ? 1320 : 0)
-      + this.blockObjects.activeShatteredCount * 1300
+      + (this.blockObjects.steppedActiveBlock ? 1080 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0)
+      + this.blockObjects.steppedShatteredCount * 1290
       + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === undefined ? 290 : 0)
     const miscCycles = this.blockObjects.miscObjects.estimatedCycles
     const cannonCycles = this.enemies.estimatedCannonCycles
@@ -488,14 +493,14 @@ class AreaAttempt {
       + (this.timerWroteThisStep ? 297 : 0)
       + (this.colorWroteThisStep ? 200 : 0)
     const task = this.columnStream.lastStepTask
-    const parserCycles = task === 7 || task === 3 ? 2500
+    const parserCycles = task === 7 || task === 3 ? 2530
       : task === 6 || task === 2 || task === 5 || task === 1 ? 2155
       : task === 4 ? 145
       : task === 0 ? 644
       : this.blockObjects.hasPendingRemoval ? 15 : 29
     const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles
       + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles
-    return total >= 23815
+    return total >= 23820
   }
 
   get awaitingEntranceSetup(): boolean {
@@ -755,6 +760,9 @@ class AreaAttempt {
     this.postDrawHitArtwork = undefined
     this.timerWroteThisStep = false
     this.colorWroteThisStep = false
+    this.hudWroteThisStep = false
+    this.lastStepPhase = phase
+    this.scrolledThisStep = false
     this.slotFivePowerUpCycles = 0
     this.player.setArtworkFrame(phase)
     const entranceSetup = this.entranceSetupPending
@@ -822,6 +830,7 @@ class AreaAttempt {
     let scrollAmount = 0
     const scrollView = (displacement?: number) => {
       scrollAmount = this.scrollFromPlayer(displacement)
+      this.scrolledThisStep = scrollAmount !== 0
       return { minX: this.scrollX, maxX: this.scrollX + 0xef }
     }
     if (entranceSetup) {
@@ -990,7 +999,7 @@ class AreaAttempt {
       if (this.enemies.castleFlagAt(slot)) this.nextCastleFlagSprites.push(draw)
     }
     if (!this.enemies.ordinaryPowerUpDispatched) {
-      if (powerUp.occupied) this.slotFivePowerUpCycles = (powerUp.state ?? 0) < 0x80 ? 1360 : 1500
+      const prePowerUpState = powerUp.state ?? 0
       const position = this.enemies.slotFiveSpringOrVinePosition
       if (position) powerUp.syncAliasedPosition(position)
       else if (this.enemies.castleFlagSlot === 5) {
@@ -1000,6 +1009,12 @@ class AreaAttempt {
         powerUp.step(phase, this.scrollX, this.player.isFrozen, this.player.x, this.enemySpriteOffsets[5],
           false, undefined, 0, undefined, true),
       )
+      if (prePowerUpState !== 0) {
+        const nextState = powerUp.state ?? 0
+        this.slotFivePowerUpCycles = nextState < 6 ? 155
+          : nextState < 0x80 ? (1360 + ((phase & 3) === 0 ? 180 : 0))
+          : powerUp.isFlower ? 1590 : 1850
+      }
     }
     const collected = scriptedMovement ? undefined : powerUp.collect(phase, this.scrollX, this.player)
     if (collected !== undefined) {
@@ -1045,6 +1060,7 @@ class AreaAttempt {
     if (this.entranceSpriteUploadPending === undefined && (wasThrowing || this.playerArtwork.throwingRows !== 0)) {
       this.stageTransitionContact(transitionContactDraw, 'throw')
     }
+    this.hudWroteThisStep = this.vramBuffer1.hasScoreWrite || this.vramBuffer1.hasCoinWrite
     if ((phase & 7) === 0 && this.vramBuffer1.tryAddColorWrite()) {
       this.colorWroteThisStep = true
       this.pendingBackgroundColor = ColorRotatePalette[this.colorRotationIndex]

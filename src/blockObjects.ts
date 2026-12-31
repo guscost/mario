@@ -109,6 +109,8 @@ export class BlockObjects {
   private _score = 0
   private _wroteBlockTileThisStep = false
   private _hitThisStep: 'bumped' | 'shattered' | undefined
+  private _steppedActiveBlock = false
+  private _steppedShatteredCount = 0
   private squareTwoCue?: SquareTwoCue
   private noiseCue?: NoiseCue
 
@@ -146,8 +148,12 @@ export class BlockObjects {
     return this._hitThisStep
   }
 
-  get activeShatteredCount(): number {
-    return Number(this.shatteredBricks[0] !== undefined) + Number(this.shatteredBricks[1] !== undefined)
+  get steppedActiveBlock(): boolean {
+    return this._steppedActiveBlock
+  }
+
+  get steppedShatteredCount(): number {
+    return this._steppedShatteredCount
   }
 
   takeSquareTwoCue(): SquareTwoCue | undefined {
@@ -312,9 +318,11 @@ export class BlockObjects {
   step(frame: number, scrollX = 0, endOfLevel = false, spriteOffsets?: Uint8Array): void {
     this.restorePendingBlock()
     this.stagedOamGroups.length = 0
+    this._steppedShatteredCount = Number(this.shatteredBricks[0] !== undefined) + Number(this.shatteredBricks[1] !== undefined)
     this.stepChunks(frame, scrollX, endOfLevel, spriteOffsets)
     this.nextSprite = undefined
     const block = this.active
+    this._steppedActiveBlock = block !== undefined && !block.settled
     if (block === undefined) return
     if (block.settled) {
       this.active = undefined

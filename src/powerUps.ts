@@ -209,6 +209,10 @@ export class PowerUpSlot {
     return this.item?.state
   }
 
+  get isFlower(): boolean {
+    return this.item?.kind === 'flower'
+  }
+
   get motionSpeeds(): Pick<PowerUpMotion, 'xSpeed' | 'ySpeed'> | undefined {
     const item = this.item
     return item && { xSpeed: item.xSpeed, ySpeed: item.ySpeed }

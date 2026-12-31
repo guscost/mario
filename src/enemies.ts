@@ -1644,6 +1644,42 @@ export class EnemySystem {
     return this._estimatedCannonCycles
   }
 
+  checkFireballHit(x: number, y: number, screenLeftX: number, playerX: number): { hit: boolean; cycles: number } {
+    const screenX = x - screenLeftX
+    let cycles = 175
+    for (let slot = 0; slot < ORDINARY_ENEMY_SLOTS; slot++) {
+      const enemy = this.slots[slot]
+      if (enemy === undefined) continue
+      if (enemy instanceof NormalEnemy && enemy.state === 'defeated') continue
+      if (enemy instanceof PipePlant && enemy.defeated) continue
+      if (enemy instanceof SpinyEnemy && enemy.state === 'defeated') continue
+      if ((enemy instanceof HammerBroEnemy || enemy instanceof PodobooEnemy || enemy instanceof BulletBillEnemy
+        || enemy instanceof CheepCheepEnemy || enemy instanceof BlooberEnemy || enemy instanceof LakituEnemy
+        || enemy instanceof BowserFlameEnemy) && enemy.defeated) continue
+      if (enemy instanceof VerticalLift || enemy instanceof BalanceLift || enemy instanceof OscillatingPlatform
+        || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
+        if (!(enemy instanceof VerticalLift && enemy.boundBoxControl === 4)) {
+          cycles += 12
+          continue
+        }
+      }
+      if (enemy instanceof NormalEnemy && enemy.flattened) {
+        cycles += 18
+        continue
+      }
+      if (this.fireballBoxMasked[slot]) {
+        cycles += 18
+        continue
+      }
+      const box = this.savedFireballBoxes[slot]
+      // FireballEnemyCDLoop evaluates enemy_UL <= fb_DR, then enemy_UL <= fb_UL (only if enemy_UL > fb_UL does it immediately exit on enemy_UL > fb_DR).
+      if (box.left > screenX + 8) cycles += 60
+      else if (box.right < screenX) cycles += 85
+      else cycles += 165
+    }
+    return { hit: this.hitByFireball(x, y, screenLeftX, playerX), cycles }
+  }
+
   get sprites(): readonly EnemySprite[] {
     return this.output
   }
@@ -2546,8 +2582,37 @@ export class EnemySystem {
       else this.unreservedBowserRears.delete(slot)
     }
     let enemyCycles = 100
-    for (let slot = 0; slot < slotLimit; finishSlot(slot++)) {
-      enemyCycles += this.estimateSlotCycles(slot, screenLeftX, evenContactFrame, canLoadEnemies)
+    let preSlotCycles = 0
+    let preSlotEnemy: typeof this.slots[number]
+    let prePlantVisible = false
+    const accountSlotCycles = (slot: number) => {
+      const post = this.slots[slot]
+      let cycles = preSlotCycles
+      if (preSlotEnemy === undefined && post !== undefined && slot < ORDINARY_ENEMY_SLOTS) {
+        cycles = post instanceof PipePlant ? 227 : cycles + 280
+      } else if (preSlotEnemy instanceof PipePlant) {
+        if (post === undefined) cycles = 1080
+        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320
+        else if (prePlantVisible) {
+          cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2040 : 1850
+        } else {
+          cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2060 : 1835
+        }
+      } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
+        cycles = preSlotEnemy.height < 8 ? 160 : 1835
+      }
+      if (post && typeof post === 'object' && 'scorePopup' in post && post.scorePopup !== undefined
+        && !(post instanceof PipePlant)) cycles += 180
+      enemyCycles += cycles
+      finishSlot(slot)
+    }
+    for (let slot = 0; slot < slotLimit; accountSlotCycles(slot++)) {
+      preSlotEnemy = this.slots[slot]
+      if (preSlotEnemy instanceof PipePlant) {
+        const nextTimer = timersRunning && preSlotEnemy.frameTimer > 0 ? preSlotEnemy.frameTimer - 1 : preSlotEnemy.frameTimer
+        prePlantVisible = preSlotEnemy.ySpeed < 0 || nextTimer === 0
+      } else prePlantVisible = false
+      preSlotCycles = this.estimateSlotCycles(slot, screenLeftX, evenContactFrame, canLoadEnemies)
       const ownOffset = spriteOffsets?.[slot]
       const special = slot === ORDINARY_ENEMY_SLOTS
       if (special && this.slots[slot] === undefined && this.externalSpecialSlotActive
@@ -3589,48 +3654,59 @@ export class EnemySystem {
     return platformDisplacement
   }
 
-  private estimateSlotCycles(slot: number, screenLeftX: number, evenContactFrame: boolean, canLoadEnemies: boolean): number {
+  private estimateSlotCycles(
+    slot: number, screenLeftX: number, evenContactFrame: boolean, canLoadEnemies: boolean,
+  ): number {
     const enemy = this.slots[slot]
     if (enemy === undefined) return slot === ORDINARY_ENEMY_SLOTS ? 90 : canLoadEnemies ? 210 : 60
     if (enemy instanceof BowserEnemy) {
       if (slot !== enemy.frontSlot) return 60
-      return enemy.disguise !== undefined ? 1800 : evenContactFrame ? 3490 : 3180
+      const jumping = enemy.frameTimer === 0 ? 120 : 0
+      return enemy.disguise !== undefined ? 1800 : (evenContactFrame ? 3495 : 3135) + jumping
     }
     if (enemy instanceof OccupiedBowserRear) {
-      return enemy.disguise !== undefined ? 1800 : evenContactFrame ? 3490 : 3180
+      const jumping = enemy.frameTimer === 0 ? 120 : 0
+      return enemy.disguise !== undefined ? 1800 : (evenContactFrame ? 3495 : 3135) + jumping
     }
     if (enemy instanceof FirebarEnemy) {
       if (slot === enemy.duplicateSlot) return 60
       const x = enemy.x - screenLeftX
       if (x < 1 || x > 255) return 580
-      return enemy.id === LongFirebar ? 6200 : 3395
+      return enemy.id === LongFirebar ? 6200 : 3415
     }
-    if (enemy instanceof PipePlant) {
-      return enemy.defeated ? 1320 : enemy.ySpeed < 0 || enemy.frameTimer === 0 ? 1930 : 230
-    }
-    if (enemy instanceof PodobooEnemy) return 2180
+    if (enemy instanceof PipePlant) return 1960
+    if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? 2115 : 2290
     if (enemy instanceof HammerBroEnemy) return 2850
     if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? 117 : 2100
     if (enemy instanceof LakituEnemy) return 2300
     if (enemy instanceof SpinyEnemy) return 2700
     if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return 2300
-    if (enemy instanceof ParatroopaEnemy) return 2750
-    if (enemy instanceof BalanceLift) return 2400
-    if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) return 2400
+    if (enemy instanceof ParatroopaEnemy) {
+      return enemy.x - screenLeftX > 255 ? 2300 : 2730
+    }
+    if (enemy instanceof BalanceLift) return 1950
+    if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) {
+      const x = enemy.x - screenLeftX
+      return x >= -7 && x <= 239 ? 1960 : 1580
+    }
     if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform
       || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
-      return 2120
+      const width = enemy.boundBoxControl === 5 ? 32 : 48
+      return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 2040 : 1580
     }
     if (enemy instanceof Jumpspring) return 1400
-    if (enemy instanceof Vine) return 1500
+    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1835 : 125
     if (enemy instanceof RetainerEnemy) return 1000
     if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120
     if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900
     if (enemy === OrdinaryPowerUpSlot) return 1500
     if (enemy instanceof NormalEnemy) {
-      if (enemy.state === 'defeated') return 2450
-      if (enemy.state === 'sliding') return 3100
-      return 2680 + (!evenContactFrame ? slot * 70 : 0)
+      const relX = enemy.x - screenLeftX
+      const offscreen = relX < -7 || relX > 255
+      if (enemy.state === 'defeated') return offscreen ? 2250 : 2350
+      if (enemy.state === 'sliding') return 2980
+      if (offscreen) return relX < -16 ? 1560 : 2475
+      return 2735 + (!evenContactFrame ? slot * 85 : 0)
     }
     return 200
   }
