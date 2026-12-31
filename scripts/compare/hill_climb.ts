@@ -8,20 +8,17 @@
  * Usage:
  *   npx tsx scripts/compare/hill_climb.ts [--seed <genome.json>]
  *     [--steps 0.05,0.1,0.2] [--passes 3] [--out /tmp/hill_best.json]
- *     [--holdout <movie-substring>] [--workers 8]
+ *     [--holdout <movie-substring>] [--workers 8] [--fitness <fitness.json>]
  */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from '../../src/nmiEstimate'
+import { estimateParamBounds } from './evolve'
 
 type Genome = Record<keyof NmiEstimateParams, number>
 const PARAM_KEYS = Object.keys(DEFAULT_NMI_ESTIMATE_PARAMS) as (keyof NmiEstimateParams)[]
-const BOUNDS: Record<keyof NmiEstimateParams, [number, number]> = Object.fromEntries(
-  PARAM_KEYS.map(key => key === 'budget'
-    ? [key, [22000, 26000]] as const
-    : [key, [Math.max(1, DEFAULT_NMI_ESTIMATE_PARAMS[key] / 4), DEFAULT_NMI_ESTIMATE_PARAMS[key] * 4]] as const),
-) as Record<keyof NmiEstimateParams, [number, number]>
+const BOUNDS = estimateParamBounds()
 
 function clamp(key: keyof NmiEstimateParams, value: number): number {
   const [lo, hi] = BOUNDS[key]
@@ -33,12 +30,13 @@ interface EvalResult {
   perMovie: Record<string, { f1: number; tp: number; fp: number; fn: number; firstDivergence: number }>
 }
 
-function evaluate(genome: Genome, holdout: string | undefined): Promise<EvalResult> {
+function evaluate(genome: Genome, holdout: string | undefined, fitnessPath?: string): Promise<EvalResult> {
   return new Promise((resolve, reject) => {
     const paramsPath = `/tmp/hill_params_${process.pid}_${Math.random().toString(36).slice(2)}.json`
     fs.writeFileSync(paramsPath, JSON.stringify(genome))
     const args = ['scripts/compare/evolve_worker.ts', paramsPath]
     if (holdout) args.push('--holdout', holdout)
+    if (fitnessPath) args.push('--fitness', fitnessPath)
     const child = spawn('npx', ['tsx', ...args], { cwd: path.resolve(__dirname, '../..'), stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
@@ -58,7 +56,7 @@ function evaluate(genome: Genome, holdout: string | undefined): Promise<EvalResu
 }
 
 async function evaluatePool(
-  genomes: Genome[], holdout: string | undefined, workers: number,
+  genomes: Genome[], holdout: string | undefined, workers: number, fitnessPath?: string,
 ): Promise<(EvalResult | undefined)[]> {
   const results: (EvalResult | undefined)[] = new Array(genomes.length).fill(undefined)
   let next = 0
@@ -66,7 +64,7 @@ async function evaluatePool(
     while (next < genomes.length) {
       const index = next++
       try {
-        results[index] = await evaluate(genomes[index], holdout)
+        results[index] = await evaluate(genomes[index], holdout, fitnessPath)
       } catch (error) {
         console.error(`candidate ${index} failed:`, error)
       }
@@ -88,11 +86,12 @@ async function main(): Promise<void> {
   const outPath = opt('--out', '/tmp/hill_best.json')
   const holdout = args.includes('--holdout') ? opt('--holdout', '') || undefined : undefined
   const workers = Number(opt('--workers', '8'))
+  const fitnessPath = args.includes('--fitness') ? opt('--fitness', '') || undefined : undefined
 
   let current: Genome = seedPath && fs.existsSync(seedPath)
     ? { ...DEFAULT_NMI_ESTIMATE_PARAMS, ...JSON.parse(fs.readFileSync(seedPath, 'utf8')) }
     : { ...DEFAULT_NMI_ESTIMATE_PARAMS }
-  let currentResult = await evaluate(current, holdout)
+  let currentResult = await evaluate(current, holdout, fitnessPath)
   console.log(`seed fitness=${currentResult.fitness.toFixed(4)} perMovie=${JSON.stringify(currentResult.perMovie)}`)
 
   for (let pass = 0; pass < maxPasses; pass++) {
@@ -100,12 +99,15 @@ async function main(): Promise<void> {
     for (const key of PARAM_KEYS) {
       const candidates: Genome[] = []
       for (const step of steps) {
-        for (const factor of [1 - step, 1 + step]) {
-          const candidate: Genome = { ...current, [key]: clamp(key, current[key] * factor) }
+        // Zero-valued knobs (e.g. `enemyBowserJump`) cannot move
+        // multiplicatively; nudge them by an absolute amount instead.
+        const deltas = current[key] === 0 ? [-step * 100, step * 100] : [current[key] * (1 - step), current[key] * (1 + step)]
+        for (const value of deltas) {
+          const candidate: Genome = { ...current, [key]: clamp(key, value) }
           if (candidate[key] !== current[key]) candidates.push(candidate)
         }
       }
-      const results = await evaluatePool(candidates, holdout, workers)
+      const results = await evaluatePool(candidates, holdout, workers, fitnessPath)
       let bestIndex = -1
       let bestFitness = currentResult.fitness
       results.forEach((result, i) => {

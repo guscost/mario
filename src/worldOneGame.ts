@@ -202,7 +202,8 @@ class AreaAttempt {
   private hudWroteThisStep = false
   private lastStepPhase = 0
   private scrolledThisStep = false
-  private slotFivePowerUpCycles = 0
+  private slotFiveState?: number
+  private slotFiveIsFlower = false
   private pipeChangeTicks = 0
   private verticalPipeTicks?: number
   private savedScrollDisplacement = 0
@@ -237,7 +238,7 @@ class AreaAttempt {
   enemySprites: EnemySystem['sprites'] = []
   specialBankWrites: EnemySystem['specialBankWrites'] = []
   linkedTileOwners: EnemySystem['linkedTileOwners'] = new Map()
-  private readonly estimateParams: NmiEstimateParams
+  estimateParams: NmiEstimateParams
   /** Breakdown of the most recent `estimatedNmiOverran` evaluation, for diagnostics. */
   lastEstimateBreakdown?: NmiEstimateBreakdown
   private readonly spriteGroupOffsets = Uint8Array.of(0x30, 0x48, 0x60, 0x78, 0x90, 0xa8, 0xc0, 0xd8, 0xe8, 0x24, 0xf8, 0xfc, 0x28, 0x2c)
@@ -493,8 +494,10 @@ class AreaAttempt {
       throwingRows: this.player.throwingRows,
       fireball: this.fireballs.estimateCounts,
       airBubbleSlots: this.airBubbles ? 3 : 0,
-      enemyCycles: this.enemies.estimatedEnemyCycles,
-      slotFivePowerUpCycles: this.slotFivePowerUpCycles,
+      enemy: this.enemies.enemyCounts,
+      slotFiveState: this.slotFiveState,
+      slotFiveIsFlower: this.slotFiveIsFlower,
+      slotFivePhase: this.lastStepPhase,
       steppedActiveBlock: this.blockObjects.steppedActiveBlock,
       hasActiveBlock: this.blockObjects.hasActiveBlock,
       steppedShatteredCount: this.blockObjects.steppedShatteredCount,
@@ -770,7 +773,8 @@ class AreaAttempt {
     this.hudWroteThisStep = false
     this.lastStepPhase = phase
     this.scrolledThisStep = false
-    this.slotFivePowerUpCycles = 0
+    this.slotFiveState = undefined
+    this.slotFiveIsFlower = false
     this.player.setArtworkFrame(phase)
     const entranceSetup = this.entranceSetupPending
     const previousUpload = this.entranceSpriteUploadPending
@@ -1017,11 +1021,8 @@ class AreaAttempt {
           false, undefined, 0, undefined, true),
       )
       if (prePowerUpState !== 0) {
-        const nextState = powerUp.state ?? 0
-        const p = this.estimateParams
-        this.slotFivePowerUpCycles = nextState < 6 ? p.slotFiveIdle
-          : nextState < 0x80 ? (p.slotFiveActiveBase + ((phase & 3) === 0 ? p.slotFiveActivePhase : 0))
-          : powerUp.isFlower ? p.slotFiveFlower : p.slotFiveOther
+        this.slotFiveState = powerUp.state ?? 0
+        this.slotFiveIsFlower = powerUp.isFlower
       }
     }
     const collected = scriptedMovement ? undefined : powerUp.collect(phase, this.scrollX, this.player)
@@ -1475,9 +1476,14 @@ export class WorldOneGame {
       { estimateParams: this.estimateParams })
   }
 
-  /** Replaces the NMI cycle-estimate parameters used by subsequent attempts. */
+  /**
+   * Replaces the NMI cycle-estimate parameters. The live attempt picks them
+   * up immediately: subsystems report work counts and the attempt prices
+   * them at evaluation time, so no subsystem state needs rebuilding.
+   */
   setEstimateParams(params: NmiEstimateParams): void {
     this.estimateParams = params
+    this.attempt.estimateParams = params
   }
 
   /** Reset: warm boot preserves the top score; everything else restarts at the title screen. */

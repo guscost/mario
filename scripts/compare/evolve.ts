@@ -25,7 +25,7 @@
  * Usage:
  *   npx tsx scripts/compare/evolve.ts [--pop 24] [--generations 30]
  *     [--seed 1] [--out /tmp/evolve_best.json] [--holdout <movie-substring>]
- *     [--resume <checkpoint.json>] [--workers 8]
+ *     [--resume <checkpoint.json>] [--workers 8] [--fitness <fitness.json>]
  */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -37,14 +37,22 @@ type Genome = Record<keyof NmiEstimateParams, number>
 const PARAM_KEYS = Object.keys(DEFAULT_NMI_ESTIMATE_PARAMS) as (keyof NmiEstimateParams)[]
 const BUDGET_KEY: keyof NmiEstimateParams = 'budget'
 
-// Plausible bounds: costs stay positive and within ~4x of the hand-tuned
-// defaults; the budget stays within the physically meaningful window
-// (frame 29,780.5 minus VBlank/sprite-0 wait, roughly 22k-26k).
-const BOUNDS: Record<keyof NmiEstimateParams, [number, number]> = Object.fromEntries(
-  PARAM_KEYS.map(key => key === BUDGET_KEY
-    ? [key, [22000, 26000]] as const
-    : [key, [Math.max(1, DEFAULT_NMI_ESTIMATE_PARAMS[key] / 4), DEFAULT_NMI_ESTIMATE_PARAMS[key] * 4]] as const),
-) as Record<keyof NmiEstimateParams, [number, number]>
+// Plausible bounds: costs stay within ~4x of the hand-tuned defaults; the
+// budget stays within the physically meaningful window (frame 29,780.5
+// minus VBlank/sprite-0 wait, roughly 22k-26k). Zero-valued per-iteration
+// knobs (e.g. `enemyBowserJump`) get an absolute window instead of a
+// multiplicative one, which would pin them at 0.
+export function estimateParamBounds(): Record<keyof NmiEstimateParams, [number, number]> {
+  return Object.fromEntries(
+    PARAM_KEYS.map(key => key === BUDGET_KEY
+      ? [key, [22000, 26000]] as const
+      : DEFAULT_NMI_ESTIMATE_PARAMS[key] > 0
+        ? [key, [DEFAULT_NMI_ESTIMATE_PARAMS[key] / 4, DEFAULT_NMI_ESTIMATE_PARAMS[key] * 4]] as const
+        : [key, [0, 500]] as const),
+  ) as Record<keyof NmiEstimateParams, [number, number]>
+}
+
+const BOUNDS = estimateParamBounds()
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
@@ -100,12 +108,13 @@ interface EvalResult {
   perMovie: Record<string, { f1: number; tp: number; fp: number; fn: number; firstDivergence: number }>
 }
 
-function evaluate(genome: Genome, holdout: string | undefined, workers: number): Promise<EvalResult> {
+function evaluate(genome: Genome, holdout: string | undefined, workers: number, fitnessPath?: string): Promise<EvalResult> {
   return new Promise((resolve, reject) => {
     const paramsPath = `/tmp/evolve_params_${process.pid}.json`
     fs.writeFileSync(paramsPath, JSON.stringify(genome))
     const args = ['scripts/compare/evolve_worker.ts', paramsPath]
     if (holdout) args.push('--holdout', holdout)
+    if (fitnessPath) args.push('--fitness', fitnessPath)
     const child = spawn('npx', ['tsx', ...args], { cwd: path.resolve(__dirname, '../..'), stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
@@ -129,7 +138,7 @@ function evaluate(genome: Genome, holdout: string | undefined, workers: number):
 }
 
 async function evaluatePool(
-  genomes: Genome[], holdout: string | undefined, workers: number,
+  genomes: Genome[], holdout: string | undefined, workers: number, fitnessPath?: string,
 ): Promise<(EvalResult | undefined)[]> {
   const results: (EvalResult | undefined)[] = new Array(genomes.length).fill(undefined)
   let next = 0
@@ -137,7 +146,7 @@ async function evaluatePool(
     while (next < genomes.length) {
       const index = next++
       try {
-        results[index] = await evaluate(genomes[index], holdout, workers)
+        results[index] = await evaluate(genomes[index], holdout, workers, fitnessPath)
       } catch (error) {
         console.error(`candidate ${index} failed:`, error)
         results[index] = undefined
@@ -167,6 +176,7 @@ async function main(): Promise<void> {
   const outPath = opt('--out', '/tmp/evolve_best.json')
   const holdout = args.includes('--holdout') ? opt('--holdout', '') || undefined : undefined
   const workers = Number(opt('--workers', '8'))
+  const fitnessPath = args.includes('--fitness') ? opt('--fitness', '') || undefined : undefined
   const resumePath = args.includes('--resume') ? opt('--resume', '') : undefined
   const rng = mulberry32(seed)
 
@@ -192,7 +202,7 @@ async function main(): Promise<void> {
   }
 
   for (let generation = startGeneration; generation < generations; generation++) {
-    const results = await evaluatePool(population, holdout, workers)
+    const results = await evaluatePool(population, holdout, workers, fitnessPath)
     const scored = population.map((genome, i) => ({ genome, result: results[i] }))
       .filter((entry): entry is { genome: Genome; result: EvalResult } => entry.result !== undefined)
       .sort((a, b) => b.result.fitness - a.result.fitness)

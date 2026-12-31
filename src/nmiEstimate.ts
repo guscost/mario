@@ -17,7 +17,8 @@
 export interface NmiEstimateParams {
   /** Post-sprite-0 NMI budget in CPU cycles; overrun when total >= budget. */
   budget: number
-  // PlayerControl (PlayerMovementSubs / ScrollHandler path)
+  // PlayerControl (PlayerMovementSubs / ScrollHandler path): one base cost
+  // selected by posture/scroll state, plus a per-hit add-on.
   playerCrouchNoScroll: number
   playerNoScrollLockedOrStill: number
   playerGrounded: number
@@ -111,10 +112,12 @@ export interface NmiEstimateParams {
   cannonBillUnlaunched: number
   cannonBillErased: number
   cannonSpawn: number
-  // PlayerGfxHandler
+  // PlayerGfxHandler: base draw, plus a second RenderPlayerSub pass when
+  // throwing (throwingRows is the row count of that pass).
   playerGfxThrowing: number
   playerGfxNormal: number
-  // BlockObjMT_Updater + BlockObjectsCore
+  // BlockObjMT_Updater + BlockObjectsCore: base is the fixed two-slot scan;
+  // per-iteration costs are charged per active block / shattered brick.
   blockBase: number
   blockActive: number
   blockActiveHas: number
@@ -130,18 +133,21 @@ export interface NmiEstimateParams {
   miscHammerCharging: number
   miscCoinExpired: number
   miscCoin: number
-  // RunGameTimer + ColorRotation
+  // RunGameTimer + ColorRotation: base is the fixed guard checks; per-write
+  // costs are charged when the timer / color rotation actually writes.
   timerBase: number
   timerWrote: number
   colorWrote: number
-  // AreaParserTaskHandler
+  // AreaParserTaskHandler: one cost per task class in the 8-step cycle
+  // (7/3 render, 6/2/5/1 parse+increment, 4 parse, 0 attribute tables).
   parserTask73: number
   parserTask6215: number
   parserTask4: number
   parserTask0: number
   parserPendingRemoval: number
   parserIdle: number
-  // Slot-5 power-up (FloateyNumbersRoutine / PowerUpObjCore alias)
+  // Slot-5 power-up (FloateyNumbersRoutine / PowerUpObjCore alias): base by
+  // state class, plus a per-phase add-on on phase 0.
   slotFiveIdle: number
   slotFiveActiveBase: number
   slotFiveActivePhase: number
@@ -475,7 +481,12 @@ export interface NmiEstimateInput {
   /** Air-bubble slots stepped this step (0 when not in a water area). */
   airBubbleSlots: number
   enemy: EnemyEstimateCounts
-  slotFivePowerUpCycles: number
+  /** Slot-5 power-up state after stepping; `undefined` when not stepped. */
+  slotFiveState: number | undefined
+  /** Slot-5 power-up is a flower (only priced when `slotFiveState >= 0x80`). */
+  slotFiveIsFlower: boolean
+  /** Frame phase; the active slot-5 add-on applies when `phase & 3 === 0`. */
+  slotFivePhase: number
   steppedActiveBlock: boolean
   hasActiveBlock: boolean
   steppedShatteredCount: number
@@ -530,7 +541,41 @@ export function computeNmiEstimateBreakdown(
       + f.hitCheckLeft * params.fireballHitCheckLeft + f.hitCheckRight * params.fireballHitCheckRight
       + f.hitCheckOverlap * params.fireballHitCheckOverlap
       + input.airBubbleSlots * params.airBubble
-  const enemy = input.enemyCycles + input.slotFivePowerUpCycles
+  const e = input.enemy
+  const enemy = params.enemyBase
+    + e.empty * params.enemyEmptySlot + e.emptySpecial * params.enemyEmptySlotSpecial
+    + e.emptyNoLoad * params.enemyEmptySlotNoLoad
+    + e.bowserDisguise * params.enemyBowserDisguise + e.bowserEven * params.enemyBowserEven
+    + e.bowserOdd * params.enemyBowserOdd + e.bowserJump * params.enemyBowserJump
+    + e.firebarOffscreen * params.enemyFirebarOffscreen + e.firebarLong * params.enemyFirebarLong
+    + e.firebarShort * params.enemyFirebarShort + e.pipePlant * params.enemyPipePlant
+    + e.podobooHigh * params.enemyPodobooHigh + e.podobooLow * params.enemyPodobooLow
+    + e.hammerBro * params.enemyHammerBro + e.bulletBillCannon * params.enemyBulletBillCannon
+    + e.bulletBill * params.enemyBulletBill + e.lakitu * params.enemyLakitu
+    + e.spiny * params.enemySpiny + e.blooberCheep * params.enemyBlooberCheep
+    + e.paratroopaOffscreen * params.enemyParatroopaOffscreen + e.paratroopa * params.enemyParatroopa
+    + e.balanceLift * params.enemyBalanceLift + e.smallLiftOnscreen * params.enemySmallLiftOnscreen
+    + e.smallLiftOffscreen * params.enemySmallLiftOffscreen
+    + e.platformOnscreen * params.enemyPlatformOnscreen + e.platformOffscreen * params.enemyPlatformOffscreen
+    + e.jumpspring * params.enemyJumpspring + e.vineSpecial * params.enemyVineSpecial
+    + e.vine * params.enemyVine + e.retainer * params.enemyRetainer + e.noRun * params.enemyNoRun
+    + e.castleFlag * params.enemyCastleFlag + e.ordinaryPowerUp * params.enemyOrdinaryPowerUp
+    + e.normalDefeatedOffscreen * params.enemyNormalDefeatedOffscreen
+    + e.normalDefeated * params.enemyNormalDefeated + e.normalSliding * params.enemyNormalSliding
+    + e.normalStunned * params.enemyNormalStunned + e.normalOffscreenFar * params.enemyNormalOffscreenFar
+    + e.normalOffscreen * params.enemyNormalOffscreen + e.normalBase * params.enemyNormalBase
+    + e.normalPairOdd * params.enemyNormalPairOdd + e.normalPairEven * params.enemyNormalPairEven
+    + e.fallback * params.enemyFallback + e.scorePopup * params.enemyScorePopup
+    + e.spawned * params.enemySpawned + e.spawnedPipePlant * params.enemySpawnedPipePlant
+    + e.pipePlantErased * params.enemyPipePlantErased
+    + e.pipePlantDefeatedVisible * params.enemyPipePlantDefeatedVisible
+    + e.pipePlantDefeatedHidden * params.enemyPipePlantDefeatedHidden
+    + e.pipePlantVisibleOnscreen * params.enemyPipePlantVisibleOnscreen
+    + e.pipePlantVisibleOffscreen * params.enemyPipePlantVisibleOffscreen
+    + e.pipePlantHiddenOnscreen * params.enemyPipePlantHiddenOnscreen
+    + e.pipePlantHiddenOffscreen * params.enemyPipePlantHiddenOffscreen
+    + e.pipePlantEvenExtra * params.enemyPipePlantEvenExtra + e.vineShort * params.enemyVineShort
+    + slotFivePowerUpCycles(input, params)
   const playerGfx = input.throwingRows !== 0 ? params.playerGfxThrowing : params.playerGfxNormal
   const block = params.blockBase
     + (input.steppedActiveBlock ? params.blockActive + (input.hasActiveBlock ? params.blockActiveHas : 0) : 0)
@@ -566,6 +611,16 @@ export function computeNmiEstimateBreakdown(
     playerControl, fireball, enemy, playerGfx, block, misc,
     cannon, timer, parser,
   }
+}
+
+function slotFivePowerUpCycles(input: NmiEstimateInput, params: NmiEstimateParams): number {
+  const state = input.slotFiveState
+  if (state === undefined) return 0
+  if (state < 6) return params.slotFiveIdle
+  if (state < 0x80) {
+    return params.slotFiveActiveBase + ((input.slotFivePhase & 3) === 0 ? params.slotFiveActivePhase : 0)
+  }
+  return input.slotFiveIsFlower ? params.slotFiveFlower : params.slotFiveOther
 }
 
 export function estimateNmiOverran(input: NmiEstimateInput, params: NmiEstimateParams): boolean {

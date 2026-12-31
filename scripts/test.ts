@@ -1,3 +1,4 @@
+import './tests/nmiEstimate'
 import './tests/areaRendering'
 import './tests/gameMechanics'
 import './tests/collisions'

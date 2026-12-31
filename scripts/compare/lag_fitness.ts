@@ -90,7 +90,7 @@ export interface LagFitness {
 }
 
 export async function evaluateMovie(
-  spec: MovieSpec, params: NmiEstimateParams, maxFrame?: number,
+  spec: MovieSpec, params: NmiEstimateParams, maxFrame?: number, fitnessConfig: FitnessConfig = DEFAULT_FITNESS_CONFIG,
 ): Promise<LagFitness> {
   const movie = await parseMovieFile(
     new Uint8Array(fs.readFileSync(path.join(root, spec.file))), spec.file,
@@ -136,14 +136,14 @@ export async function evaluateMovie(
       if (breakdown) {
         const nextFrame = player.frameIndex + 1
         const shouldLag = expected.has(nextFrame)
-        // Only frames within 3000 cycles of the budget carry signal: far
-        // below-budget frames are trivially correct and would let a
-        // "predict nothing" genome score a perfect margin. Lag frames
-        // count double, since they are the rare, informative cases.
-        if (Math.abs(breakdown.total - params.budget) <= 3000) {
+        // Only frames within `marginWindow` cycles of the budget carry
+        // signal: far below-budget frames are trivially correct and would
+        // let a "predict nothing" genome score a perfect margin. Lag frames
+        // count extra, since they are the rare, informative cases.
+        if (Math.abs(breakdown.total - params.budget) <= fitnessConfig.marginWindow) {
           const correct = breakdown.overran === shouldLag
-          const weight = shouldLag ? 2 : 1
-          marginSum += weight * (correct ? 1 : Math.exp(-Math.abs(breakdown.total - params.budget) / 500))
+          const weight = shouldLag ? fitnessConfig.marginLagWeight : 1
+          marginSum += weight * (correct ? 1 : Math.exp(-Math.abs(breakdown.total - params.budget) / fitnessConfig.marginScale))
           marginCount += weight
         }
         if (breakdown.overran !== shouldLag) marginActive = false
@@ -200,7 +200,44 @@ export async function evaluateMovie(
   }
 }
 
-export function combinedFitness(results: LagFitness[]): number {
+/**
+ * Tunable fitness knobs, shared by `lag_fitness.ts`, `evolve_worker.ts`,
+ * `evolve.ts`, and `hill_climb.ts`. Every field is overridable via a
+ * `fitness.json` (partial) or CLI flags; defaults reproduce the original
+ * scoring.
+ */
+export interface FitnessConfig {
+  /** Margin window: only frames within this many cycles of the budget score. */
+  marginWindow: number
+  /** Exponential decay scale (cycles) for wrong-side margin scores. */
+  marginScale: number
+  /** Weight for lag frames in the margin score (non-lag frames weigh 1). */
+  marginLagWeight: number
+  /** Weight of mean per-movie F1 in `combinedFitness`. */
+  weightMeanF1: number
+  /** Weight of pooled micro-F1 in `combinedFitness`. */
+  weightMicroF1: number
+  /** Weight of mean margin score in `combinedFitness`. */
+  weightMargin: number
+  /** Weight of the perfect-lag-set bonus in `combinedFitness`. */
+  weightPerfect: number
+}
+
+export const DEFAULT_FITNESS_CONFIG: FitnessConfig = {
+  marginWindow: 3000,
+  marginScale: 500,
+  marginLagWeight: 2,
+  weightMeanF1: 0.4,
+  weightMicroF1: 0.4,
+  weightMargin: 0.15,
+  weightPerfect: 0.05,
+}
+
+export function resolveFitnessConfig(overrides?: Partial<FitnessConfig> | null): FitnessConfig {
+  return overrides ? { ...DEFAULT_FITNESS_CONFIG, ...overrides } : { ...DEFAULT_FITNESS_CONFIG }
+}
+
+export function combinedFitness(results: LagFitness[], config: FitnessConfig = DEFAULT_FITNESS_CONFIG): number {
   if (results.length === 0) return 0
   const meanF1 = results.reduce((sum, r) => sum + r.f1, 0) / results.length
   // Micro-F1 over pooled tp/fp/fn: a candidate that predicts no lags at all
@@ -219,36 +256,44 @@ export function combinedFitness(results: LagFitness[]): number {
   // before the first divergence, giving the EA a gradient where binary
   // F1 is flat. Weighted below F1 so exact lag sets still dominate.
   const meanMargin = results.reduce((sum, r) => sum + r.marginScore, 0) / results.length
-  return 0.4 * meanF1 + 0.4 * microF1 + 0.15 * meanMargin + 0.05 * perfect
+  return config.weightMeanF1 * meanF1 + config.weightMicroF1 * microF1
+    + config.weightMargin * meanMargin + config.weightPerfect * perfect
 }
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
+  const opt = (name: string, fallback?: string): string | undefined => {
+    const i = args.indexOf(name)
+    return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+  }
+  const fitnessConfig = resolveFitnessConfig(
+    opt('--fitness') ? JSON.parse(fs.readFileSync(opt('--fitness')!, 'utf8')) : undefined,
+  )
   if (args[0] === '--all') {
     const params = resolveNmiEstimateParams(
       args[1] ? JSON.parse(fs.readFileSync(args[1], 'utf8')) : undefined,
     )
     const results: LagFitness[] = []
     for (const spec of MOVIES) {
-      const result = await evaluateMovie(spec, params)
+      const result = await evaluateMovie(spec, params, undefined, fitnessConfig)
       results.push(result)
       console.log(`${spec.file}: F1=${result.f1.toFixed(4)} P=${result.precision.toFixed(3)} R=${result.recall.toFixed(3)} ` +
         `tp=${result.tp} fp=${result.fp} fn=${result.fn} firstDiv=${result.firstDivergence} ` +
         `firstStateDiv=${result.firstStateDivergence} final=${JSON.stringify(result.final)}`)
     }
-    console.log(JSON.stringify({ fitness: combinedFitness(results), results }, null, 2))
+    console.log(JSON.stringify({ fitness: combinedFitness(results, fitnessConfig), results }, null, 2))
     return
   }
   const [file, tracePath, maxFrameArg, paramsPath] = args
   if (!file || !tracePath) {
-    console.error('usage: lag_fitness.ts <movie> <trace.tsv> [maxFrame] [params.json] | --all [params.json]')
+    console.error('usage: lag_fitness.ts <movie> <trace.tsv> [maxFrame] [params.json] [--fitness <fitness.json>] | --all [params.json] [--fitness <fitness.json>]')
     process.exit(1)
   }
   const params = resolveNmiEstimateParams(
     paramsPath ? JSON.parse(fs.readFileSync(paramsPath, 'utf8')) : undefined,
   )
   const result = await evaluateMovie(
-    { file, trace: tracePath }, params, maxFrameArg ? Number(maxFrameArg) : undefined,
+    { file, trace: tracePath }, params, maxFrameArg ? Number(maxFrameArg) : undefined, fitnessConfig,
   )
   console.log(JSON.stringify(result, null, 2))
 }
