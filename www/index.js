@@ -6225,7 +6225,7 @@
           if (post === void 0) cycles = 1080;
           else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320;
           else if (prePlantVisible) {
-            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1900) + (evenContactFrame ? 200 : 0);
+            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1900) + (evenContactFrame ? 100 : 0);
           } else {
             cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2;
           }

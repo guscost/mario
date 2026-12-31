@@ -2600,7 +2600,7 @@ export class EnemySystem {
           // and player-collision core that visibility enables. Even frames
           // also run PlayerEnemyCollision's collision core.
           cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1900)
-            + (evenContactFrame ? 200 : 0)
+            + (evenContactFrame ? 100 : 0)
         } else {
           // Hidden in the pipe: EnemyGfxHandler returns before writing sprites and
           // PlayerEnemyCollision leaves before the collision core, so only the
@@ -3717,7 +3717,7 @@ export class EnemySystem {
       if (enemy.state === 'defeated') return offscreen ? 2400 : 2600
       if (enemy.state === 'sliding') return 2800
       if (offscreen) return relX < -16 ? 1500 : 2400
-      return 2350 + (!evenContactFrame ? slot * 60 : 150)
+      return 2350 + (!evenContactFrame ? slot * 60 : 100)
     }
     return 200
   }
