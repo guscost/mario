@@ -425,6 +425,32 @@ test('batched effect-only ticks keep their spacing and rebase after an audio clo
   assert.ok(Math.abs((sources[4].startedAt! - clock.currentTime) * NTSC_FRAME_RATE - 2) < 1e-9)
 })
 
+test('playback speed scales audio frames and resamples effects proportionally', async t => {
+  const sources = recordAudioSources(t)
+  const track = {
+    headerOrder: Uint8Array.of(0), headers: Uint8Array.of(0, 0, 0, 0, 0, 0),
+    data: Uint8Array.of(0x80, 2, 0), noteLengths: Uint8Array.of(4),
+    frequencyRegisters: Uint8Array.of(0, 0, 0, 0x88),
+  }
+  const audio = new GameAudio({ [CloudMusic]: track })
+  await audio.activate()
+  audio.setPlaybackSpeed(4)
+  audio.step(undefined, { musicTrack: CloudMusic })
+  audio.step({ squareOne: Sfx_SmallJump })
+  audio.step()
+  audio.step({ squareTwo: Sfx_CoinGrab })
+  // Four gameplay ticks at 4x occupy one 1x frame, not four.
+  assert.deepEqual(sources.map(source => Math.round(source.startedAt! * NTSC_FRAME_RATE * 4)), [1, 2, 4])
+  assert.ok(sources.every(source => source.playbackRate.value === 4))
+  // The square-2 effect gate expires after its 34 ticks at the scaled rate.
+  audio.setPlaybackSpeed(1)
+  for (let frame = 0; frame < 34; frame++) audio.step()
+  assert.equal(sources.length, 3)
+  audio.step({ squareTwo: Sfx_CoinGrab })
+  assert.equal(sources.length, 4)
+  assert.equal(sources[3].playbackRate.value, 1)
+})
+
 test('pause chimes cut active effects and keep the music counter frozen through the resume chime', async t => {
   const sources = recordAudioSources(t)
   const track = {

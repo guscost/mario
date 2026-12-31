@@ -375,6 +375,7 @@ export class GameAudio {
   private queuedEventMusic?: EventMusicTrack
   private queuedEffects?: Pick<GameSoundCues, 'squareOne' | 'squareTwo' | 'noise'>
   private nextAudioTick = 0
+  private playbackSpeed = 1
   private squareTwoLockedUntil = 0
   private squareOnePlayback?: PulsePlayback
   private readonly squareOne: MusicEffectVoice<SquareOneCue> = { buffers: new Map(), playingMusic: false, effectUntil: 0 }
@@ -389,6 +390,15 @@ export class GameAudio {
 
   get eventMusicActive(): boolean {
     return this.eventMusic !== undefined
+  }
+
+  setPlaybackSpeed(speed: number): void {
+    if (!Number.isFinite(speed) || speed <= 0) return
+    if (speed === this.playbackSpeed) return
+    this.playbackSpeed = speed
+    // Rebase the scheduled frame so the next tick starts one scaled frame
+    // after the current audio clock instead of inheriting the old spacing.
+    this.nextAudioTick = 0
   }
 
   async activate(): Promise<void> {
@@ -411,6 +421,7 @@ export class GameAudio {
     previous.context = undefined
     this.context = context
     this.nextAudioTick = 0
+    this.playbackSpeed = previous.playbackSpeed
     this.squareTwoLockedUntil = 0
     this.squareOnePlayback = undefined
   }
@@ -425,8 +436,12 @@ export class GameAudio {
     const context = this.context
     const now = context?.currentTime ?? 0
     // Catch-up gameplay ticks occupy separate audio frames, even when they queue no sound.
-    const start = this.nextAudioTick > now ? this.nextAudioTick : now + FRAME_SECONDS
-    if (context) this.nextAudioTick = start + FRAME_SECONDS
+    // At playback speed > 1 each frame is proportionally shorter, so the
+    // scheduled ticks stay in step with the accelerated gameplay instead of
+    // queueing up at 1x spacing and overrunning the audio clock.
+    const frameSeconds = FRAME_SECONDS / this.playbackSpeed
+    const start = this.nextAudioTick > now ? this.nextAudioTick : now + frameSeconds
+    if (context) this.nextAudioTick = start + frameSeconds
 
     const queueSound = cues?.queueForNextSoundPass === true
     const queueMusic = queueSound && (cues.areaMusic !== undefined || cues.eventMusic !== undefined)
@@ -524,10 +539,10 @@ export class GameAudio {
     if (effect !== undefined && start >= this.squareTwoLockedUntil - 1e-9) {
       this.playVoice(context, start, this.squareTwo, effect, (_, rate) => synthesizeSquareTwoCue(effect, rate))
       this.squareTwo.playingMusic = false
-      this.squareTwo.effectUntil = start + (SQUARE_TWO_PROGRAMS[effect].counter - 1) * FRAME_SECONDS
+      this.squareTwo.effectUntil = start + (SQUARE_TWO_PROGRAMS[effect].counter - 1) * frameSeconds
       if (effect === Sfx_ExtraLife) {
         // The 1-UP handler ignores the queue even on the tick it stops the voice.
-        this.squareTwoLockedUntil = this.squareTwo.effectUntil + FRAME_SECONDS
+        this.squareTwoLockedUntil = this.squareTwo.effectUntil + frameSeconds
       }
     }
     const deathLoaded = event === DeathMusic && eventData !== undefined
@@ -556,7 +571,7 @@ export class GameAudio {
       const flame = effects.noise === Sfx_BowserFlame
       this.playVoice(context, start, this.noise, effects.noise, (_, rate) => (flame ? synthesizeBowserFlame : synthesizeBrickShatter)(rate))
       this.noise.playingMusic = false
-      this.noise.effectUntil = start + (flame ? BOWSER_FLAME_TICKS : SHATTER_TICKS) * FRAME_SECONDS
+      this.noise.effectUntil = start + (flame ? BOWSER_FLAME_TICKS : SHATTER_TICKS) * frameSeconds
     }
     if (notes?.noise && start >= this.noise.effectUntil - 1e-9) {
       const { beat, ticks } = notes.noise
@@ -596,7 +611,7 @@ export class GameAudio {
       this.squareOnePlayback = { program, start, controlWrites: [] }
     }
     this.squareOne.playingMusic = false
-    this.squareOne.effectUntil = start + (program.counter - 1) * FRAME_SECONDS
+    this.squareOne.effectUntil = start + (program.counter - 1) * (FRAME_SECONDS / this.playbackSpeed)
   }
 
   private writeSquareOneEffectControl(context: AudioContext, start: number, sweep: number): void {
@@ -651,6 +666,9 @@ export class GameAudio {
     voice.source?.stop(start)
     const source = context.createBufferSource()
     source.buffer = buffer
+    // Buffers are synthesized at 1x; resampling them at the playback speed
+    // keeps each effect's duration proportional to its frame count.
+    source.playbackRate.value = this.playbackSpeed
     source.connect(context.destination)
     source.onended = () => {
       source.disconnect()

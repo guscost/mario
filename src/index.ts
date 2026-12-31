@@ -198,6 +198,7 @@ function startGame(activateAudio = false): void {
   function syncLiveConfigFromInputs(): void {
     playerConfig.frameRate = clampFloat(paramFrameRate?.value, NTSC_FRAME_RATE, 1, 240)
     playerConfig.playbackSpeed = clampFloat(paramSpeed?.value, 1, 0.1, 16)
+    gameAudio.setPlaybackSpeed(playerConfig.playbackSpeed)
     playerConfig.maxSpritesPerScanline = clampInt(paramSpriteLimit?.value, 8, 0, 64)
     if (paramBootFrames && paramBootMode) {
       paramBootFrames.disabled = paramBootMode.value !== 'manual'
@@ -271,6 +272,7 @@ function startGame(activateAudio = false): void {
     const nextGame = new WorldOneGame(titleArea)
     nextGame.preparePowerOnTitle(bootOptions)
     const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+    nextAudio.setPlaybackSpeed(playerConfig.playbackSpeed)
     nextAudio.transferAudioContextFrom(gameAudio)
     game = nextGame
     gameAudio = nextAudio
@@ -329,6 +331,7 @@ function startGame(activateAudio = false): void {
       }
       stopMovie()
       const replayed = replayQuicksave(saved, titleArea, areaMusicTracks, eventMusicTracks)
+      replayed.audio.setPlaybackSpeed(playerConfig.playbackSpeed)
       replayed.audio.transferAudioContextFrom(gameAudio)
       game = replayed.game
       gameAudio = replayed.audio

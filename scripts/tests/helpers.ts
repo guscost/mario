@@ -89,6 +89,7 @@ export function recordAudioSources(t: TestContext, clock = { currentTime: 0 }) {
     startedAt?: number
     stoppedAt?: number
     offset = 0
+    playbackRate = { value: 1 }
     connect(): void {}
     start(time: number, offset = 0): void {
       this.startedAt = time

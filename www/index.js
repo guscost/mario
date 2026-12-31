@@ -3353,6 +3353,7 @@
       this.resumeTicks = 0;
       this.deferMusicWrites = false;
       this.nextAudioTick = 0;
+      this.playbackSpeed = 1;
       this.squareTwoLockedUntil = 0;
       this.squareOne = { buffers: /* @__PURE__ */ new Map(), playingMusic: false, effectUntil: 0 };
       this.squareTwo = { buffers: /* @__PURE__ */ new Map(), playingMusic: false, effectUntil: 0 };
@@ -3361,6 +3362,12 @@
     }
     get eventMusicActive() {
       return this.eventMusic !== void 0;
+    }
+    setPlaybackSpeed(speed) {
+      if (!Number.isFinite(speed) || speed <= 0) return;
+      if (speed === this.playbackSpeed) return;
+      this.playbackSpeed = speed;
+      this.nextAudioTick = 0;
     }
     async activate() {
       const context = this.context ??= new AudioContext();
@@ -3381,6 +3388,7 @@
       previous.context = void 0;
       this.context = context;
       this.nextAudioTick = 0;
+      this.playbackSpeed = previous.playbackSpeed;
       this.squareTwoLockedUntil = 0;
       this.squareOnePlayback = void 0;
     }
@@ -3392,8 +3400,9 @@
       const pauseAudio = paused || pauseChanged || this.resumeTicks > 0;
       const context = this.context;
       const now = context?.currentTime ?? 0;
-      const start = this.nextAudioTick > now ? this.nextAudioTick : now + FRAME_SECONDS;
-      if (context) this.nextAudioTick = start + FRAME_SECONDS;
+      const frameSeconds = FRAME_SECONDS / this.playbackSpeed;
+      const start = this.nextAudioTick > now ? this.nextAudioTick : now + frameSeconds;
+      if (context) this.nextAudioTick = start + frameSeconds;
       const queueSound = cues?.queueForNextSoundPass === true;
       const queueMusic = queueSound && (cues.areaMusic !== void 0 || cues.eventMusic !== void 0);
       const deferEffects = queueSound || this.queuedEffects !== void 0;
@@ -3485,9 +3494,9 @@
       if (effect !== void 0 && start >= this.squareTwoLockedUntil - 1e-9) {
         this.playVoice(context, start, this.squareTwo, effect, (_, rate) => synthesizeSquareTwoCue(effect, rate));
         this.squareTwo.playingMusic = false;
-        this.squareTwo.effectUntil = start + (SQUARE_TWO_PROGRAMS[effect].counter - 1) * FRAME_SECONDS;
+        this.squareTwo.effectUntil = start + (SQUARE_TWO_PROGRAMS[effect].counter - 1) * frameSeconds;
         if (effect === Sfx_ExtraLife) {
-          this.squareTwoLockedUntil = this.squareTwo.effectUntil + FRAME_SECONDS;
+          this.squareTwoLockedUntil = this.squareTwo.effectUntil + frameSeconds;
         }
       }
       const deathLoaded = event === DeathMusic && eventData !== void 0;
@@ -3514,7 +3523,7 @@
         const flame = effects.noise === Sfx_BowserFlame;
         this.playVoice(context, start, this.noise, effects.noise, (_, rate) => (flame ? synthesizeBowserFlame : synthesizeBrickShatter)(rate));
         this.noise.playingMusic = false;
-        this.noise.effectUntil = start + (flame ? BOWSER_FLAME_TICKS : SHATTER_TICKS) * FRAME_SECONDS;
+        this.noise.effectUntil = start + (flame ? BOWSER_FLAME_TICKS : SHATTER_TICKS) * frameSeconds;
       }
       if (notes?.noise && start >= this.noise.effectUntil - 1e-9) {
         const { beat, ticks } = notes.noise;
@@ -3553,7 +3562,7 @@
         this.squareOnePlayback = { program, start, controlWrites: [] };
       }
       this.squareOne.playingMusic = false;
-      this.squareOne.effectUntil = start + (program.counter - 1) * FRAME_SECONDS;
+      this.squareOne.effectUntil = start + (program.counter - 1) * (FRAME_SECONDS / this.playbackSpeed);
     }
     writeSquareOneEffectControl(context, start, sweep) {
       const playback = this.squareOnePlayback;
@@ -3593,6 +3602,7 @@
       voice.source?.stop(start);
       const source = context.createBufferSource();
       source.buffer = buffer;
+      source.playbackRate.value = this.playbackSpeed;
       source.connect(context.destination);
       source.onended = () => {
         source.disconnect();
@@ -12773,6 +12783,7 @@
     function syncLiveConfigFromInputs() {
       playerConfig.frameRate = clampFloat(paramFrameRate?.value, NTSC_FRAME_RATE, 1, 240);
       playerConfig.playbackSpeed = clampFloat(paramSpeed?.value, 1, 0.1, 16);
+      gameAudio.setPlaybackSpeed(playerConfig.playbackSpeed);
       playerConfig.maxSpritesPerScanline = clampInt(paramSpriteLimit?.value, 8, 0, 64);
       if (paramBootFrames && paramBootMode) {
         paramBootFrames.disabled = paramBootMode.value !== "manual";
@@ -12838,6 +12849,7 @@
       const nextGame = new WorldOneGame(titleArea);
       nextGame.preparePowerOnTitle(bootOptions);
       const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks);
+      nextAudio.setPlaybackSpeed(playerConfig.playbackSpeed);
       nextAudio.transferAudioContextFrom(gameAudio);
       game = nextGame;
       gameAudio = nextAudio;
@@ -12891,6 +12903,7 @@
         }
         stopMovie();
         const replayed = replayQuicksave(saved, titleArea, areaMusicTracks, eventMusicTracks);
+        replayed.audio.setPlaybackSpeed(playerConfig.playbackSpeed);
         replayed.audio.transferAudioContextFrom(gameAudio);
         game = replayed.game;
         gameAudio = replayed.audio;
