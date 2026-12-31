@@ -5445,9 +5445,9 @@
           continue;
         }
         const box = this.savedFireballBoxes[slot];
-        if (box.left > screenX + 8) cycles += 90;
-        else if (box.right < screenX) cycles += 120;
-        else cycles += 190;
+        if (box.left > screenX + 8) cycles += 70;
+        else if (box.right < screenX) cycles += 90;
+        else cycles += 150;
       }
       return { hit: this.hitByFireball(x, y, screenLeftX, playerX), cycles };
     }
@@ -7340,7 +7340,7 @@
       if (enemy instanceof NormalEnemy) {
         const relX = enemy.x - screenLeftX;
         const offscreen = relX < -7 || relX > 255;
-        if (enemy.state === "defeated") return enemy.ySpeed !== 0 ? 2900 : offscreen ? 2400 : 2200;
+        if (enemy.state === "defeated") return enemy.ySpeed !== 0 ? 2400 : offscreen ? 2400 : 2200;
         if (enemy.state === "sliding") return 2800;
         if (enemy.state === "stunned") return 2200;
         if (offscreen) return relX < -16 ? 1500 : 2400;
