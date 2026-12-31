@@ -7341,8 +7341,9 @@
         const offscreen = relX < -7 || relX > 255;
         if (enemy.state === "defeated") return offscreen ? 2400 : 2600;
         if (enemy.state === "sliding") return 2800;
+        if (enemy.state === "stunned") return 2400;
         if (offscreen) return relX < -16 ? 1500 : 2400;
-        return 2350 + (!evenContactFrame ? slot * 60 : 100);
+        return 2600 + (!evenContactFrame ? slot * 60 : 100);
       }
       return 200;
     }
