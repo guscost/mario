@@ -2245,6 +2245,9 @@ export class EnemySystem {
   stepBridgeCollapse(
     screenLeftX: number, player: MarioPlayer, nmiFrame?: number, spriteOffsets?: Uint8Array,
   ): number | 'finished' | undefined {
+    // Bridge collapse runs no slot loop; clear counts so the engine does
+    // not price the previous frame's enemy work.
+    this._enemyCounts = emptyEnemyCounts()
     this.hideSprites()
     const bowser = this.findBowser()
     if (!bowser || bowser.defeated || (bowser.bridgeFalling && (bowser.y & 0xff) >= 0xe0)) {
@@ -2526,6 +2529,9 @@ export class EnemySystem {
     scrollAmount = 0, nmiFrame?: number, spriteOffsets?: Uint8Array, popupAlternateOffset?: number,
     slotFiveTimerTicked = false,
   ): number {
+    // Reset up front so early returns below never leave stale counts for
+    // the engine to price; the accounting loop reuses this same object.
+    this._enemyCounts = emptyEnemyCounts()
     const player = scriptedMovement ? undefined : areaPlayer
     let platformDisplacement = 0
     this.lastScreenLeftX = screenLeftX
@@ -2594,8 +2600,7 @@ export class EnemySystem {
       }
       else this.unreservedBowserRears.delete(slot)
     }
-    const counts = emptyEnemyCounts()
-    this._enemyCounts = counts
+    const counts = this._enemyCounts
     let preSlotEnemy: typeof this.slots[number]
     let prePlantVisible = false
     // Post-step adjustments replace the pre-step class charge for pipe
