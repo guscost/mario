@@ -478,14 +478,14 @@ class AreaAttempt {
     const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955
       : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950
       : this.player.state === PlayerState.Grounded ? 3230 : 3175)
-      + (this.blockObjects.hitThisStep === 'shattered' ? 1640 : this.blockObjects.hitThisStep === 'bumped' ? 920 : 0)
+      + (this.blockObjects.hitThisStep === 'shattered' ? 1200 : this.blockObjects.hitThisStep === 'bumped' ? 920 : 0)
     const fireballCycles = this.fireballs.estimatedCycles
       + (this.airBubbles !== undefined ? 450 : 0)
     const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles
     const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295
     const blockCycles = 112
-      + (this.blockObjects.steppedActiveBlock ? 1080 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0)
-      + this.blockObjects.steppedShatteredCount * 1290
+      + (this.blockObjects.steppedActiveBlock ? 1450 + (this.blockObjects.hasActiveBlock ? 400 : 0) : 0)
+      + this.blockObjects.steppedShatteredCount * 1000
       + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === undefined ? 290 : 0)
     const miscCycles = this.blockObjects.miscObjects.estimatedCycles
     const cannonCycles = this.enemies.estimatedCannonCycles
@@ -494,7 +494,8 @@ class AreaAttempt {
       + (this.colorWroteThisStep ? 200 : 0)
     const task = this.columnStream.lastStepTask
     const parserCycles = task === 7 || task === 3 ? 2530
-      : task === 6 || task === 2 || task === 5 || task === 1 ? 2155
+      : task === 6 || task === 2 ? 2480
+      : task === 5 || task === 1 ? 2120
       : task === 4 ? 145
       : task === 0 ? 644
       : this.blockObjects.hasPendingRemoval ? 15 : 29

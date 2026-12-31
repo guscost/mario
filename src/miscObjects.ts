@@ -159,7 +159,7 @@ export class MiscObjects {
         const airborne = object.state === 1
         const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen
         const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player)
-        cycles += sprite === undefined ? 200 : sprite === false ? 700 : airborne ? (checkHit ? 1175 : 1095) : 920
+        cycles += sprite === undefined ? 150 : sprite === false ? 250 : airborne ? (checkHit ? 550 : 500) : 300
         // Contact reads the last misc object's bits before RunHSubs overwrites them.
         if (sprite !== undefined) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         // Offscreen retirement still writes both Y bytes.
@@ -171,13 +171,13 @@ export class MiscObjects {
         }
       } else if (!object.tick(frame, scrollAmount)) {
         this.slots[i] = undefined
-        cycles += 400
+        cycles += 200
       } else {
         this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         const sprite: JumpingCoinSprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? (frame >> 1) & 3 : undefined }
         if (oamOffset !== undefined) sprite.oamOffset = oamOffset
         this.visible.push(sprite)
-        cycles += 915
+        cycles += 450
       }
     }
     this._estimatedCycles = cycles

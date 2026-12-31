@@ -2581,7 +2581,7 @@ export class EnemySystem {
       }
       else this.unreservedBowserRears.delete(slot)
     }
-    let enemyCycles = 100
+    let enemyCycles = 700
     let preSlotCycles = 0
     let preSlotEnemy: typeof this.slots[number]
     let prePlantVisible = false
@@ -2594,9 +2594,18 @@ export class EnemySystem {
         if (post === undefined) cycles = 1080
         else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320
         else if (prePlantVisible) {
-          cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2040 : 1850
+          // Visible plants still skip EnemiesCollision and the background
+          // collision core, so they cost less than a normal enemy; the
+          // on-screen charge is the off-screen one plus the sprite writes
+          // and player-collision core that visibility enables.
+          cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1500 : 1350
         } else {
-          cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2060 : 1835
+          // Hidden in the pipe: EnemyGfxHandler returns before writing sprites and
+          // PlayerEnemyCollision leaves before the collision core, so only the
+          // RunNormalEnemies prologue (offscreen bits, relative position, bound
+          // box, background/enemy collision checks) and MovePiranhaPlant's early
+          // exits run. Charge half the visible cost.
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2060 : 1835) / 2
         }
       } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
         cycles = preSlotEnemy.height < 8 ? 160 : 1835
@@ -3672,10 +3681,10 @@ export class EnemySystem {
       if (slot === enemy.duplicateSlot) return 60
       const x = enemy.x - screenLeftX
       if (x < 1 || x > 255) return 580
-      return enemy.id === LongFirebar ? 6200 : 3415
+      return enemy.id === LongFirebar ? 5000 : 2600
     }
     if (enemy instanceof PipePlant) return 1960
-    if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? 2115 : 2290
+    if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? 2400 : 2600
     if (enemy instanceof HammerBroEnemy) return 2850
     if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? 117 : 2100
     if (enemy instanceof LakituEnemy) return 2300
@@ -3703,10 +3712,10 @@ export class EnemySystem {
     if (enemy instanceof NormalEnemy) {
       const relX = enemy.x - screenLeftX
       const offscreen = relX < -7 || relX > 255
-      if (enemy.state === 'defeated') return offscreen ? 2250 : 2350
-      if (enemy.state === 'sliding') return 2980
-      if (offscreen) return relX < -16 ? 1560 : 2475
-      return 2735 + (!evenContactFrame ? slot * 85 : 0)
+      if (enemy.state === 'defeated') return offscreen ? 1900 : 2000
+      if (enemy.state === 'sliding') return 2500
+      if (offscreen) return relX < -16 ? 1300 : 2100
+      return 2050 + (!evenContactFrame ? slot * 60 : 0)
     }
     return 200
   }

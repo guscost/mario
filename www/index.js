@@ -4006,7 +4006,7 @@
           const airborne = object.state === 1;
           const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen;
           const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player);
-          cycles += sprite === void 0 ? 200 : sprite === false ? 700 : airborne ? checkHit ? 1175 : 1095 : 920;
+          cycles += sprite === void 0 ? 150 : sprite === false ? 250 : airborne ? checkHit ? 550 : 500 : 300;
           if (sprite !== void 0) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           if (sprite !== void 0 && oamOffset !== void 0) this.stagedHammerOamWrites.push(oamOffset);
           if (sprite === false) this.slots[i] = void 0;
@@ -4016,13 +4016,13 @@
           }
         } else if (!object.tick(frame, scrollAmount)) {
           this.slots[i] = void 0;
-          cycles += 400;
+          cycles += 200;
         } else {
           this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           const sprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? frame >> 1 & 3 : void 0 };
           if (oamOffset !== void 0) sprite.oamOffset = oamOffset;
           this.visible.push(sprite);
-          cycles += 915;
+          cycles += 450;
         }
       }
       this._estimatedCycles = cycles;
@@ -6212,7 +6212,7 @@
           this.composeBowserScore(rear, alternatePair ? void 0 : rear.disguise, ownOffset, popupAlternateOffset, true);
         } else this.unreservedBowserRears.delete(slot);
       };
-      let enemyCycles = 100;
+      let enemyCycles = 700;
       let preSlotCycles = 0;
       let preSlotEnemy;
       let prePlantVisible = false;
@@ -6225,9 +6225,9 @@
           if (post === void 0) cycles = 1080;
           else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320;
           else if (prePlantVisible) {
-            cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2040 : 1850;
+            cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1500 : 1350;
           } else {
-            cycles = preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2060 : 1835;
+            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 2060 : 1835) / 2;
           }
         } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
           cycles = preSlotEnemy.height < 8 ? 160 : 1835;
@@ -7309,10 +7309,10 @@
         if (slot === enemy.duplicateSlot) return 60;
         const x = enemy.x - screenLeftX;
         if (x < 1 || x > 255) return 580;
-        return enemy.id === LongFirebar ? 6200 : 3415;
+        return enemy.id === LongFirebar ? 5e3 : 2600;
       }
       if (enemy instanceof PipePlant) return 1960;
-      if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? 2115 : 2290;
+      if (enemy instanceof PodobooEnemy) return enemy.y >= 240 ? 2400 : 2600;
       if (enemy instanceof HammerBroEnemy) return 2850;
       if (enemy instanceof BulletBillEnemy) return enemy.fromCannon ? 117 : 2100;
       if (enemy instanceof LakituEnemy) return 2300;
@@ -7339,10 +7339,10 @@
       if (enemy instanceof NormalEnemy) {
         const relX = enemy.x - screenLeftX;
         const offscreen = relX < -7 || relX > 255;
-        if (enemy.state === "defeated") return offscreen ? 2250 : 2350;
-        if (enemy.state === "sliding") return 2980;
-        if (offscreen) return relX < -16 ? 1560 : 2475;
-        return 2735 + (!evenContactFrame ? slot * 85 : 0);
+        if (enemy.state === "defeated") return offscreen ? 1900 : 2e3;
+        if (enemy.state === "sliding") return 2500;
+        if (offscreen) return relX < -16 ? 1300 : 2100;
+        return 2050 + (!evenContactFrame ? slot * 60 : 0);
       }
       return 200;
     }
@@ -10080,16 +10080,16 @@
       if (this.castleEndTask !== void 0 || this.pipeTransitionComplete || this.cloudExitComplete || this.axeContactFrame || this.castleExitDrawHeld) {
         return false;
       }
-      const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955 : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950 : this.player.state === PlayerState.Grounded ? 3230 : 3175) + (this.blockObjects.hitThisStep === "shattered" ? 1640 : this.blockObjects.hitThisStep === "bumped" ? 920 : 0);
+      const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955 : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950 : this.player.state === PlayerState.Grounded ? 3230 : 3175) + (this.blockObjects.hitThisStep === "shattered" ? 1200 : this.blockObjects.hitThisStep === "bumped" ? 920 : 0);
       const fireballCycles = this.fireballs.estimatedCycles + (this.airBubbles !== void 0 ? 450 : 0);
       const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles;
       const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295;
-      const blockCycles = 112 + (this.blockObjects.steppedActiveBlock ? 1080 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0) + this.blockObjects.steppedShatteredCount * 1290 + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === void 0 ? 290 : 0);
+      const blockCycles = 112 + (this.blockObjects.steppedActiveBlock ? 1450 + (this.blockObjects.hasActiveBlock ? 400 : 0) : 0) + this.blockObjects.steppedShatteredCount * 1e3 + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === void 0 ? 290 : 0);
       const miscCycles = this.blockObjects.miscObjects.estimatedCycles;
       const cannonCycles = this.enemies.estimatedCannonCycles;
       const timerCycles = 111 + (this.timerWroteThisStep ? 297 : 0) + (this.colorWroteThisStep ? 200 : 0);
       const task = this.columnStream.lastStepTask;
-      const parserCycles = task === 7 || task === 3 ? 2530 : task === 6 || task === 2 || task === 5 || task === 1 ? 2155 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
+      const parserCycles = task === 7 || task === 3 ? 2530 : task === 6 || task === 2 ? 2480 : task === 5 || task === 1 ? 2120 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
       const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles;
       return total >= 23820;
     }
