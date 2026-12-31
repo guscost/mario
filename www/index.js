@@ -5429,6 +5429,7 @@
         if (enemy instanceof PipePlant && enemy.defeated) continue;
         if (enemy instanceof SpinyEnemy && enemy.state === "defeated") continue;
         if ((enemy instanceof HammerBroEnemy || enemy instanceof PodobooEnemy || enemy instanceof BulletBillEnemy || enemy instanceof CheepCheepEnemy || enemy instanceof BlooberEnemy || enemy instanceof LakituEnemy || enemy instanceof BowserFlameEnemy) && enemy.defeated) continue;
+        if (enemy instanceof Vine || enemy instanceof Jumpspring || enemy instanceof RetainerEnemy) continue;
         if (enemy instanceof VerticalLift || enemy instanceof BalanceLift || enemy instanceof OscillatingPlatform || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
           if (!(enemy instanceof VerticalLift && enemy.boundBoxControl === 4)) {
             cycles += 12;
@@ -6223,14 +6224,14 @@
           cycles = post instanceof PipePlant ? 227 : cycles + 280;
         } else if (preSlotEnemy instanceof PipePlant) {
           if (post === void 0) cycles = 1080;
-          else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1900 : 1320;
+          else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1700 : 1320;
           else if (prePlantVisible) {
-            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1750) + (evenContactFrame ? 100 : 0);
+            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1500) + (evenContactFrame ? 100 : 0);
           } else {
             cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2;
           }
         } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
-          cycles = preSlotEnemy.height < 8 ? 160 : 1835;
+          cycles = preSlotEnemy.height < 8 ? 160 : 1500;
         }
         if (post && typeof post === "object" && "scorePopup" in post && post.scorePopup !== void 0 && !(post instanceof PipePlant)) cycles += 180;
         enemyCycles += cycles;
@@ -7331,7 +7332,7 @@
         return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 1850 : 1580;
       }
       if (enemy instanceof Jumpspring) return 1400;
-      if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1835 : 125;
+      if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1500 : 125;
       if (enemy instanceof RetainerEnemy) return 1e3;
       if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120;
       if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900;
@@ -10090,7 +10091,7 @@
       const cannonCycles = this.enemies.estimatedCannonCycles;
       const timerCycles = 111 + (this.timerWroteThisStep ? 297 : 0) + (this.colorWroteThisStep ? 200 : 0);
       const task = this.columnStream.lastStepTask;
-      const parserCycles = task === 7 || task === 3 ? 2900 : task === 6 || task === 2 || task === 5 || task === 1 ? 2400 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
+      const parserCycles = task === 7 || task === 3 ? 2900 : task === 6 || task === 2 || task === 5 || task === 1 ? 2200 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
       const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles;
       return total >= 23820;
     }

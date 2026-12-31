@@ -1656,6 +1656,7 @@ export class EnemySystem {
       if ((enemy instanceof HammerBroEnemy || enemy instanceof PodobooEnemy || enemy instanceof BulletBillEnemy
         || enemy instanceof CheepCheepEnemy || enemy instanceof BlooberEnemy || enemy instanceof LakituEnemy
         || enemy instanceof BowserFlameEnemy) && enemy.defeated) continue
+      if (enemy instanceof Vine || enemy instanceof Jumpspring || enemy instanceof RetainerEnemy) continue
       if (enemy instanceof VerticalLift || enemy instanceof BalanceLift || enemy instanceof OscillatingPlatform
         || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
         if (!(enemy instanceof VerticalLift && enemy.boundBoxControl === 4)) {
@@ -2592,14 +2593,14 @@ export class EnemySystem {
         cycles = post instanceof PipePlant ? 227 : cycles + 280
       } else if (preSlotEnemy instanceof PipePlant) {
         if (post === undefined) cycles = 1080
-        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1900 : 1320
+        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1700 : 1320
         else if (prePlantVisible) {
           // Visible plants still skip EnemiesCollision and the background
           // collision core, so they cost less than a normal enemy; the
           // on-screen charge is the off-screen one plus the sprite writes
           // and player-collision core that visibility enables. Even frames
           // also run PlayerEnemyCollision's collision core.
-          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1750)
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1500)
             + (evenContactFrame ? 100 : 0)
         } else {
           // Hidden in the pipe: EnemyGfxHandler returns before writing sprites and
@@ -2610,7 +2611,7 @@ export class EnemySystem {
           cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2
         }
       } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
-        cycles = preSlotEnemy.height < 8 ? 160 : 1835
+        cycles = preSlotEnemy.height < 8 ? 160 : 1500
       }
       if (post && typeof post === 'object' && 'scorePopup' in post && post.scorePopup !== undefined
         && !(post instanceof PipePlant)) cycles += 180
@@ -3706,7 +3707,7 @@ export class EnemySystem {
       return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 1850 : 1580
     }
     if (enemy instanceof Jumpspring) return 1400
-    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1835 : 125
+    if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1500 : 125
     if (enemy instanceof RetainerEnemy) return 1000
     if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return 120
     if (enemy === CastleFlagSlot || enemy === FireworkSlot) return 900

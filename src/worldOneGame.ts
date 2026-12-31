@@ -494,7 +494,7 @@ class AreaAttempt {
       + (this.colorWroteThisStep ? 200 : 0)
     const task = this.columnStream.lastStepTask
     const parserCycles = task === 7 || task === 3 ? 2900
-      : task === 6 || task === 2 || task === 5 || task === 1 ? 2400
+      : task === 6 || task === 2 || task === 5 || task === 1 ? 2200
       : task === 4 ? 145
       : task === 0 ? 644
       : this.blockObjects.hasPendingRemoval ? 15 : 29
