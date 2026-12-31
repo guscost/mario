@@ -96,8 +96,8 @@ end, emu.eventType.scriptEnded)
 EOF
 rm -f /tmp/tas_states/mesen_run.tsv
 prev=""
-for endf in 5000 10000 15000 20000 25000 30000 35000 40000 45000 50000 55000 60000 65000 70000 72300; do
-  if [ "$endf" = "72300" ]; then chunk=2300; else chunk=5000; fi
+for endf in 5000 10000 15000 20000 25000 30000 35000 40000 45000 50000 55000 60000 65000 70000 75000 80000 85000 86100; do
+  if [ "$endf" = "86100" ]; then chunk=1100; else chunk=5000; fi
   outstate="/tmp/tas_states/f_${endf}.mss"
   if [ -z "$prev" ]; then
     mesen-agent www/smb.nes --lua /tmp/trace_chunk.lua --lua-allow-io --frames "$chunk" --save-state "$outstate" --timeout 180 || exit 1
