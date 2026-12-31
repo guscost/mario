@@ -447,16 +447,36 @@ test('playback speed scales audio frames and resamples effects proportionally', 
   const jump = sources[1].buffer!.getChannelData(0)
   assert.ok(Math.abs(jump.length / 48000 - 39 / NTSC_FRAME_RATE) < 1 / 48000)
   assert.ok(pulsePitch(jump, 48000, 0.008, 0.04) > 105 && pulsePitch(jump, 48000, 0.008, 0.04) < 115)
+  // 2x and 8x synthesize one and three octaves down respectively.
+  for (const [speed, low, high] of [[2, 210, 230], [8, 52, 58]] as const) {
+    const scaled = new GameAudio()
+    await scaled.activate()
+    scaled.setPlaybackSpeed(speed)
+    scaled.step({ squareOne: Sfx_SmallJump })
+    const buffer = sources.at(-1)!.buffer!.getChannelData(0)
+    const pitch = pulsePitch(buffer, 48000, 0.008, 0.12)
+    assert.ok(pitch > low && pitch < high, `speed ${speed}: pitch ${pitch}`)
+    assert.equal(sources.at(-1)!.playbackRate.value, speed)
+  }
   // The square-2 effect gate expires after its 34 ticks at the scaled rate.
   audio.setPlaybackSpeed(1)
   for (let frame = 0; frame < 34; frame++) audio.step()
-  assert.equal(sources.length, 3)
+  assert.equal(sources.length, 5)
+  // A speed change must not move an already-scheduled future tick earlier:
+  // the second effect still starts on the 4x schedule, not one 1x frame out.
+  const rebase = new GameAudio()
+  await rebase.activate()
+  rebase.setPlaybackSpeed(4)
+  rebase.step({ squareOne: Sfx_SmallJump })
+  rebase.setPlaybackSpeed(1)
+  rebase.step({ squareOne: Sfx_Bump })
+  assert.ok(Math.abs(sources.at(-1)!.startedAt! * NTSC_FRAME_RATE * 4 - 2) < 1e-9)
   audio.step({ squareTwo: Sfx_CoinGrab })
-  assert.equal(sources.length, 4)
-  assert.equal(sources[3].playbackRate.value, 1)
+  assert.equal(sources.length, 8)
+  assert.equal(sources.at(-1)!.playbackRate.value, 1)
   // The 1x buffer is a distinct, full-pitch synthesis, not the 4x buffer.
-  assert.notEqual(sources[3].buffer, sources[2].buffer)
-  assert.ok(pulsePitch(sources[3].buffer!.getChannelData(0), 48000, 0.008, 0.04) > 430)
+  assert.notEqual(sources.at(-1)!.buffer, sources[2].buffer)
+  assert.ok(pulsePitch(sources.at(-1)!.buffer!.getChannelData(0), 48000, 0.008, 0.04) > 430)
 })
 
 test('pause chimes cut active effects and keep the music counter frozen through the resume chime', async t => {

@@ -3374,7 +3374,7 @@
       if (!Number.isFinite(speed) || speed <= 0) return;
       if (speed === this.playbackSpeed) return;
       this.playbackSpeed = speed;
-      this.nextAudioTick = 0;
+      if (this.nextAudioTick <= (this.context?.currentTime ?? 0)) this.nextAudioTick = 0;
     }
     async activate() {
       const context = this.context ??= new AudioContext();

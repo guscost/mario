@@ -404,9 +404,11 @@ export class GameAudio {
     if (!Number.isFinite(speed) || speed <= 0) return
     if (speed === this.playbackSpeed) return
     this.playbackSpeed = speed
-    // Rebase the scheduled frame so the next tick starts one scaled frame
-    // after the current audio clock instead of inheriting the old spacing.
-    this.nextAudioTick = 0
+    // Rebase only a stale schedule: a tick already in the past would be
+    // replaced by now + one scaled frame in step(), so drop it here. A
+    // future tick is kept, since scheduling before it would make
+    // startVoice stop the previous source at a time in the past.
+    if (this.nextAudioTick <= (this.context?.currentTime ?? 0)) this.nextAudioTick = 0
   }
 
   async activate(): Promise<void> {
