@@ -2599,7 +2599,7 @@ export class EnemySystem {
           // on-screen charge is the off-screen one plus the sprite writes
           // and player-collision core that visibility enables. Even frames
           // also run PlayerEnemyCollision's collision core.
-          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1900)
+          cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1750)
             + (evenContactFrame ? 100 : 0)
         } else {
           // Hidden in the pipe: EnemyGfxHandler returns before writing sprites and

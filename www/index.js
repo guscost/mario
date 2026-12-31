@@ -6225,7 +6225,7 @@
           if (post === void 0) cycles = 1080;
           else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320;
           else if (prePlantVisible) {
-            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1900) + (evenContactFrame ? 100 : 0);
+            cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1750) + (evenContactFrame ? 100 : 0);
           } else {
             cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1800) / 2;
           }
@@ -7342,7 +7342,7 @@
         if (enemy.state === "defeated") return offscreen ? 2400 : 2600;
         if (enemy.state === "sliding") return 2800;
         if (offscreen) return relX < -16 ? 1500 : 2400;
-        return 2350 + (!evenContactFrame ? slot * 60 : 150);
+        return 2350 + (!evenContactFrame ? slot * 60 : 100);
       }
       return 200;
     }
