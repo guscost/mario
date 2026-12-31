@@ -484,8 +484,8 @@ class AreaAttempt {
     const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles
     const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295
     const blockCycles = 112
-      + (this.blockObjects.steppedActiveBlock ? 1080 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0)
-      + this.blockObjects.steppedShatteredCount * 1100
+      + (this.blockObjects.steppedActiveBlock ? 1050 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0)
+      + this.blockObjects.steppedShatteredCount * 1350
       + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === undefined ? 290 : 0)
     const miscCycles = this.blockObjects.miscObjects.estimatedCycles
     const cannonCycles = this.enemies.estimatedCannonCycles
