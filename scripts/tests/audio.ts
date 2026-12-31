@@ -442,6 +442,11 @@ test('playback speed scales audio frames and resamples effects proportionally', 
   // Four gameplay ticks at 4x occupy one 1x frame, not four.
   assert.deepEqual(sources.map(source => Math.round(source.startedAt! * NTSC_FRAME_RATE * 4)), [1, 2, 4])
   assert.ok(sources.every(source => source.playbackRate.value === 4))
+  // The 4x buffer is synthesized two octaves down, so resampling at 4x
+  // restores the 1x pitch instead of squealing.
+  const jump = sources[1].buffer!.getChannelData(0)
+  assert.ok(Math.abs(jump.length / 48000 - 39 / NTSC_FRAME_RATE) < 1 / 48000)
+  assert.ok(pulsePitch(jump, 48000, 0.008, 0.04) > 105 && pulsePitch(jump, 48000, 0.008, 0.04) < 115)
   // The square-2 effect gate expires after its 34 ticks at the scaled rate.
   audio.setPlaybackSpeed(1)
   for (let frame = 0; frame < 34; frame++) audio.step()
@@ -449,6 +454,9 @@ test('playback speed scales audio frames and resamples effects proportionally', 
   audio.step({ squareTwo: Sfx_CoinGrab })
   assert.equal(sources.length, 4)
   assert.equal(sources[3].playbackRate.value, 1)
+  // The 1x buffer is a distinct, full-pitch synthesis, not the 4x buffer.
+  assert.notEqual(sources[3].buffer, sources[2].buffer)
+  assert.ok(pulsePitch(sources[3].buffer!.getChannelData(0), 48000, 0.008, 0.04) > 430)
 })
 
 test('pause chimes cut active effects and keep the music counter frozen through the resume chime', async t => {

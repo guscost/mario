@@ -3173,13 +3173,13 @@
       ]
     }
   };
-  function synthesizeSquareOneCue(cue, sampleRate) {
-    return synthesizePulse(SQUARE_ONE_PROGRAMS[cue], sampleRate, 1);
+  function synthesizeSquareOneCue(cue, sampleRate, pitchFactor = 1) {
+    return synthesizePulse(SQUARE_ONE_PROGRAMS[cue], sampleRate, 1, [], pitchFactor);
   }
-  function synthesizeSquareTwoCue(cue, sampleRate) {
-    return synthesizePulse(SQUARE_TWO_PROGRAMS[cue], sampleRate, 2);
+  function synthesizeSquareTwoCue(cue, sampleRate, pitchFactor = 1) {
+    return synthesizePulse(SQUARE_TWO_PROGRAMS[cue], sampleRate, 2, [], pitchFactor);
   }
-  function synthesizePulse({ divider, counter, phases }, sampleRate, channel, controlWrites = []) {
+  function synthesizePulse({ divider, counter, phases }, sampleRate, channel, controlWrites = [], pitchFactor = 1) {
     const samples = new Float32Array(Math.round((counter - 1) * sampleRate / NTSC_FRAME_RATE));
     let period = divider;
     let phaseIndex = 0;
@@ -3243,7 +3243,7 @@
       const fade = Math.min(1, (samples.length - i - 1) / fadeSamples);
       const muted = (sweep & 136) === 128 && period + (period >> (sweep & 7)) > 2047;
       samples[i] = muted ? 0 : ((pulsePhase < duty ? 1 : 0) - duty) * (volume / 15) * 0.2 * fade;
-      pulsePhase = (pulsePhase + CPU_RATE / (16 * (period + 1) * sampleRate)) % 1;
+      pulsePhase = (pulsePhase + pitchFactor * CPU_RATE / (16 * (period + 1) * sampleRate)) % 1;
     }
     return samples;
   }
@@ -3253,14 +3253,14 @@
   var SHATTER_TICKS = 31;
   var BOWSER_FLAME_VOLUME = new Uint8Array(32);
   var BOWSER_FLAME_TICKS = 63;
-  function synthesizeNoise(sampleRate, seconds, firstSample, initialPeriod, periodAt, volumeAt) {
+  function synthesizeNoise(sampleRate, seconds, firstSample, initialPeriod, periodAt, volumeAt, pitchFactor = 1) {
     const samples = new Float32Array(Math.round(seconds * sampleRate));
     let shiftRegister = 1;
     let cyclesUntilShift = initialPeriod;
     for (let i = firstSample; i < samples.length; i++) {
       const fade = Math.min(1, (samples.length - i - 1) / (sampleRate * 2e-3));
       samples[i] = ((shiftRegister & 1) === 0 ? 1 : -1) * volumeAt(i) / 15 * 0.1 * fade;
-      cyclesUntilShift -= CPU_RATE / sampleRate;
+      cyclesUntilShift -= pitchFactor * CPU_RATE / sampleRate;
       const period = periodAt(i);
       while (cyclesUntilShift <= 0) {
         const feedback = (shiftRegister ^ shiftRegister >> 1) & 1;
@@ -3270,7 +3270,7 @@
     }
     return samples;
   }
-  function synthesizeBrickShatter(sampleRate) {
+  function synthesizeBrickShatter(sampleRate, pitchFactor = 1) {
     const tableIndex = (sample) => 32 - Math.floor(sample * NTSC_FRAME_RATE / sampleRate) >> 1;
     return synthesizeNoise(
       sampleRate,
@@ -3278,15 +3278,16 @@
       Math.ceil(sampleRate / NTSC_FRAME_RATE),
       NOISE_PERIODS[SHATTER_PERIOD_INDEX[15]],
       (sample) => NOISE_PERIODS[SHATTER_PERIOD_INDEX[tableIndex(sample)]],
-      (sample) => SHATTER_VOLUME[tableIndex(sample)]
+      (sample) => SHATTER_VOLUME[tableIndex(sample)],
+      pitchFactor
     );
   }
-  function synthesizeBowserFlame(sampleRate) {
+  function synthesizeBowserFlame(sampleRate, pitchFactor = 1) {
     const period = NOISE_PERIODS[15];
     return synthesizeNoise(sampleRate, BOWSER_FLAME_TICKS * FRAME_SECONDS, 0, period, () => period, (sample) => {
       const counter = 64 - Math.floor(sample * NTSC_FRAME_RATE / sampleRate);
       return BOWSER_FLAME_VOLUME[(counter >> 1) - 1];
-    });
+    }, pitchFactor);
   }
   function stopVoice(voice, time) {
     voice.source?.stop(time);
@@ -3328,11 +3329,11 @@
       ]
     };
   }
-  function synthesizeTriangleNote(divider, ticks, control, sampleRate) {
+  function synthesizeTriangleNote(divider, ticks, control, sampleRate, pitchFactor = 1) {
     const seconds = ticks * FRAME_SECONDS;
     const gate = (control & 128) !== 0 ? seconds : (control & 127) / QUARTER_FRAME_RATE;
     const samples = new Float32Array(Math.round(Math.min(seconds, gate) * sampleRate));
-    const phaseStep = CPU_RATE / ((divider + 1) * sampleRate);
+    const phaseStep = pitchFactor * CPU_RATE / ((divider + 1) * sampleRate);
     for (let i = 0; i < samples.length; i++) {
       const step = Math.floor(i * phaseStep) & 31;
       const level = step < 16 ? 15 - step : step - 16;
@@ -3359,6 +3360,12 @@
       this.squareTwo = { buffers: /* @__PURE__ */ new Map(), playingMusic: false, effectUntil: 0 };
       this.triangle = { buffers: /* @__PURE__ */ new Map() };
       this.noise = { buffers: /* @__PURE__ */ new Map(), playingMusic: false, effectUntil: 0 };
+    }
+    // Buffers are synthesized at this pitch factor (1 / speed) so that
+    // resampling them at playbackSpeed restores normal pitch instead of
+    // squealing, while their wall-clock duration stays 1/speed of 1x.
+    get pitchFactor() {
+      return 1 / this.playbackSpeed;
     }
     get eventMusicActive() {
       return this.eventMusic !== void 0;
@@ -3425,7 +3432,7 @@
               voice.playingMusic = false;
               voice.effectUntil = 0;
             }
-            this.playVoice(context, start, this.squareOne, "pause", (_, rate) => synthesizePulse(PAUSE_PROGRAM, rate, 1));
+            this.playVoice(context, start, this.squareOne, "pause", (_, rate) => synthesizePulse(PAUSE_PROGRAM, rate, 1, [], this.pitchFactor));
           }
           this.squareTwoLockedUntil = 0;
           this.squareOnePlayback = void 0;
@@ -3492,7 +3499,7 @@
       }
       const effect = effects?.squareTwo;
       if (effect !== void 0 && start >= this.squareTwoLockedUntil - 1e-9) {
-        this.playVoice(context, start, this.squareTwo, effect, (_, rate) => synthesizeSquareTwoCue(effect, rate));
+        this.playVoice(context, start, this.squareTwo, effect, (_, rate) => synthesizeSquareTwoCue(effect, rate, this.pitchFactor));
         this.squareTwo.playingMusic = false;
         this.squareTwo.effectUntil = start + (SQUARE_TWO_PROGRAMS[effect].counter - 1) * frameSeconds;
         if (effect === Sfx_ExtraLife) {
@@ -3517,11 +3524,11 @@
       if (notes?.triangle) {
         const { divider, ticks, linearControl } = notes.triangle;
         if (divider === null || linearControl === 0) stopVoice(this.triangle, start);
-        else this.playVoice(context, start, this.triangle, `${divider}:${ticks}:${linearControl}`, (_, rate) => synthesizeTriangleNote(divider, ticks, linearControl, rate));
+        else this.playVoice(context, start, this.triangle, `${divider}:${ticks}:${linearControl}`, (_, rate) => synthesizeTriangleNote(divider, ticks, linearControl, rate, this.pitchFactor));
       }
       if (effects?.noise !== void 0) {
         const flame = effects.noise === Sfx_BowserFlame;
-        this.playVoice(context, start, this.noise, effects.noise, (_, rate) => (flame ? synthesizeBowserFlame : synthesizeBrickShatter)(rate));
+        this.playVoice(context, start, this.noise, effects.noise, (_, rate) => (flame ? synthesizeBowserFlame : synthesizeBrickShatter)(rate, this.pitchFactor));
         this.noise.playingMusic = false;
         this.noise.effectUntil = start + (flame ? BOWSER_FLAME_TICKS : SHATTER_TICKS) * frameSeconds;
       }
@@ -3531,7 +3538,7 @@
         else {
           const period = NOISE_PERIODS[beat === "strong" ? 12 : 3];
           const seconds = Math.min(ticks * FRAME_SECONDS, (beat === "long" ? 10 : 2) * 2 / QUARTER_FRAME_RATE);
-          this.playVoice(context, start, this.noise, `${beat}:${ticks}`, (_, rate) => synthesizeNoise(rate, seconds, 0, period, () => period, () => 12));
+          this.playVoice(context, start, this.noise, `${beat}:${ticks}`, (_, rate) => synthesizeNoise(rate, seconds, 0, period, () => period, () => 12, this.pitchFactor));
           this.noise.playingMusic = true;
         }
       }
@@ -3539,7 +3546,7 @@
     playSquareOneEffect(context, start, cue) {
       const program = SQUARE_ONE_PROGRAMS[cue];
       const previous = this.squareOnePlayback;
-      const elapsed = previous ? (start - previous.start) * NTSC_FRAME_RATE : 0;
+      const elapsed = previous ? (start - previous.start) * NTSC_FRAME_RATE * this.playbackSpeed : 0;
       if (cue === Sfx_PipeDown_Injury && this.squareOne.source && previous && elapsed < previous.program.counter - 1 - 1e-9) {
         const [initial, ...phases] = previous.program.phases;
         const continued = {
@@ -3558,7 +3565,7 @@
         this.squareOnePlayback = continued;
         this.renderSquareOneRemainder(context, start, continued);
       } else {
-        this.playVoice(context, start, this.squareOne, cue, (_, rate) => synthesizeSquareOneCue(cue, rate));
+        this.playVoice(context, start, this.squareOne, cue, (_, rate) => synthesizeSquareOneCue(cue, rate, this.pitchFactor));
         this.squareOnePlayback = { program, start, controlWrites: [] };
       }
       this.squareOne.playingMusic = false;
@@ -3567,14 +3574,14 @@
     writeSquareOneEffectControl(context, start, sweep) {
       const playback = this.squareOnePlayback;
       if (!playback) return;
-      playback.controlWrites.push({ frame: (start - playback.start) * NTSC_FRAME_RATE, control: 131, sweep });
+      playback.controlWrites.push({ frame: (start - playback.start) * NTSC_FRAME_RATE * this.playbackSpeed, control: 131, sweep });
       this.renderSquareOneRemainder(context, start, playback);
     }
     renderSquareOneRemainder(context, start, playback) {
-      const waveform = synthesizePulse(playback.program, context.sampleRate, 1, playback.controlWrites);
+      const waveform = synthesizePulse(playback.program, context.sampleRate, 1, playback.controlWrites, this.pitchFactor);
       const buffer = context.createBuffer(1, waveform.length, context.sampleRate);
       buffer.getChannelData(0).set(waveform);
-      this.startVoice(context, start, this.squareOne, buffer, start - playback.start);
+      this.startVoice(context, start, this.squareOne, buffer, (start - playback.start) * this.playbackSpeed);
     }
     playMusicNote(context, start, voice, note, channel, sweep, envelope) {
       if (!note || start < voice.effectUntil - 1e-9) return;
@@ -3584,17 +3591,18 @@
         return;
       }
       const program = musicPulseProgram(divider, ticks, sweep, envelope);
-      this.playVoice(context, start, voice, `${divider}:${ticks}:${sweep}:${envelope}`, (_, rate) => synthesizePulse(program, rate, channel));
+      this.playVoice(context, start, voice, `${divider}:${ticks}:${sweep}:${envelope}`, (_, rate) => synthesizePulse(program, rate, channel, [], this.pitchFactor));
       if (channel === 1) this.squareOnePlayback = { program, start, controlWrites: [] };
       voice.playingMusic = true;
     }
     playVoice(context, start, voice, cue, synthesize) {
-      let buffer = voice.buffers.get(cue);
+      const key = `${cue}@${this.playbackSpeed}`;
+      let buffer = voice.buffers.get(key);
       if (!buffer) {
         const waveform = synthesize(cue, context.sampleRate);
         buffer = context.createBuffer(1, waveform.length, context.sampleRate);
         buffer.getChannelData(0).set(waveform);
-        voice.buffers.set(cue, buffer);
+        voice.buffers.set(key, buffer);
       }
       this.startVoice(context, start, voice, buffer);
     }

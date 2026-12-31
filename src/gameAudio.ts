@@ -152,17 +152,17 @@ const SQUARE_TWO_PROGRAMS: Record<SquareTwoCue, PulseProgram> = {
   },
 }
 
-export function synthesizeSquareOneCue(cue: SquareOneCue, sampleRate: number): Float32Array {
-  return synthesizePulse(SQUARE_ONE_PROGRAMS[cue], sampleRate, 1)
+export function synthesizeSquareOneCue(cue: SquareOneCue, sampleRate: number, pitchFactor = 1): Float32Array {
+  return synthesizePulse(SQUARE_ONE_PROGRAMS[cue], sampleRate, 1, [], pitchFactor)
 }
 
-export function synthesizeSquareTwoCue(cue: SquareTwoCue, sampleRate: number): Float32Array {
-  return synthesizePulse(SQUARE_TWO_PROGRAMS[cue], sampleRate, 2)
+export function synthesizeSquareTwoCue(cue: SquareTwoCue, sampleRate: number, pitchFactor = 1): Float32Array {
+  return synthesizePulse(SQUARE_TWO_PROGRAMS[cue], sampleRate, 2, [], pitchFactor)
 }
 
 function synthesizePulse(
   { divider, counter, phases }: PulseProgram,
-  sampleRate: number, channel: 1 | 2, controlWrites: readonly PulseControlWrite[] = [],
+  sampleRate: number, channel: 1 | 2, controlWrites: readonly PulseControlWrite[] = [], pitchFactor = 1,
 ): Float32Array {
   // The terminal count stops playback before that tick's audio.
   const samples = new Float32Array(Math.round((counter - 1) * sampleRate / NTSC_FRAME_RATE))
@@ -233,7 +233,9 @@ function synthesizePulse(
     // An enabled upward sweep mutes when its next divider would overflow.
     const muted = (sweep & 0x88) === 0x80 && period + (period >> (sweep & 7)) > 0x7ff
     samples[i] = muted ? 0 : ((pulsePhase < duty ? 1 : 0) - duty) * (volume / 15) * 0.2 * fade
-    pulsePhase = (pulsePhase + CPU_RATE / (16 * (period + 1) * sampleRate)) % 1
+    // pitchFactor < 1 lowers the oscillator only; phase timing, sweeps, and
+    // envelope clocks stay at 1x so the buffer keeps its frame duration.
+    pulsePhase = (pulsePhase + pitchFactor * CPU_RATE / (16 * (period + 1) * sampleRate)) % 1
   }
   return samples
 }
@@ -247,7 +249,7 @@ const BOWSER_FLAME_TICKS = 63
 
 function synthesizeNoise(
   sampleRate: number, seconds: number, firstSample: number, initialPeriod: number,
-  periodAt: (sample: number) => number, volumeAt: (sample: number) => number,
+  periodAt: (sample: number) => number, volumeAt: (sample: number) => number, pitchFactor = 1,
 ): Float32Array {
   const samples = new Float32Array(Math.round(seconds * sampleRate))
   let shiftRegister = 1
@@ -255,7 +257,8 @@ function synthesizeNoise(
   for (let i = firstSample; i < samples.length; i++) {
     const fade = Math.min(1, (samples.length - i - 1) / (sampleRate * 0.002))
     samples[i] = ((shiftRegister & 1) === 0 ? 1 : -1) * volumeAt(i) / 15 * 0.1 * fade
-    cyclesUntilShift -= CPU_RATE / sampleRate
+    // pitchFactor < 1 stretches the LFSR period only; envelope timing stays at 1x.
+    cyclesUntilShift -= pitchFactor * CPU_RATE / sampleRate
     const period = periodAt(i)
     while (cyclesUntilShift <= 0) {
       const feedback = (shiftRegister ^ (shiftRegister >> 1)) & 1
@@ -266,21 +269,21 @@ function synthesizeNoise(
   return samples
 }
 
-export function synthesizeBrickShatter(sampleRate: number): Float32Array {
+export function synthesizeBrickShatter(sampleRate: number, pitchFactor = 1): Float32Array {
   // The launch tick does not write the noise registers; subsequent odd counts do.
   const tableIndex = (sample: number) => (0x20 - Math.floor(sample * NTSC_FRAME_RATE / sampleRate)) >> 1
   return synthesizeNoise(sampleRate, SHATTER_TICKS * FRAME_SECONDS, Math.ceil(sampleRate / NTSC_FRAME_RATE),
     NOISE_PERIODS[SHATTER_PERIOD_INDEX[15]],
-    sample => NOISE_PERIODS[SHATTER_PERIOD_INDEX[tableIndex(sample)]], sample => SHATTER_VOLUME[tableIndex(sample)])
+    sample => NOISE_PERIODS[SHATTER_PERIOD_INDEX[tableIndex(sample)]], sample => SHATTER_VOLUME[tableIndex(sample)], pitchFactor)
 }
 
-export function synthesizeBowserFlame(sampleRate: number): Float32Array {
+export function synthesizeBowserFlame(sampleRate: number, pitchFactor = 1): Float32Array {
   const period = NOISE_PERIODS[0x0f]
   return synthesizeNoise(sampleRate, BOWSER_FLAME_TICKS * FRAME_SECONDS, 0, period, () => period, sample => {
     // The tick that decrements the counter from 1 to 0 immediately silences noise.
     const counter = 0x40 - Math.floor(sample * NTSC_FRAME_RATE / sampleRate)
     return BOWSER_FLAME_VOLUME[(counter >> 1) - 1]
-  })
+  }, pitchFactor)
 }
 
 interface AudioVoice<Cue> {
@@ -340,11 +343,12 @@ function musicPulseProgram(divider: number, ticks: number, sweep: number, envelo
   }
 }
 
-function synthesizeTriangleNote(divider: number, ticks: number, control: number, sampleRate: number): Float32Array {
+function synthesizeTriangleNote(divider: number, ticks: number, control: number, sampleRate: number, pitchFactor = 1): Float32Array {
   const seconds = ticks * FRAME_SECONDS
   const gate = (control & 0x80) !== 0 ? seconds : (control & 0x7f) / QUARTER_FRAME_RATE
   const samples = new Float32Array(Math.round(Math.min(seconds, gate) * sampleRate))
-  const phaseStep = CPU_RATE / ((divider + 1) * sampleRate)
+  // pitchFactor < 1 lowers the oscillator only; the gate stays at 1x duration.
+  const phaseStep = pitchFactor * CPU_RATE / ((divider + 1) * sampleRate)
   for (let i = 0; i < samples.length; i++) {
     const step = Math.floor(i * phaseStep) & 31
     const level = step < 16 ? 15 - step : step - 16
@@ -376,6 +380,10 @@ export class GameAudio {
   private queuedEffects?: Pick<GameSoundCues, 'squareOne' | 'squareTwo' | 'noise'>
   private nextAudioTick = 0
   private playbackSpeed = 1
+  // Buffers are synthesized at this pitch factor (1 / speed) so that
+  // resampling them at playbackSpeed restores normal pitch instead of
+  // squealing, while their wall-clock duration stays 1/speed of 1x.
+  private get pitchFactor(): number { return 1 / this.playbackSpeed }
   private squareTwoLockedUntil = 0
   private squareOnePlayback?: PulsePlayback
   private readonly squareOne: MusicEffectVoice<SquareOneCue> = { buffers: new Map(), playingMusic: false, effectUntil: 0 }
@@ -466,7 +474,7 @@ export class GameAudio {
             voice.playingMusic = false
             voice.effectUntil = 0
           }
-          this.playVoice(context, start, this.squareOne, 'pause', (_, rate) => synthesizePulse(PAUSE_PROGRAM, rate, 1))
+          this.playVoice(context, start, this.squareOne, 'pause', (_, rate) => synthesizePulse(PAUSE_PROGRAM, rate, 1, [], this.pitchFactor))
         }
         this.squareTwoLockedUntil = 0
         this.squareOnePlayback = undefined
@@ -537,7 +545,7 @@ export class GameAudio {
     }
     const effect = effects?.squareTwo
     if (effect !== undefined && start >= this.squareTwoLockedUntil - 1e-9) {
-      this.playVoice(context, start, this.squareTwo, effect, (_, rate) => synthesizeSquareTwoCue(effect, rate))
+      this.playVoice(context, start, this.squareTwo, effect, (_, rate) => synthesizeSquareTwoCue(effect, rate, this.pitchFactor))
       this.squareTwo.playingMusic = false
       this.squareTwo.effectUntil = start + (SQUARE_TWO_PROGRAMS[effect].counter - 1) * frameSeconds
       if (effect === Sfx_ExtraLife) {
@@ -565,11 +573,11 @@ export class GameAudio {
       const { divider, ticks, linearControl } = notes.triangle
       if (divider === null || linearControl === 0) stopVoice(this.triangle, start)
       else this.playVoice(context, start, this.triangle, `${divider}:${ticks}:${linearControl}`, (_, rate) =>
-        synthesizeTriangleNote(divider, ticks, linearControl, rate))
+        synthesizeTriangleNote(divider, ticks, linearControl, rate, this.pitchFactor))
     }
     if (effects?.noise !== undefined) {
       const flame = effects.noise === Sfx_BowserFlame
-      this.playVoice(context, start, this.noise, effects.noise, (_, rate) => (flame ? synthesizeBowserFlame : synthesizeBrickShatter)(rate))
+      this.playVoice(context, start, this.noise, effects.noise, (_, rate) => (flame ? synthesizeBowserFlame : synthesizeBrickShatter)(rate, this.pitchFactor))
       this.noise.playingMusic = false
       this.noise.effectUntil = start + (flame ? BOWSER_FLAME_TICKS : SHATTER_TICKS) * frameSeconds
     }
@@ -581,7 +589,7 @@ export class GameAudio {
         // Length register $18 or $58 selects 2 or 10 APU half-frame clocks.
         const seconds = Math.min(ticks * FRAME_SECONDS, (beat === 'long' ? 10 : 2) * 2 / QUARTER_FRAME_RATE)
         this.playVoice(context, start, this.noise, `${beat}:${ticks}`, (_, rate) =>
-          synthesizeNoise(rate, seconds, 0, period, () => period, () => 12))
+          synthesizeNoise(rate, seconds, 0, period, () => period, () => 12, this.pitchFactor))
         this.noise.playingMusic = true
       }
     }
@@ -590,7 +598,8 @@ export class GameAudio {
   private playSquareOneEffect(context: AudioContext, start: number, cue: SquareOneCue): void {
     const program = SQUARE_ONE_PROGRAMS[cue]
     const previous = this.squareOnePlayback
-    const elapsed = previous ? (start - previous.start) * NTSC_FRAME_RATE : 0
+    // Elapsed is in buffer (1x) frames: wall time scaled back by the speed.
+    const elapsed = previous ? (start - previous.start) * NTSC_FRAME_RATE * this.playbackSpeed : 0
     if (cue === Sfx_PipeDown_Injury && this.squareOne.source && previous && elapsed < previous.program.counter - 1 - 1e-9) {
       // The new handler owns the counter immediately but does not write a tone until tick 3.
       const [initial, ...phases] = previous.program.phases
@@ -607,7 +616,7 @@ export class GameAudio {
       this.squareOnePlayback = continued
       this.renderSquareOneRemainder(context, start, continued)
     } else {
-      this.playVoice(context, start, this.squareOne, cue, (_, rate) => synthesizeSquareOneCue(cue, rate))
+      this.playVoice(context, start, this.squareOne, cue, (_, rate) => synthesizeSquareOneCue(cue, rate, this.pitchFactor))
       this.squareOnePlayback = { program, start, controlWrites: [] }
     }
     this.squareOne.playingMusic = false
@@ -617,15 +626,16 @@ export class GameAudio {
   private writeSquareOneEffectControl(context: AudioContext, start: number, sweep: number): void {
     const playback = this.squareOnePlayback
     if (!playback) return
-    playback.controlWrites.push({ frame: (start - playback.start) * NTSC_FRAME_RATE, control: 0x83, sweep })
+    playback.controlWrites.push({ frame: (start - playback.start) * NTSC_FRAME_RATE * this.playbackSpeed, control: 0x83, sweep })
     this.renderSquareOneRemainder(context, start, playback)
   }
 
   private renderSquareOneRemainder(context: AudioContext, start: number, playback: PulsePlayback): void {
-    const waveform = synthesizePulse(playback.program, context.sampleRate, 1, playback.controlWrites)
+    const waveform = synthesizePulse(playback.program, context.sampleRate, 1, playback.controlWrites, this.pitchFactor)
     const buffer = context.createBuffer(1, waveform.length, context.sampleRate)
     buffer.getChannelData(0).set(waveform)
-    this.startVoice(context, start, this.squareOne, buffer, start - playback.start)
+    // The offset is in buffer seconds, so wall time must be scaled back by speed.
+    this.startVoice(context, start, this.squareOne, buffer, (start - playback.start) * this.playbackSpeed)
   }
 
   private playMusicNote(
@@ -640,7 +650,7 @@ export class GameAudio {
       return
     }
     const program = musicPulseProgram(divider, ticks, sweep, envelope)
-    this.playVoice(context, start, voice, `${divider}:${ticks}:${sweep}:${envelope}`, (_, rate) => synthesizePulse(program, rate, channel))
+    this.playVoice(context, start, voice, `${divider}:${ticks}:${sweep}:${envelope}`, (_, rate) => synthesizePulse(program, rate, channel, [], this.pitchFactor))
     if (channel === 1) this.squareOnePlayback = { program, start, controlWrites: [] }
     voice.playingMusic = true
   }
@@ -649,12 +659,15 @@ export class GameAudio {
     context: AudioContext, start: number, voice: AudioVoice<Cue>, cue: Cue,
     synthesize: (cue: Cue, sampleRate: number) => Float32Array,
   ): void {
-    let buffer = voice.buffers.get(cue)
+    // Buffers are synthesized at the current pitch factor, so cache per speed:
+    // a 1x buffer resampled at 4x would squeal, and a 4x buffer at 1x would drone.
+    const key = `${cue}@${this.playbackSpeed}` as Cue
+    let buffer = voice.buffers.get(key)
     if (!buffer) {
       const waveform = synthesize(cue, context.sampleRate)
       buffer = context.createBuffer(1, waveform.length, context.sampleRate)
       buffer.getChannelData(0).set(waveform)
-      voice.buffers.set(cue, buffer)
+      voice.buffers.set(key, buffer)
     }
 
     this.startVoice(context, start, voice, buffer)
@@ -666,8 +679,9 @@ export class GameAudio {
     voice.source?.stop(start)
     const source = context.createBufferSource()
     source.buffer = buffer
-    // Buffers are synthesized at 1x; resampling them at the playback speed
-    // keeps each effect's duration proportional to its frame count.
+    // Buffers are synthesized at pitchFactor = 1/speed, so resampling them at
+    // the playback speed restores normal pitch while each effect's wall-clock
+    // duration stays proportional to its frame count.
     source.playbackRate.value = this.playbackSpeed
     source.connect(context.destination)
     source.onended = () => {
