@@ -2592,7 +2592,7 @@ export class EnemySystem {
         cycles = post instanceof PipePlant ? 227 : cycles + 280
       } else if (preSlotEnemy instanceof PipePlant) {
         if (post === undefined) cycles = 1080
-        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320
+        else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1900 : 1320
         else if (prePlantVisible) {
           // Visible plants still skip EnemiesCollision and the background
           // collision core, so they cost less than a normal enemy; the

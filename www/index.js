@@ -6223,7 +6223,7 @@
           cycles = post instanceof PipePlant ? 227 : cycles + 280;
         } else if (preSlotEnemy instanceof PipePlant) {
           if (post === void 0) cycles = 1080;
-          else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 2080 : 1320;
+          else if (preSlotEnemy.defeated) cycles = prePlantVisible ? 1900 : 1320;
           else if (prePlantVisible) {
             cycles = (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256 ? 1900 : 1750) + (evenContactFrame ? 100 : 0);
           } else {
@@ -10084,7 +10084,7 @@
       const fireballCycles = this.fireballs.estimatedCycles + (this.airBubbles !== void 0 ? 450 : 0);
       const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles;
       const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295;
-      const blockCycles = 112 + (this.blockObjects.steppedActiveBlock ? 1080 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0) + this.blockObjects.steppedShatteredCount * 1350 + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === void 0 ? 290 : 0);
+      const blockCycles = 112 + (this.blockObjects.steppedActiveBlock ? 1080 + (this.blockObjects.hasActiveBlock ? 275 : 0) : 0) + this.blockObjects.steppedShatteredCount * 1100 + (this.blockObjects.wroteBlockTileThisStep && this.blockObjects.hitThisStep === void 0 ? 290 : 0);
       const miscCycles = this.blockObjects.miscObjects.estimatedCycles;
       const cannonCycles = this.enemies.estimatedCannonCycles;
       const timerCycles = 111 + (this.timerWroteThisStep ? 297 : 0) + (this.colorWroteThisStep ? 200 : 0);
