@@ -159,7 +159,7 @@ export class MiscObjects {
         const airborne = object.state === 1
         const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen
         const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player)
-        cycles += sprite === undefined ? 150 : sprite === false ? 250 : airborne ? (checkHit ? 550 : 500) : 300
+        cycles += sprite === undefined ? 150 : sprite === false ? 250 : airborne ? (checkHit ? 950 : 900) : 300
         // Contact reads the last misc object's bits before RunHSubs overwrites them.
         if (sprite !== undefined) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         // Offscreen retirement still writes both Y bytes.

@@ -4006,7 +4006,7 @@
           const airborne = object.state === 1;
           const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen;
           const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player);
-          cycles += sprite === void 0 ? 150 : sprite === false ? 250 : airborne ? checkHit ? 550 : 500 : 300;
+          cycles += sprite === void 0 ? 150 : sprite === false ? 250 : airborne ? checkHit ? 950 : 900 : 300;
           if (sprite !== void 0) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           if (sprite !== void 0 && oamOffset !== void 0) this.stagedHammerOamWrites.push(oamOffset);
           if (sprite === false) this.slots[i] = void 0;
@@ -10083,7 +10083,7 @@
       if (this.castleEndTask !== void 0 || this.pipeTransitionComplete || this.cloudExitComplete || this.axeContactFrame || this.castleExitDrawHeld) {
         return false;
       }
-      const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955 : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950 : this.player.state === PlayerState.Grounded ? 3230 : 3175) + (this.blockObjects.hitThisStep === "shattered" ? 1200 : this.blockObjects.hitThisStep === "bumped" ? 920 : 0);
+      const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955 : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950 : this.player.state === PlayerState.Grounded ? 3230 : 3175) + (this.blockObjects.hitThisStep === "shattered" ? 2900 : this.blockObjects.hitThisStep === "bumped" ? 920 : 0);
       const fireballCycles = this.fireballs.estimatedCycles + (this.airBubbles !== void 0 ? 450 : 0);
       const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles;
       const playerGfxCycles = this.player.throwingRows !== 0 ? 1800 : 1295;

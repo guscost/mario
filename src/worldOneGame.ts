@@ -478,7 +478,7 @@ class AreaAttempt {
     const playerControlCycles = (this.player.isCrouching && !this.scrolledThisStep ? 2955
       : !this.scrolledThisStep && (this.scrollLocked || this.player.xSpeed === 0) ? 2950
       : this.player.state === PlayerState.Grounded ? 3230 : 3175)
-      + (this.blockObjects.hitThisStep === 'shattered' ? 1200 : this.blockObjects.hitThisStep === 'bumped' ? 920 : 0)
+      + (this.blockObjects.hitThisStep === 'shattered' ? 2900 : this.blockObjects.hitThisStep === 'bumped' ? 920 : 0)
     const fireballCycles = this.fireballs.estimatedCycles
       + (this.airBubbles !== undefined ? 450 : 0)
     const enemyCycles = this.enemies.estimatedEnemyCycles + this.slotFivePowerUpCycles
