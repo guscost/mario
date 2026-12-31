@@ -110,7 +110,9 @@ interface EvalResult {
 
 function evaluate(genome: Genome, holdout: string | undefined, workers: number, fitnessPath?: string): Promise<EvalResult> {
   return new Promise((resolve, reject) => {
-    const paramsPath = `/tmp/evolve_params_${process.pid}.json`
+    // Unique per evaluation: all workers share this parent's pid, so a
+    // pid-only path races between concurrent candidates.
+    const paramsPath = `/tmp/evolve_params_${process.pid}_${Math.random().toString(36).slice(2)}.json`
     fs.writeFileSync(paramsPath, JSON.stringify(genome))
     const args = ['scripts/compare/evolve_worker.ts', paramsPath]
     if (holdout) args.push('--holdout', holdout)
