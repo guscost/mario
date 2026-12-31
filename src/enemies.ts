@@ -2614,7 +2614,7 @@ export class EnemySystem {
         cycles = preSlotEnemy.height < 8 ? 160 : 1500
       }
       if (post && typeof post === 'object' && 'scorePopup' in post && post.scorePopup !== undefined
-        && !(post instanceof PipePlant)) cycles += 180
+        && !(post instanceof PipePlant)) cycles += 120
       enemyCycles += cycles
       finishSlot(slot)
     }
@@ -3715,9 +3715,9 @@ export class EnemySystem {
     if (enemy instanceof NormalEnemy) {
       const relX = enemy.x - screenLeftX
       const offscreen = relX < -7 || relX > 255
-      if (enemy.state === 'defeated') return enemy.y >= 0x100 ? 1800 : offscreen ? 2400 : 2600
+      if (enemy.state === 'defeated') return offscreen ? 2400 : 2600
       if (enemy.state === 'sliding') return 2800
-      if (enemy.state === 'stunned') return 2400
+      if (enemy.state === 'stunned') return 2200
       if (offscreen) return relX < -16 ? 1500 : 2400
       return 2600 + (!evenContactFrame ? slot * 60 : 100)
     }
