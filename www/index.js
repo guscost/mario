@@ -3884,51 +3884,51 @@
   // src/nmiEstimate.ts
   var DEFAULT_NMI_ESTIMATE_PARAMS = {
     budget: 23718,
-    playerCrouchNoScroll: 2955,
-    playerNoScrollLockedOrStill: 2903,
+    playerCrouchNoScroll: 3251,
+    playerNoScrollLockedOrStill: 3484,
     playerGrounded: 3092,
     playerAirborne: 2737,
-    hitShattered: 2900,
+    hitShattered: 2320,
     hitBumped: 895,
     fireballNonFiery: 100,
     fireballBase: 310,
     fireballSpawn: 124,
-    fireballExplosionActive: 195,
+    fireballExplosionActive: 234,
     fireballExplosionDone: 67,
     fireballActive: 1177,
     fireballErased: 550,
     fireballSpawnedExtra: 93,
-    fireballHitExtra: 381,
+    fireballHitExtra: 419,
     fireballHitCheckFallback: 432,
-    fireballHitCheckBase: 200,
+    fireballHitCheckBase: 240,
     fireballHitCheckPlatform: 12,
     fireballHitCheckFlattened: 19,
     fireballHitCheckMasked: 18,
-    fireballHitCheckLeft: 58,
-    fireballHitCheckRight: 90,
-    fireballHitCheckOverlap: 150,
-    airBubble: 531,
+    fireballHitCheckLeft: 70,
+    fireballHitCheckRight: 95,
+    fireballHitCheckOverlap: 216,
+    airBubble: 701,
     enemyBase: 720,
-    enemyEmptySlot: 210,
-    enemyEmptySlotSpecial: 90,
+    enemyEmptySlot: 252,
+    enemyEmptySlotSpecial: 99,
     enemyEmptySlotNoLoad: 41,
     enemyBowserDisguise: 1930,
-    enemyBowserEven: 3495,
-    enemyBowserOdd: 1668,
+    enemyBowserEven: 3845,
+    enemyBowserOdd: 1751,
     enemyBowserJump: 117,
-    enemyFirebarOffscreen: 497,
+    enemyFirebarOffscreen: 547,
     enemyFirebarLong: 5e3,
     enemyFirebarShort: 2927,
     enemyPipePlant: 1960,
-    enemyPodobooHigh: 2317,
+    enemyPodobooHigh: 2433,
     enemyPodobooLow: 2600,
-    enemyHammerBro: 2950,
+    enemyHammerBro: 2803,
     enemyBulletBillCannon: 117,
     enemyBulletBill: 1983,
     enemyLakitu: 3414,
     enemySpiny: 2700,
     enemyBlooberCheep: 2179,
-    enemyParatroopaOffscreen: 2253,
+    enemyParatroopaOffscreen: 2366,
     enemyParatroopa: 2730,
     enemyBalanceLift: 1950,
     enemySmallLiftOnscreen: 1400,
@@ -3936,18 +3936,18 @@
     enemyPlatformOnscreen: 1850,
     enemyPlatformOffscreen: 974,
     enemyJumpspring: 1191,
-    enemyVineSpecial: 1141,
+    enemyVineSpecial: 1255,
     enemyVine: 125,
     enemyRetainer: 1e3,
     enemyNoRun: 106,
     enemyCastleFlag: 566,
     enemyOrdinaryPowerUp: 1500,
-    enemyNormalDefeatedOffscreen: 2400,
+    enemyNormalDefeatedOffscreen: 2640,
     enemyNormalDefeated: 1785,
     enemyNormalSliding: 3074,
     enemyNormalStunned: 2200,
-    enemyNormalOffscreenFar: 1500,
-    enemyNormalOffscreen: 1279,
+    enemyNormalOffscreenFar: 1800,
+    enemyNormalOffscreen: 1535,
     enemyNormalBase: 2616,
     enemyNormalPairOdd: 140,
     enemyNormalPairEven: 97,
@@ -3956,11 +3956,11 @@
     enemySpawned: 280,
     enemySpawnedPipePlant: 215,
     enemyPipePlantErased: 1080,
-    enemyPipePlantDefeatedVisible: 1700,
+    enemyPipePlantDefeatedVisible: 1785,
     enemyPipePlantDefeatedHidden: 1320,
     enemyPipePlantVisibleOnscreen: 1525,
     enemyPipePlantVisibleOffscreen: 1850,
-    enemyPipePlantHiddenOnscreen: 1900,
+    enemyPipePlantHiddenOnscreen: 2280,
     enemyPipePlantHiddenOffscreen: 1800,
     enemyPipePlantEvenExtra: 100,
     enemyVineShort: 160,
@@ -3997,8 +3997,8 @@
     slotFiveIdle: 155,
     slotFiveActiveBase: 1547,
     slotFiveActivePhase: 180,
-    slotFiveFlower: 1590,
-    slotFiveOther: 1850
+    slotFiveFlower: 1908,
+    slotFiveOther: 2220
   };
   function computeNmiEstimateBreakdown(input, params) {
     if (input.suppressed) {
@@ -6121,6 +6121,7 @@
       this.stagedLinkedTileOwners.clear();
     }
     stepBridgeCollapse(screenLeftX, player, nmiFrame, spriteOffsets) {
+      this._enemyCounts = emptyEnemyCounts();
       this.hideSprites();
       const bowser = this.findBowser();
       if (!bowser || bowser.defeated || bowser.bridgeFalling && (bowser.y & 255) >= 224) {
@@ -6355,6 +6356,7 @@
       if (body instanceof OccupiedBowserRear && body.frameTimer > 0) body.frameTimer--;
     }
     stepSlots(slotLimit, screenLeftX, areaTasksRemaining, areaPlayer, scriptedMovement, timersRunning, playerSpriteX, sharedIntervalTick, scrollAmount = 0, nmiFrame, spriteOffsets, popupAlternateOffset, slotFiveTimerTicked = false) {
+      this._enemyCounts = emptyEnemyCounts();
       const player = scriptedMovement ? void 0 : areaPlayer;
       let platformDisplacement = 0;
       this.lastScreenLeftX = screenLeftX;
@@ -6421,8 +6423,7 @@
           this.composeBowserScore(rear, alternatePair ? void 0 : rear.disguise, ownOffset, popupAlternateOffset, true);
         } else this.unreservedBowserRears.delete(slot);
       };
-      const counts = emptyEnemyCounts();
-      this._enemyCounts = counts;
+      const counts = this._enemyCounts;
       let preSlotEnemy;
       let prePlantVisible = false;
       let preSlotClass;
