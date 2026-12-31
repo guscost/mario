@@ -10089,7 +10089,7 @@
       const cannonCycles = this.enemies.estimatedCannonCycles;
       const timerCycles = 111 + (this.timerWroteThisStep ? 297 : 0) + (this.colorWroteThisStep ? 200 : 0);
       const task = this.columnStream.lastStepTask;
-      const parserCycles = task === 7 || task === 3 ? 2900 : task === 6 || task === 2 || task === 5 || task === 1 ? 2150 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
+      const parserCycles = task === 7 || task === 3 ? 2900 : task === 6 || task === 2 || task === 5 || task === 1 ? 2400 : task === 4 ? 145 : task === 0 ? 644 : this.blockObjects.hasPendingRemoval ? 15 : 29;
       const total = playerControlCycles + fireballCycles + enemyCycles + playerGfxCycles + blockCycles + miscCycles + cannonCycles + timerCycles + parserCycles;
       return total >= 23820;
     }
