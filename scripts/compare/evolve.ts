@@ -237,7 +237,9 @@ async function main(): Promise<void> {
   console.log(`checkpoint written to ${outPath}`)
 }
 
-main().catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
+}
