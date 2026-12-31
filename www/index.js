@@ -7328,7 +7328,7 @@
       }
       if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
         const width = enemy.boundBoxControl === 5 ? 32 : 48;
-        return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 2040 : 1580;
+        return enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 1850 : 1580;
       }
       if (enemy instanceof Jumpspring) return 1400;
       if (enemy instanceof Vine) return slot === ORDINARY_ENEMY_SLOTS ? 1835 : 125;
