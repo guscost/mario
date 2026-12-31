@@ -29,7 +29,7 @@ import type { Nametable } from './nametableModel'
 import { imposeGravity, moveHorizontalPatrol, moveObjectHorizontally, moveObjectVertically, moveVerticalPatrol, signedByte } from './objectMotion'
 import { boxesOverlap, playerInVerticalContactRange, PlayerState, type CollisionBox, type MarioPlayer } from './player'
 import type { ActiveSlotKoopa, AliasedPowerUpContact, PowerUpMotion, PowerUpTakeover, RearmedSlotPosition, RetainedPowerUpMotion, RetainedSlotKoopa } from './powerUps'
-import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
+import { DEFAULT_NMI_ESTIMATE_PARAMS, type CannonEstimateCounts, type FireballEstimateCounts, type NmiEstimateParams } from './nmiEstimate'
 import { advanceRandomRegister, createRandomRegister } from './randomRegister'
 import { ENEMY_POINTS, EXTRA_LIFE_CODE, FloatingScore, KICK_POINTS, type ScorePopupSprite } from './scorePopup'
 import type { VramBuffer1Budget } from './vramBuffer1Budget'
@@ -1590,7 +1590,7 @@ export class EnemySystem {
   private _score = 0
   private _extraLives = 0
   private _estimatedEnemyCycles = 0
-  private _estimatedCannonCycles = 141
+  private _cannonCounts: CannonEstimateCounts = emptyCannonCounts()
   private readonly estimateParams: NmiEstimateParams
 
   constructor(
@@ -1644,14 +1644,18 @@ export class EnemySystem {
     return this._estimatedEnemyCycles
   }
 
-  get estimatedCannonCycles(): number {
-    return this._estimatedCannonCycles
+  /** Work counts for the last `stepCannons`; the engine prices them (see `nmiEstimate.ts`). */
+  get cannonCounts(): CannonEstimateCounts {
+    return this._cannonCounts
   }
 
-  checkFireballHit(x: number, y: number, screenLeftX: number, playerX: number): { hit: boolean; cycles: number } {
+  checkFireballHit(x: number, y: number, screenLeftX: number, playerX: number): {
+    hit: boolean; counts: Pick<FireballEstimateCounts, 'hitCheckRuns' | 'hitCheckPlatform' | 'hitCheckFlattened'
+      | 'hitCheckMasked' | 'hitCheckLeft' | 'hitCheckRight' | 'hitCheckOverlap'>
+  } {
     const screenX = x - screenLeftX
-    const p = this.estimateParams
-    let cycles = p.fireballHitCheckBase
+    const counts = { hitCheckRuns: 1, hitCheckPlatform: 0, hitCheckFlattened: 0, hitCheckMasked: 0,
+      hitCheckLeft: 0, hitCheckRight: 0, hitCheckOverlap: 0 }
     for (let slot = 0; slot < ORDINARY_ENEMY_SLOTS; slot++) {
       const enemy = this.slots[slot]
       if (enemy === undefined) continue
@@ -1665,25 +1669,25 @@ export class EnemySystem {
       if (enemy instanceof VerticalLift || enemy instanceof BalanceLift || enemy instanceof OscillatingPlatform
         || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
         if (!(enemy instanceof VerticalLift && enemy.boundBoxControl === 4)) {
-          cycles += p.fireballHitCheckPlatform
+          counts.hitCheckPlatform++
           continue
         }
       }
       if (enemy instanceof NormalEnemy && enemy.flattened) {
-        cycles += p.fireballHitCheckFlattened
+        counts.hitCheckFlattened++
         continue
       }
       if (this.fireballBoxMasked[slot]) {
-        cycles += p.fireballHitCheckMasked
+        counts.hitCheckMasked++
         continue
       }
       const box = this.savedFireballBoxes[slot]
       // FireballEnemyCDLoop evaluates enemy_UL <= fb_DR, then enemy_UL <= fb_UL (only if enemy_UL > fb_UL does it immediately exit on enemy_UL > fb_DR).
-      if (box.left > screenX + 8) cycles += p.fireballHitCheckLeft
-      else if (box.right < screenX) cycles += p.fireballHitCheckRight
-      else cycles += p.fireballHitCheckOverlap
+      if (box.left > screenX + 8) counts.hitCheckLeft++
+      else if (box.right < screenX) counts.hitCheckRight++
+      else counts.hitCheckOverlap++
     }
-    return { hit: this.hitByFireball(x, y, screenLeftX, playerX), cycles }
+    return { hit: this.hitByFireball(x, y, screenLeftX, playerX), counts }
   }
 
   get sprites(): readonly EnemySprite[] {
@@ -2105,18 +2109,20 @@ export class EnemySystem {
     screenLeftX: number, player: MarioPlayer, timersRunning: boolean, playerControl: boolean, phase = this.frame,
     spriteOffsets?: Uint8Array,
   ): void {
-    const p = this.estimateParams
+    const counts = emptyCannonCounts()
+    this._cannonCounts = counts
     if (this.areaType === AreaType.Water) {
-      this._estimatedCannonCycles = p.cannonWater
+      counts.water = true
       return
     }
-    let cycles = p.cannonBase
     for (let slot = 2; slot >= 0; slot--) {
       const enemy = this.slots[slot]
       if (enemy instanceof BulletBillEnemy && enemy.fromCannon) {
         const prevLaunched = enemy.launched
         this.stepCannonBill(enemy, slot, screenLeftX, player, timersRunning, playerControl, phase, spriteOffsets?.[slot])
-        cycles += this.slots[slot] === enemy ? (prevLaunched ? p.cannonBillLaunched : p.cannonBillUnlaunched) : p.cannonBillErased
+        if (this.slots[slot] !== enemy) counts.billErased++
+        else if (prevLaunched) counts.billLaunched++
+        else counts.billUnlaunched++
       } else if (enemy === undefined) {
         const index = this.randomBits[slot + 1] & (this.secondaryHardMode ? 7 : 15)
         const cannon = this.cannons[index]
@@ -2125,11 +2131,10 @@ export class EnemySystem {
         else if (!player.isFrozen) {
           cannon.timer = 0x0e
           this.spawnBill(slot, cannon.x, (cannon.y - 8) & 0xff, 'cannon')
-          cycles += p.cannonSpawn
+          counts.spawned++
         }
       }
     }
-    this._estimatedCannonCycles = cycles
   }
 
   private stepCannonBill(
@@ -5022,4 +5027,8 @@ export class EnemySystem {
     const ownPair = enemy.state !== 'walking' && enemy.id !== DummyEnemy
     this.composeScorePopup(enemy, ownPair ? ownOffset : alternateOffset, ownPair && this.sharedDuplicate?.slot === slot)
   }
+}
+
+function emptyCannonCounts(): CannonEstimateCounts {
+  return { water: false, billLaunched: 0, billUnlaunched: 0, billErased: 0, spawned: 0 }
 }

@@ -4018,14 +4018,19 @@
       };
     }
     const playerControl = (input.isCrouching && !input.scrolledThisStep ? params.playerCrouchNoScroll : !input.scrolledThisStep && (input.scrollLocked || input.playerXSpeed === 0) ? params.playerNoScrollLockedOrStill : input.playerState === 0 ? params.playerGrounded : params.playerAirborne) + (input.hitThisStep === "shattered" ? params.hitShattered : input.hitThisStep === "bumped" ? params.hitBumped : 0);
-    const fireball = input.fireballCycles + (input.airBubblesPresent ? params.airBubble : 0);
+    const f = input.fireball;
+    const fireball = f.nonFiery ? params.fireballNonFiery : params.fireballBase + f.spawned * params.fireballSpawn + f.explosionActive * params.fireballExplosionActive + f.explosionDone * params.fireballExplosionDone + f.active * params.fireballActive + f.erased * params.fireballErased + f.spawnedActive * params.fireballSpawnedExtra + f.hit * params.fireballHitExtra + f.hitCheckFallback * params.fireballHitCheckFallback + f.hitCheckRuns * params.fireballHitCheckBase + f.hitCheckPlatform * params.fireballHitCheckPlatform + f.hitCheckFlattened * params.fireballHitCheckFlattened + f.hitCheckMasked * params.fireballHitCheckMasked + f.hitCheckLeft * params.fireballHitCheckLeft + f.hitCheckRight * params.fireballHitCheckRight + f.hitCheckOverlap * params.fireballHitCheckOverlap + input.airBubbleSlots * params.airBubble;
     const enemy = input.enemyCycles + input.slotFivePowerUpCycles;
     const playerGfx = input.throwingRows !== 0 ? params.playerGfxThrowing : params.playerGfxNormal;
     const block = params.blockBase + (input.steppedActiveBlock ? params.blockActive + (input.hasActiveBlock ? params.blockActiveHas : 0) : 0) + input.steppedShatteredCount * params.blockShattered + (input.wroteBlockTileThisStep && input.hitThisStep === void 0 ? params.blockWroteTile : 0);
     const timer = params.timerBase + (input.timerWroteThisStep ? params.timerWrote : 0) + (input.colorWroteThisStep ? params.colorWrote : 0);
     const task = input.parserTask;
     const parser = task === 7 || task === 3 ? params.parserTask73 : task === 6 || task === 2 || task === 5 || task === 1 ? params.parserTask6215 : task === 4 ? params.parserTask4 : task === 0 ? params.parserTask0 : input.hasPendingRemoval ? params.parserPendingRemoval : params.parserIdle;
-    const total = playerControl + fireball + enemy + playerGfx + block + input.miscCycles + input.cannonCycles + timer + parser;
+    const m = input.misc;
+    const misc = params.miscBase + m.hammerUnpositioned * params.miscHammerUnpositioned + m.hammerOffscreen * params.miscHammerOffscreen + m.hammerAirborneHit * params.miscHammerAirborneHit + m.hammerAirborne * params.miscHammerAirborne + m.hammerCharging * params.miscHammerCharging + m.coinExpired * params.miscCoinExpired + m.coin * params.miscCoin;
+    const c = input.cannon;
+    const cannon = c.water ? params.cannonWater : params.cannonBase + c.billLaunched * params.cannonBillLaunched + c.billUnlaunched * params.cannonBillUnlaunched + c.billErased * params.cannonBillErased + c.spawned * params.cannonSpawn;
+    const total = playerControl + fireball + enemy + playerGfx + block + misc + cannon + timer + parser;
     return {
       overran: total >= params.budget,
       total,
@@ -4035,8 +4040,8 @@
       enemy,
       playerGfx,
       block,
-      misc: input.miscCycles,
-      cannon: input.cannonCycles,
+      misc,
+      cannon,
       timer,
       parser
     };
@@ -4130,10 +4135,12 @@
       this.visible = [];
       this.visibleHammers = [];
       this.stagedHammerOamWrites = [];
-      this._estimatedCycles = 148;
+      this._estimateCounts = emptyMiscCounts();
+      void params;
     }
-    get estimatedCycles() {
-      return this._estimatedCycles;
+    /** Work counts for the last step; the engine prices them (see `nmiEstimate.ts`). */
+    get estimateCounts() {
+      return this._estimateCounts;
     }
     get sprites() {
       return this.visible;
@@ -4158,7 +4165,8 @@
       this.visible.length = 0;
       this.visibleHammers.length = 0;
       this.stagedHammerOamWrites.length = 0;
-      let cycles = this.params.miscBase;
+      const counts = emptyMiscCounts();
+      this._estimateCounts = counts;
       const oddFrame = (frame & 1) !== 0;
       for (let i = this.slots.length - 1; i >= 0; i--) {
         const object = this.slots[i];
@@ -4168,7 +4176,12 @@
           const airborne = object.state === 1;
           const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen;
           const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player);
-          cycles += sprite === void 0 ? this.params.miscHammerUnpositioned : sprite === false ? this.params.miscHammerOffscreen : airborne ? checkHit ? this.params.miscHammerAirborneHit : this.params.miscHammerAirborne : this.params.miscHammerCharging;
+          if (sprite === void 0) counts.hammerUnpositioned++;
+          else if (sprite === false) counts.hammerOffscreen++;
+          else if (airborne) {
+            if (checkHit) counts.hammerAirborneHit++;
+            else counts.hammerAirborne++;
+          } else counts.hammerCharging++;
           if (sprite !== void 0) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           if (sprite !== void 0 && oamOffset !== void 0) this.stagedHammerOamWrites.push(oamOffset);
           if (sprite === false) this.slots[i] = void 0;
@@ -4178,18 +4191,28 @@
           }
         } else if (!object.tick(frame, scrollAmount)) {
           this.slots[i] = void 0;
-          cycles += this.params.miscCoinExpired;
+          counts.coinExpired++;
         } else {
           this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
           const sprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? frame >> 1 & 3 : void 0 };
           if (oamOffset !== void 0) sprite.oamOffset = oamOffset;
           this.visible.push(sprite);
-          cycles += this.params.miscCoin;
+          counts.coin++;
         }
       }
-      this._estimatedCycles = cycles;
     }
   };
+  function emptyMiscCounts() {
+    return {
+      hammerUnpositioned: 0,
+      hammerOffscreen: 0,
+      hammerAirborneHit: 0,
+      hammerAirborne: 0,
+      hammerCharging: 0,
+      coinExpired: 0,
+      coin: 0
+    };
+  }
 
   // src/enemyData.ts
   var EnemyDataStream = class {
@@ -5562,7 +5585,7 @@
       this._score = 0;
       this._extraLives = 0;
       this._estimatedEnemyCycles = 0;
-      this._estimatedCannonCycles = 141;
+      this._cannonCounts = emptyCannonCounts();
       this.creditPoints = (index) => {
         if (index < ENEMY_POINTS.length) {
           this._score += ENEMY_POINTS[index];
@@ -5579,13 +5602,21 @@
     get estimatedEnemyCycles() {
       return this._estimatedEnemyCycles;
     }
-    get estimatedCannonCycles() {
-      return this._estimatedCannonCycles;
+    /** Work counts for the last `stepCannons`; the engine prices them (see `nmiEstimate.ts`). */
+    get cannonCounts() {
+      return this._cannonCounts;
     }
     checkFireballHit(x, y, screenLeftX, playerX) {
       const screenX = x - screenLeftX;
-      const p = this.estimateParams;
-      let cycles = p.fireballHitCheckBase;
+      const counts = {
+        hitCheckRuns: 1,
+        hitCheckPlatform: 0,
+        hitCheckFlattened: 0,
+        hitCheckMasked: 0,
+        hitCheckLeft: 0,
+        hitCheckRight: 0,
+        hitCheckOverlap: 0
+      };
       for (let slot = 0; slot < ORDINARY_ENEMY_SLOTS; slot++) {
         const enemy = this.slots[slot];
         if (enemy === void 0) continue;
@@ -5596,24 +5627,24 @@
         if (enemy instanceof Vine || enemy instanceof Jumpspring || enemy instanceof RetainerEnemy) continue;
         if (enemy instanceof VerticalLift || enemy instanceof BalanceLift || enemy instanceof OscillatingPlatform || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
           if (!(enemy instanceof VerticalLift && enemy.boundBoxControl === 4)) {
-            cycles += p.fireballHitCheckPlatform;
+            counts.hitCheckPlatform++;
             continue;
           }
         }
         if (enemy instanceof NormalEnemy && enemy.flattened) {
-          cycles += p.fireballHitCheckFlattened;
+          counts.hitCheckFlattened++;
           continue;
         }
         if (this.fireballBoxMasked[slot]) {
-          cycles += p.fireballHitCheckMasked;
+          counts.hitCheckMasked++;
           continue;
         }
         const box = this.savedFireballBoxes[slot];
-        if (box.left > screenX + 8) cycles += p.fireballHitCheckLeft;
-        else if (box.right < screenX) cycles += p.fireballHitCheckRight;
-        else cycles += p.fireballHitCheckOverlap;
+        if (box.left > screenX + 8) counts.hitCheckLeft++;
+        else if (box.right < screenX) counts.hitCheckRight++;
+        else counts.hitCheckOverlap++;
       }
-      return { hit: this.hitByFireball(x, y, screenLeftX, playerX), cycles };
+      return { hit: this.hitByFireball(x, y, screenLeftX, playerX), counts };
     }
     get sprites() {
       return this.output;
@@ -5960,18 +5991,20 @@
       }
     }
     stepCannons(screenLeftX, player, timersRunning, playerControl, phase = this.frame, spriteOffsets) {
-      const p = this.estimateParams;
+      const counts = emptyCannonCounts();
+      this._cannonCounts = counts;
       if (this.areaType === AreaType.Water) {
-        this._estimatedCannonCycles = p.cannonWater;
+        counts.water = true;
         return;
       }
-      let cycles = p.cannonBase;
       for (let slot = 2; slot >= 0; slot--) {
         const enemy = this.slots[slot];
         if (enemy instanceof BulletBillEnemy && enemy.fromCannon) {
           const prevLaunched = enemy.launched;
           this.stepCannonBill(enemy, slot, screenLeftX, player, timersRunning, playerControl, phase, spriteOffsets?.[slot]);
-          cycles += this.slots[slot] === enemy ? prevLaunched ? p.cannonBillLaunched : p.cannonBillUnlaunched : p.cannonBillErased;
+          if (this.slots[slot] !== enemy) counts.billErased++;
+          else if (prevLaunched) counts.billLaunched++;
+          else counts.billUnlaunched++;
         } else if (enemy === void 0) {
           const index = this.randomBits[slot + 1] & (this.secondaryHardMode ? 7 : 15);
           const cannon = this.cannons[index];
@@ -5980,11 +6013,10 @@
           else if (!player.isFrozen) {
             cannon.timer = 14;
             this.spawnBill(slot, cannon.x, cannon.y - 8 & 255, "cannon");
-            cycles += p.cannonSpawn;
+            counts.spawned++;
           }
         }
       }
-      this._estimatedCannonCycles = cycles;
     }
     stepCannonBill(bill, slot, screenLeftX, player, timersRunning, playerControl, phase, oamOffset) {
       const x = bill.x - screenLeftX;
@@ -8651,6 +8683,9 @@
       this.composeScorePopup(enemy, ownPair ? ownOffset : alternateOffset, ownPair && this.sharedDuplicate?.slot === slot);
     }
   };
+  function emptyCannonCounts() {
+    return { water: false, billLaunched: 0, billUnlaunched: 0, billErased: 0, spawned: 0 };
+  }
 
   // src/powerUps.ts
   var PowerUp = class {
@@ -9538,9 +9573,10 @@
       this.slots = [new Fireball(), new Fireball()];
       this.visible = [];
       this._spriteScrollX = 0;
-      this._estimatedCycles = 100;
+      this._estimateCounts = emptyFireballCounts();
       this.nextSlot = 0;
       this.previousBHeld = false;
+      void params;
       if (initialSlotStates) {
         for (let i = 0; i < 2; i++) {
           const state = initialSlotStates[i];
@@ -9568,8 +9604,9 @@
     get secondSlotY() {
       return this.slots[1].y;
     }
-    get estimatedCycles() {
-      return this._estimatedCycles;
+    /** Work counts for the last step; the engine prices them (see `nmiEstimate.ts`). */
+    get estimateCounts() {
+      return this._estimateCounts;
     }
     hideSprites() {
       this.visible.length = 0;
@@ -9583,11 +9620,12 @@
         this.previousBHeld = bHeld;
       }
       this.hideSprites();
+      const counts = emptyFireballCounts();
+      this._estimateCounts = counts;
       if (!player.isFiery) {
-        this._estimatedCycles = this.params.fireballNonFiery;
+        counts.nonFiery = true;
         return;
       }
-      let cycles = this.params.fireballBase;
       const slot = this.slots[this.nextSlot];
       let spawnedSlot = -1;
       if (bPressed && !player.isFrozen && !player.isCrouching && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 256 && slot.state === 0) {
@@ -9595,39 +9633,60 @@
         slot.launch(player);
         player.startFireballThrow();
         this.nextSlot ^= 1;
-        cycles += this.params.fireballSpawn;
+        counts.spawned++;
       }
       const evenFrame = (frame & 1) === 0;
       for (const [index, fireball] of this.slots.entries()) {
         const prevState = fireball.state;
         const sprite = fireball.step(this.blocks, scrollX, frame, player);
         let hit = false;
-        let collisionCycles = 0;
         if (sprite?.kind === "fireball" && fireball.state === 1 && evenFrame) {
           const result = this.enemies?.checkFireballHit?.(sprite.x, sprite.y, scrollX, player.x);
           if (result !== void 0) {
             hit = result.hit;
-            collisionCycles = result.cycles;
+            Object.assign(counts, result.counts);
           } else if (this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
             hit = true;
-            collisionCycles = this.params.fireballHitCheckFallback;
+            counts.hitCheckFallback++;
           }
           if (hit) fireball.state = 128;
         }
         if (prevState >= 128) {
-          cycles += fireball.state === 0 ? this.params.fireballExplosionDone : this.params.fireballExplosionActive;
+          if (fireball.state === 0) counts.explosionDone++;
+          else counts.explosionActive++;
         } else if (prevState === 1) {
-          const extra = (index === spawnedSlot ? this.params.fireballSpawnedExtra : 0) + (hit ? this.params.fireballHitExtra : 0);
-          cycles += (fireball.state === 0 ? this.params.fireballErased : this.params.fireballActive + collisionCycles) + extra;
+          if (fireball.state === 0) counts.erased++;
+          else counts.active++;
+          if (index === spawnedSlot) counts.spawnedActive++;
+          if (hit) counts.hit++;
         }
         if (sprite !== void 0) {
           if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index];
           this.visible.push(sprite);
         }
       }
-      this._estimatedCycles = cycles;
     }
   };
+  function emptyFireballCounts() {
+    return {
+      nonFiery: false,
+      spawned: 0,
+      explosionActive: 0,
+      explosionDone: 0,
+      active: 0,
+      erased: 0,
+      spawnedActive: 0,
+      hit: 0,
+      hitCheckRuns: 0,
+      hitCheckPlatform: 0,
+      hitCheckFlattened: 0,
+      hitCheckMasked: 0,
+      hitCheckLeft: 0,
+      hitCheckRight: 0,
+      hitCheckOverlap: 0,
+      hitCheckFallback: 0
+    };
+  }
 
   // src/flagpole.ts
   var SCORE_HEIGHTS = [0, 34, 80, 104, 144];
@@ -10263,8 +10322,8 @@
         playerState: this.player.state,
         hitThisStep: this.blockObjects.hitThisStep,
         throwingRows: this.player.throwingRows,
-        fireballCycles: this.fireballs.estimatedCycles,
-        airBubblesPresent: this.airBubbles !== void 0,
+        fireball: this.fireballs.estimateCounts,
+        airBubbleSlots: this.airBubbles ? 3 : 0,
         enemyCycles: this.enemies.estimatedEnemyCycles,
         slotFivePowerUpCycles: this.slotFivePowerUpCycles,
         steppedActiveBlock: this.blockObjects.steppedActiveBlock,
@@ -10272,8 +10331,8 @@
         steppedShatteredCount: this.blockObjects.steppedShatteredCount,
         wroteBlockTileThisStep: this.blockObjects.wroteBlockTileThisStep,
         hasPendingRemoval: this.blockObjects.hasPendingRemoval,
-        miscCycles: this.blockObjects.miscObjects.estimatedCycles,
-        cannonCycles: this.enemies.estimatedCannonCycles,
+        misc: this.blockObjects.miscObjects.estimateCounts,
+        cannon: this.enemies.cannonCounts,
         timerWroteThisStep: this.timerWroteThisStep,
         colorWroteThisStep: this.colorWroteThisStep,
         parserTask: this.columnStream.lastStepTask

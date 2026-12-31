@@ -10,7 +10,7 @@ import type { EnemySystem } from './enemies'
 import { blocksEnemy } from './metatileResolver'
 import { imposeGravity, moveObjectHorizontally } from './objectMotion'
 import { PlayerState, type MarioPlayer } from './player'
-import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
+import { DEFAULT_NMI_ESTIMATE_PARAMS, type FireballEstimateCounts, type NmiEstimateParams } from './nmiEstimate'
 
 export type FireballSprite = (
   | { kind: 'fireball'; x: number; y: number; alternate: boolean; flip: boolean }
@@ -90,7 +90,7 @@ export class FireballSystem {
   private readonly slots = [new Fireball(), new Fireball()]
   private readonly visible: FireballSprite[] = []
   private _spriteScrollX = 0
-  private _estimatedCycles = 100
+  private _estimateCounts: FireballEstimateCounts = emptyFireballCounts()
   private nextSlot = 0
   private previousBHeld = false
 
@@ -98,8 +98,10 @@ export class FireballSystem {
     private readonly blocks: BlockBuffer,
     private readonly enemies?: Pick<EnemySystem, 'hitByFireball'> & Partial<Pick<EnemySystem, 'checkFireballHit'>>,
     initialSlotStates?: readonly FireballSlotState[],
+    // Retained for API compatibility; the engine prices `estimateCounts`.
     private readonly params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
   ) {
+    void params
     if (initialSlotStates) {
       for (let i = 0; i < 2; i++) {
         const state = initialSlotStates[i]
@@ -132,8 +134,9 @@ export class FireballSystem {
     return this.slots[1].y
   }
 
-  get estimatedCycles(): number {
-    return this._estimatedCycles
+  /** Work counts for the last step; the engine prices them (see `nmiEstimate.ts`). */
+  get estimateCounts(): FireballEstimateCounts {
+    return this._estimateCounts
   }
 
   hideSprites(): void {
@@ -152,13 +155,14 @@ export class FireballSystem {
       this.previousBHeld = bHeld
     }
     this.hideSprites()
+    const counts = emptyFireballCounts()
+    this._estimateCounts = counts
     // Non-fiery Mario skips both slot updates; no fireball sprites are composed this tick.
     if (!player.isFiery) {
-      this._estimatedCycles = this.params.fireballNonFiery
+      counts.nonFiery = true
       return
     }
 
-    let cycles = this.params.fireballBase
     const slot = this.slots[this.nextSlot]
     let spawnedSlot = -1
     if (bPressed && !player.isFrozen && !player.isCrouching
@@ -167,7 +171,7 @@ export class FireballSystem {
       slot.launch(player)
       player.startFireballThrow()
       this.nextSlot ^= 1
-      cycles += this.params.fireballSpawn
+      counts.spawned++
     }
 
     const evenFrame = (frame & 1) === 0
@@ -175,29 +179,38 @@ export class FireballSystem {
       const prevState = fireball.state
       const sprite = fireball.step(this.blocks, scrollX, frame, player)
       let hit = false
-      let collisionCycles = 0
       if (sprite?.kind === 'fireball' && fireball.state === 1 && evenFrame) {
         const result = this.enemies?.checkFireballHit?.(sprite.x, sprite.y, scrollX, player.x)
         if (result !== undefined) {
           hit = result.hit
-          collisionCycles = result.cycles
+          Object.assign(counts, result.counts)
         } else if (this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
           hit = true
-          collisionCycles = this.params.fireballHitCheckFallback
+          counts.hitCheckFallback++
         }
         if (hit) fireball.state = 0x80
       }
       if (prevState >= 0x80) {
-        cycles += fireball.state === 0 ? this.params.fireballExplosionDone : this.params.fireballExplosionActive
+        if (fireball.state === 0) counts.explosionDone++
+        else counts.explosionActive++
       } else if (prevState === 1) {
-        const extra = (index === spawnedSlot ? this.params.fireballSpawnedExtra : 0) + (hit ? this.params.fireballHitExtra : 0)
-        cycles += (fireball.state === 0 ? this.params.fireballErased : this.params.fireballActive + collisionCycles) + extra
+        if (fireball.state === 0) counts.erased++
+        else counts.active++
+        if (index === spawnedSlot) counts.spawnedActive++
+        if (hit) counts.hit++
       }
       if (sprite !== undefined) {
         if (spriteOffsets) sprite.oamOffset = spriteOffsets[sprite.kind][index]
         this.visible.push(sprite)
       }
     }
-    this._estimatedCycles = cycles
+  }
+}
+
+function emptyFireballCounts(): FireballEstimateCounts {
+  return {
+    nonFiery: false, spawned: 0, explosionActive: 0, explosionDone: 0, active: 0, erased: 0,
+    spawnedActive: 0, hit: 0, hitCheckRuns: 0, hitCheckPlatform: 0, hitCheckFlattened: 0,
+    hitCheckMasked: 0, hitCheckLeft: 0, hitCheckRight: 0, hitCheckOverlap: 0, hitCheckFallback: 0,
   }
 }

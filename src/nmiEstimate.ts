@@ -24,7 +24,8 @@ export interface NmiEstimateParams {
   playerAirborne: number
   hitShattered: number
   hitBumped: number
-  // ProcFireball_Bubble
+  // ProcFireball_Bubble: base is the fixed dispatch (button checks + two
+  // FireballObjCore calls); per-iteration costs are charged per slot state.
   fireballNonFiery: number
   fireballBase: number
   fireballSpawn: number
@@ -42,8 +43,10 @@ export interface NmiEstimateParams {
   fireballHitCheckLeft: number
   fireballHitCheckRight: number
   fireballHitCheckOverlap: number
+  /** Per air-bubble slot in ProcAirBubbles (3 slots, water areas only). */
   airBubble: number
-  // EnemiesAndLoopsCore (per-slot estimates)
+  // EnemiesAndLoopsCore: base is the fixed 6-slot loop dispatch; per-iteration
+  // costs are charged per slot by class (see `EnemyEstimateCounts`).
   enemyBase: number
   enemyEmptySlot: number
   enemyEmptySlotSpecial: number
@@ -100,7 +103,8 @@ export interface NmiEstimateParams {
   enemyPipePlantHiddenOffscreen: number
   enemyPipePlantEvenExtra: number
   enemyVineShort: number
-  // ProcessCannons
+  // ProcessCannons: base is the fixed 3-slot scan; per-iteration costs are
+  // charged per cannon bill / spawn.
   cannonBase: number
   cannonWater: number
   cannonBillLaunched: number
@@ -116,7 +120,8 @@ export interface NmiEstimateParams {
   blockActiveHas: number
   blockShattered: number
   blockWroteTile: number
-  // MiscObjectsCore
+  // MiscObjectsCore: base is the fixed 9-slot scan; per-iteration costs are
+  // charged per occupied slot by class.
   miscBase: number
   miscHammerUnpositioned: number
   miscHammerOffscreen: number
@@ -269,6 +274,192 @@ export function resolveNmiEstimateParams(
   return overrides ? { ...DEFAULT_NMI_ESTIMATE_PARAMS, ...overrides } : { ...DEFAULT_NMI_ESTIMATE_PARAMS }
 }
 
+/**
+ * Work counts reported by the subsystems for the last step. The engine
+ * prices them in `computeNmiEstimateBreakdown` as `base + count × per-iteration`
+ * (see `NmiEstimateParams`), so a subsystem reports *what ran*, not how
+ * many cycles it cost. Counts are per-step and reset by each `step()`.
+ */
+export interface FireballEstimateCounts {
+  /** Non-fiery Mario: ProcFireball_Bubble exits before the slot loop. */
+  nonFiery: boolean
+  /** Fireballs spawned this step (0 or 1). */
+  spawned: number
+  /** Slots that were exploding at step start, still exploding after. */
+  explosionActive: number
+  /** Slots that were exploding at step start and finished this step. */
+  explosionDone: number
+  /** Slots that were active (state 1) and survived this step. */
+  active: number
+  /** Slots that were active (state 1) and were erased this step. */
+  erased: number
+  /** Active slots that were spawned this step. */
+  spawnedActive: number
+  /** Active slots that hit an enemy this step. */
+  hit: number
+  /** Fireball slots that ran an enemy hit check this step. */
+  hitCheckRuns: number
+  /** Enemy slots skipped by the hit check as platforms. */
+  hitCheckPlatform: number
+  /** Enemy slots skipped by the hit check as flattened. */
+  hitCheckFlattened: number
+  /** Enemy slots skipped by the hit check as masked. */
+  hitCheckMasked: number
+  /** Enemy slots whose box was left of the fireball. */
+  hitCheckLeft: number
+  /** Enemy slots whose box was right of the fireball. */
+  hitCheckRight: number
+  /** Enemy slots whose box overlapped the fireball. */
+  hitCheckOverlap: number
+  /** Hit checks that fell back to the uninstrumented `hitByFireball` path. */
+  hitCheckFallback: number
+}
+
+export interface MiscEstimateCounts {
+  /** Hammers not yet positioned (state > 2, no sprite). */
+  hammerUnpositioned: number
+  /** Hammers drawn offscreen (sprite === false). */
+  hammerOffscreen: number
+  /** Airborne hammers whose contact check ran (odd frame, onscreen bits clear). */
+  hammerAirborneHit: number
+  /** Airborne hammers whose contact check did not run. */
+  hammerAirborne: number
+  /** Hammers still charging (state > 1). */
+  hammerCharging: number
+  /** Jumping coins that expired this step. */
+  coinExpired: number
+  /** Jumping coins still alive this step. */
+  coin: number
+}
+
+export interface CannonEstimateCounts {
+  /** Water area: ProcessCannons exits immediately. */
+  water: boolean
+  /** Cannon bills still present after stepping. */
+  billLaunched: number
+  /** Cannon bills that launched this step. */
+  billUnlaunched: number
+  /** Cannon bills erased this step. */
+  billErased: number
+  /** Cannons that fired a bill this step. */
+  spawned: number
+}
+
+export interface EnemyEstimateCounts {
+  /** Slots visited by the EnemiesAndLoopsCore loop this step. */
+  slots: number
+  /** Empty slots that could load enemies. */
+  empty: number
+  /** Empty slot 5 (special slot). */
+  emptySpecial: number
+  /** Empty slots that could not load enemies. */
+  emptyNoLoad: number
+  /** Bowser / Bowser-rear slots in disguise. */
+  bowserDisguise: number
+  /** Bowser / Bowser-rear slots on an even contact frame. */
+  bowserEven: number
+  /** Bowser / Bowser-rear slots on an odd contact frame. */
+  bowserOdd: number
+  /** Bowser / Bowser-rear slots with frameTimer 0 (jump). */
+  bowserJump: number
+  /** Firebars offscreen. */
+  firebarOffscreen: number
+  /** Long firebars onscreen. */
+  firebarLong: number
+  /** Short firebars onscreen. */
+  firebarShort: number
+  /** Pipe plants (pre-step state). */
+  pipePlant: number
+  /** Podoboo with y >= 240. */
+  podobooHigh: number
+  /** Podoboo with y < 240. */
+  podobooLow: number
+  /** Hammer Bros. */
+  hammerBro: number
+  /** Cannon bullet bills. */
+  bulletBillCannon: number
+  /** Frenzy bullet bills. */
+  bulletBill: number
+  /** Lakitus. */
+  lakitu: number
+  /** Spinies. */
+  spiny: number
+  /** Bloobers and Cheep-Cheeps. */
+  blooberCheep: number
+  /** Paratroopas offscreen (x - screenLeftX > 255). */
+  paratroopaOffscreen: number
+  /** Paratroopas onscreen. */
+  paratroopa: number
+  /** Balance lifts. */
+  balanceLift: number
+  /** Small lifts (boundBoxControl 4) onscreen. */
+  smallLiftOnscreen: number
+  /** Small lifts (boundBoxControl 4) offscreen. */
+  smallLiftOffscreen: number
+  /** Large platforms onscreen. */
+  platformOnscreen: number
+  /** Large platforms offscreen. */
+  platformOffscreen: number
+  /** Jumpsprings. */
+  jumpspring: number
+  /** Vines in slot 5. */
+  vineSpecial: number
+  /** Vines in ordinary slots. */
+  vine: number
+  /** Retainers. */
+  retainer: number
+  /** No-run enemies and the warp-zone object. */
+  noRun: number
+  /** Castle flag and firework slots. */
+  castleFlag: number
+  /** Ordinary power-up slot. */
+  ordinaryPowerUp: number
+  /** Defeated normal enemies offscreen. */
+  normalDefeatedOffscreen: number
+  /** Defeated normal enemies onscreen. */
+  normalDefeated: number
+  /** Sliding normal enemies. */
+  normalSliding: number
+  /** Stunned normal enemies. */
+  normalStunned: number
+  /** Normal enemies offscreen, far (relX < -16). */
+  normalOffscreenFar: number
+  /** Normal enemies offscreen, near. */
+  normalOffscreen: number
+  /** Normal enemies onscreen. */
+  normalBase: number
+  /** Previous-slot pair checks on odd contact frames (per collidable slot). */
+  normalPairOdd: number
+  /** Pair check on even contact frames (one per onscreen normal enemy). */
+  normalPairEven: number
+  /** Slots matching no known class. */
+  fallback: number
+  /** Slots with a score popup after stepping. */
+  scorePopup: number
+  /** Slots spawned this step (pre-step empty, post-step occupied). */
+  spawned: number
+  /** Slots spawned this step as pipe plants. */
+  spawnedPipePlant: number
+  /** Pipe plants erased this step. */
+  pipePlantErased: number
+  /** Defeated pipe plants that were visible. */
+  pipePlantDefeatedVisible: number
+  /** Defeated pipe plants that were hidden. */
+  pipePlantDefeatedHidden: number
+  /** Visible pipe plants onscreen. */
+  pipePlantVisibleOnscreen: number
+  /** Visible pipe plants offscreen. */
+  pipePlantVisibleOffscreen: number
+  /** Hidden pipe plants onscreen. */
+  pipePlantHiddenOnscreen: number
+  /** Hidden pipe plants offscreen. */
+  pipePlantHiddenOffscreen: number
+  /** Visible pipe plants on even contact frames. */
+  pipePlantEvenExtra: number
+  /** Vines in slot 5 shorter than 8 pixels. */
+  vineShort: number
+}
+
 export interface NmiEstimateInput {
   /** Non-gameplay states (castle end, pipe/cloud transitions, axe contact) never overrun. */
   suppressed: boolean
@@ -280,17 +471,18 @@ export interface NmiEstimateInput {
   playerState: number
   hitThisStep: 'bumped' | 'shattered' | undefined
   throwingRows: number
-  fireballCycles: number
-  airBubblesPresent: boolean
-  enemyCycles: number
+  fireball: FireballEstimateCounts
+  /** Air-bubble slots stepped this step (0 when not in a water area). */
+  airBubbleSlots: number
+  enemy: EnemyEstimateCounts
   slotFivePowerUpCycles: number
   steppedActiveBlock: boolean
   hasActiveBlock: boolean
   steppedShatteredCount: number
   wroteBlockTileThisStep: boolean
   hasPendingRemoval: boolean
-  miscCycles: number
-  cannonCycles: number
+  misc: MiscEstimateCounts
+  cannon: CannonEstimateCounts
   timerWroteThisStep: boolean
   colorWroteThisStep: boolean
   parserTask: number | undefined
@@ -324,7 +516,20 @@ export function computeNmiEstimateBreakdown(
     : !input.scrolledThisStep && (input.scrollLocked || input.playerXSpeed === 0) ? params.playerNoScrollLockedOrStill
     : input.playerState === 0 ? params.playerGrounded : params.playerAirborne)
     + (input.hitThisStep === 'shattered' ? params.hitShattered : input.hitThisStep === 'bumped' ? params.hitBumped : 0)
-  const fireball = input.fireballCycles + (input.airBubblesPresent ? params.airBubble : 0)
+  const f = input.fireball
+  const fireball = f.nonFiery ? params.fireballNonFiery
+    : params.fireballBase + f.spawned * params.fireballSpawn
+      + f.explosionActive * params.fireballExplosionActive + f.explosionDone * params.fireballExplosionDone
+      + f.active * params.fireballActive + f.erased * params.fireballErased
+      + f.spawnedActive * params.fireballSpawnedExtra + f.hit * params.fireballHitExtra
+      + f.hitCheckFallback * params.fireballHitCheckFallback
+      + f.hitCheckRuns * params.fireballHitCheckBase
+      + f.hitCheckPlatform * params.fireballHitCheckPlatform
+      + f.hitCheckFlattened * params.fireballHitCheckFlattened
+      + f.hitCheckMasked * params.fireballHitCheckMasked
+      + f.hitCheckLeft * params.fireballHitCheckLeft + f.hitCheckRight * params.fireballHitCheckRight
+      + f.hitCheckOverlap * params.fireballHitCheckOverlap
+      + input.airBubbleSlots * params.airBubble
   const enemy = input.enemyCycles + input.slotFivePowerUpCycles
   const playerGfx = input.throwingRows !== 0 ? params.playerGfxThrowing : params.playerGfxNormal
   const block = params.blockBase
@@ -340,12 +545,26 @@ export function computeNmiEstimateBreakdown(
     : task === 4 ? params.parserTask4
     : task === 0 ? params.parserTask0
     : input.hasPendingRemoval ? params.parserPendingRemoval : params.parserIdle
-  const total = playerControl + fireball + enemy + playerGfx + block + input.miscCycles
-    + input.cannonCycles + timer + parser
+  const m = input.misc
+  const misc = params.miscBase
+    + m.hammerUnpositioned * params.miscHammerUnpositioned
+    + m.hammerOffscreen * params.miscHammerOffscreen
+    + m.hammerAirborneHit * params.miscHammerAirborneHit
+    + m.hammerAirborne * params.miscHammerAirborne
+    + m.hammerCharging * params.miscHammerCharging
+    + m.coinExpired * params.miscCoinExpired
+    + m.coin * params.miscCoin
+  const c = input.cannon
+  const cannon = c.water ? params.cannonWater
+    : params.cannonBase + c.billLaunched * params.cannonBillLaunched
+      + c.billUnlaunched * params.cannonBillUnlaunched + c.billErased * params.cannonBillErased
+      + c.spawned * params.cannonSpawn
+  const total = playerControl + fireball + enemy + playerGfx + block + misc
+    + cannon + timer + parser
   return {
     overran: total >= params.budget, total, budget: params.budget,
-    playerControl, fireball, enemy, playerGfx, block, misc: input.miscCycles,
-    cannon: input.cannonCycles, timer, parser,
+    playerControl, fireball, enemy, playerGfx, block, misc,
+    cannon, timer, parser,
   }
 }
 

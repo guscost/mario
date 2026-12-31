@@ -6,7 +6,7 @@
 import { Right_Dir } from './constants/gameConstants'
 import { imposeGravity, moveObjectHorizontally } from './objectMotion'
 import { boxesOverlap, type CollisionBox, type MarioPlayer } from './player'
-import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
+import { DEFAULT_NMI_ESTIMATE_PARAMS, type MiscEstimateCounts, type NmiEstimateParams } from './nmiEstimate'
 
 export interface JumpingCoinSprite {
   x: number
@@ -115,12 +115,18 @@ export class MiscObjects {
   private readonly visible: JumpingCoinSprite[] = []
   private readonly visibleHammers: HammerSprite[] = []
   private readonly stagedHammerOamWrites: number[] = []
-  private _estimatedCycles = 148
+  private _estimateCounts: MiscEstimateCounts = emptyMiscCounts()
 
-  constructor(private readonly params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS) {}
+  constructor(
+    // Retained for API compatibility; the engine prices `estimateCounts`.
+    private readonly params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+  ) {
+    void params
+  }
 
-  get estimatedCycles(): number {
-    return this._estimatedCycles
+  /** Work counts for the last step; the engine prices them (see `nmiEstimate.ts`). */
+  get estimateCounts(): MiscEstimateCounts {
+    return this._estimateCounts
   }
 
   get sprites(): readonly JumpingCoinSprite[] {
@@ -152,7 +158,8 @@ export class MiscObjects {
     this.visible.length = 0
     this.visibleHammers.length = 0
     this.stagedHammerOamWrites.length = 0
-    let cycles = this.params.miscBase
+    const counts = emptyMiscCounts()
+    this._estimateCounts = counts
     const oddFrame = (frame & 1) !== 0
     for (let i = this.slots.length - 1; i >= 0; i--) {
       const object = this.slots[i]
@@ -162,10 +169,12 @@ export class MiscObjects {
         const airborne = object.state === 1
         const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen
         const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player)
-        cycles += sprite === undefined ? this.params.miscHammerUnpositioned
-          : sprite === false ? this.params.miscHammerOffscreen
-          : airborne ? (checkHit ? this.params.miscHammerAirborneHit : this.params.miscHammerAirborne)
-          : this.params.miscHammerCharging
+        if (sprite === undefined) counts.hammerUnpositioned++
+        else if (sprite === false) counts.hammerOffscreen++
+        else if (airborne) {
+          if (checkHit) counts.hammerAirborneHit++
+          else counts.hammerAirborne++
+        } else counts.hammerCharging++
         // Contact reads the last misc object's bits before RunHSubs overwrites them.
         if (sprite !== undefined) this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         // Offscreen retirement still writes both Y bytes.
@@ -177,15 +186,21 @@ export class MiscObjects {
         }
       } else if (!object.tick(frame, scrollAmount)) {
         this.slots[i] = undefined
-        cycles += this.params.miscCoinExpired
+        counts.coinExpired++
       } else {
         this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
         const sprite: JumpingCoinSprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? (frame >> 1) & 3 : undefined }
         if (oamOffset !== undefined) sprite.oamOffset = oamOffset
         this.visible.push(sprite)
-        cycles += this.params.miscCoin
+        counts.coin++
       }
     }
-    this._estimatedCycles = cycles
+  }
+}
+
+function emptyMiscCounts(): MiscEstimateCounts {
+  return {
+    hammerUnpositioned: 0, hammerOffscreen: 0, hammerAirborneHit: 0, hammerAirborne: 0,
+    hammerCharging: 0, coinExpired: 0, coin: 0,
   }
 }
