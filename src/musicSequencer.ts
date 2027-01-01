@@ -17,7 +17,7 @@ export interface MusicNote {
   ticks: number
 }
 
-interface MusicFrame {
+export interface MusicFrame {
   sectionStarted: boolean
   squareOne?: MusicNote & { sweep: number; writesControl: boolean }
   squareTwo?: MusicNote

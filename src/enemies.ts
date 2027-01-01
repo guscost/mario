@@ -10,7 +10,7 @@
  * retired-slot motion/score residue, and frame-delayed fireball hitboxes.
  */
 import { AreaType, type CannonSpawn, type JumpspringSpawn, type PiranhaPlantSpawn } from './areaParser'
-import { STRUCK_BLOCK_METATILE, VINE_METATILE, type BlockBuffer } from './blockBuffer'
+import { VINE_METATILE, type BlockBuffer } from './blockBuffer'
 import {
   Sfx_Blast, Sfx_BowserFall, Sfx_BowserFlame, Sfx_BrickShatter, Sfx_Bump, Sfx_EnemySmack, Sfx_GrowPowerUp, Sfx_GrowVine,
   type NoiseCue, type SquareOneCue, type SquareTwoCue,
@@ -22,1516 +22,143 @@ import {
   Spiny, Stop_Frenzy, VerticalMovingPlatform, WarpZoneObject,
 } from './constants/enemyIds'
 import { Left_Dir, Right_Dir, World1, World2, World6, World8 } from './constants/gameConstants'
+import { BlooberEnemy, CheepCheepEnemy, FlyingCheepCheepEnemy, SwimmingCheepCheepEnemy } from './enemyActors/aquatic'
+import {
+  BowserEnemy, BowserFlameEnemy, FirebarEnemy, OccupiedBowserRear,
+  type BowserBody, type BowserDuplicateContact, type BowserHalf, type BowserHalfContact, type RedirectedBowserRear,
+} from './enemyActors/bowserAndFirebar'
+import { BouncingParatroopaEnemy, FlyingParatroopaEnemy, NormalEnemy, ParatroopaEnemy, RedParatroopaEnemy } from './enemyActors/normalAndWinged'
+import {
+  BalanceLift, DroppingPlatform, HorizontalPlatform, Jumpspring, OscillatingPlatform, RightwardPlatform, VerticalLift, Vine,
+} from './enemyActors/platformsAndVines'
+import {
+  BulletBillEnemy, canCollideInEnemyPair, HammerBroEnemy, isEnemyPairTarget, LakituEnemy, NoRunEnemy, PipePlant, PodobooEnemy, RetainerEnemy, SpinyEnemy,
+  type EnemyPairTarget,
+} from './enemyActors/rangedAndHazards'
+import {
+  bowserFlameHeights, bowserFlameTimers, bowserIdentities, bowserPatrolRanges, bridgeCollapseData, CastleFlagSlot, checkpointEnemyY,
+  clipEnemyBox, FIREWORKS_INTERVAL, FireworkSlot, fireworkSpeeds, flyingFishDelays, flyingFishOffsets, flyingFishSpeeds, frenzyHeights,
+  koopaBox, limitedLeftBound, loadEnemyTablesData, MASKED_ENEMY_BOX, nearFirebarPoint, ORDINARY_ENEMY_SLOTS, OrdinaryPowerUpSlot,
+  outsidePowerUpBounds, retainedEnemyBox, retainedKoopaMotion, savedEnemyBoxInView, smallEnemyBox, stunDemotionId,
+  type BowserDisguise, type BowserPose, type CastleRescuePose, type EnemySprite, type FirebarSegment, type FireworkState,
+  type HammerBroPose, type KoopaPose, type RetiredEnemyMotion, type ScoreRecipient, type ScoreTarget,
+} from './enemyActors/tablesAndBoxes'
 import { EnemyDataStream, type EnemyEntrance } from './enemyData'
-import { blocksEnemy } from './metatileResolver'
 import type { HammerOwner, MiscObjects } from './miscObjects'
 import type { Nametable } from './nametableModel'
-import { imposeGravity, moveHorizontalPatrol, moveObjectHorizontally, moveObjectVertically, moveVerticalPatrol, signedByte } from './objectMotion'
+import { imposeGravity, moveObjectHorizontally, signedByte } from './objectMotion'
 import { boxesOverlap, playerInVerticalContactRange, PlayerState, type CollisionBox, type MarioPlayer } from './player'
 import type { ActiveSlotKoopa, AliasedPowerUpContact, PowerUpMotion, PowerUpTakeover, RearmedSlotPosition, RetainedPowerUpMotion, RetainedSlotKoopa } from './powerUps'
-import { DEFAULT_NMI_ESTIMATE_PARAMS, type CannonEstimateCounts, type EnemyEstimateCounts, type FireballEstimateCounts, type NmiEstimateParams } from './nmiEstimate'
+import type { CannonEstimateCounts, EnemyEstimateCounts, FireballEstimateCounts, NmiEstimateParams } from './nmiEstimate'
 import { advanceRandomRegister, createRandomRegister } from './randomRegister'
 import { ENEMY_POINTS, EXTRA_LIFE_CODE, FloatingScore, KICK_POINTS, type ScorePopupSprite } from './scorePopup'
 import type { VramBuffer1Budget } from './vramBuffer1Budget'
 
-const ORDINARY_ENEMY_SLOTS = 5
-const MASKED_ENEMY_BOX: CollisionBox = { left: 0xff, right: 0xff, top: 0xff, bottom: 0xff }
-const FIREWORKS_INTERVAL = 0x20
-const CastleFlagSlot = Symbol('CastleFlagSlot')
-const FireworkSlot = Symbol('FireworkSlot')
-const OrdinaryPowerUpSlot = Symbol('OrdinaryPowerUpSlot')
-const bowserPatrolRanges = new Uint8Array(4)
-const bowserFlameTimers = new Uint8Array(8)
-const bowserFlameHeights = new Uint8Array(4)
-const frenzyHeights = new Uint8Array(8)
-const flyingFishOffsets = new Uint8Array(16)
-const flyingFishSpeeds = new Uint8Array(12)
-const flyingFishDelays = new Uint8Array(4)
-// The unchecked 4-bit lookup continues into FlyCCBPriority and the first six instruction bytes.
-const flyingFishForceThresholds = new Uint8Array(16)
-const bowserIdentities = [Goomba, GreenKoopa, BuzzyBeetle, Spiny, Lakitu, Bloober, HammerBro, Bowser] as const
-const bridgeCollapseData = new Uint8Array(15)
-const firebarOffsetsFlat = new Uint8Array(99)
-const firebarOffsets = Array.from({ length: 11 }, (_, row) => firebarOffsetsFlat.subarray(row * 9, (row + 1) * 9))
-const firebarMirror = new Uint8Array(4)
-
-export function loadEnemyTablesData(prgRom: Uint8Array): void {
-  flyingFishOffsets.set(prgRom.subarray(0x4488, 0x4498))
-  flyingFishSpeeds.set(prgRom.subarray(0x4498, 0x44a4))
-  flyingFishDelays.set(prgRom.subarray(0x44a4, 0x44a8))
-  bowserFlameHeights.set(prgRom.subarray(0x459d, 0x45a1))
-  frenzyHeights.set(prgRom.subarray(0x4692, 0x469a))
-  firebarOffsetsFlat.set(prgRom.subarray(0x4cc7, 0x4d2a))
-  firebarMirror.set(prgRom.subarray(0x4d2a, 0x4d2e))
-  flyingFishForceThresholds.set(prgRom.subarray(0x4ed5, 0x4ee5))
-  bridgeCollapseData.set(prgRom.subarray(0x4fdd, 0x4fec))
-  bowserPatrolRanges.set(prgRom.subarray(0x5061, 0x5065))
-  bowserFlameTimers.set(prgRom.subarray(0x51d1, 0x51d9))
+export {
+  fireworkSpeeds,
+  loadEnemyTablesData,
+  outsidePowerUpBounds,
+  stunDemotionId,
+  type BowserDisguise,
+  type BowserPose,
+  type CastleRescuePose,
+  type EnemySprite,
+  type FirebarSegment,
+  type FireworkState,
+  type HammerBroPose,
+  type KoopaPose,
 }
 
-export type KoopaPose = 'walk1' | 'walk2' | 'wing1' | 'wing2' | 'shell' | 'wakingShell' | 'upsideDownShell' | 'wakingUpsideDownShell'
-export type BowserPose = 'front' | 'frontOpen' | 'rear' | 'rearAlternate'
-export type BowserDisguise = Exclude<typeof bowserIdentities[number], typeof Bowser>
-export type CastleRescuePose = 'retainer' | 'princess'
-export type HammerBroPose = 'walk1' | 'walk2' | 'throw1' | 'throw2' | 'defeated'
+export type OrdinaryPowerUpDispatchResult =
+  | 'stomp'
+  | 'smack'
+  | {
+    replacementPopup: FloatingScore | undefined
+    spring?: { x: number; y: number; xSpeed: number }
+    vine?: { x: number; y: number }
+    castleFlagX?: number
+  }
+  | { retiredFireworkMotion?: Readonly<Partial<PowerUpMotion>> }
+  | undefined
 
-interface FirebarSegment {
-  x: number
-  y: number
-  oamOffset?: number
+export interface CastleActorCallbacks {
+  flag: (slot: number, phase: number) => boolean
+  initializeFirework: (slot: number) => FireworkState | undefined
+  retainStreamFirework: (
+    slot: number,
+    position: { x: number; y: number },
+    counters: Pick<FireworkState, 'frame' | 'timer'>,
+  ) => void
+  firework: (slot: number, screenLeftX: number) => void
+  fireworkState: (slot: number) => FireworkState | undefined
+  replaceFireworkWithRear: (slot: number) => (ReturnType<typeof fireworkSpeeds> & { frameTimer?: number }) | undefined
+  rearmSlotFiveFirework: (retired?: FireworkState) => FireworkState | undefined
 }
 
-interface EnemySprite {
-  x: number
-  y: number
-  flipH: boolean
-  flipV?: true
-  flattened?: true
-  koopa?: KoopaPose
-  red?: true
-  buzzy?: true
-  piranhaFrame?: 0 | 1
-  platformTiles?: 3 | 4 | 6
-  jumpspringFrame?: 0 | 1 | 2
-  vineHeight?: number
-  vineStartY?: number
-  linkedVine?: true
-  vineTailOamOffset?: number
-  firebar?: { alternate: boolean; pivotOamOffset?: number; segments: readonly FirebarSegment[] }
-  bowserFlame?: true
-  podoboo?: true
-  hammerBro?: HammerBroPose
-  bulletBill?: { behindBackground: boolean }
-  fishFrame?: 0 | 1
-  greyFish?: true
-  bloober?: 'compact' | 'extended'
-  lakitu?: 'raised' | 'ducked'
-  spiny?: { egg: boolean; alternate: boolean }
-  dummy?: 'base' | 'alternate'
-  bowserPose?: BowserPose
-  bowserDisguise?: BowserDisguise
-  castleRescue?: CastleRescuePose
+export interface EnemySystemOptions {
+  worldNumber?: number
+  areaType?: number
+  secondaryHardMode?: boolean
+  primaryHardMode?: boolean
+  queueSquareOneCue?: (cue: SquareOneCue) => void
+  queueSquareTwoCue?: (cue: SquareTwoCue) => void
+  releaseWarpZoneLock?: () => boolean
+  miscObjects?: Pick<MiscObjects, 'spawnHammer'>
+  checkAreaLoop?: () => number | undefined
+  vramBuffer1?: VramBuffer1Budget
+  sharedRandomRegister?: Uint8Array
+  specialSlotOccupied?: () => boolean
+  onSpecialSlotClaim?: (
+    preservePowerUpMotion?: boolean,
+    retainedMotion?: RetainedPowerUpMotion,
+  ) => PowerUpTakeover | undefined
+  externalSpecialSlotPosition?: () => { x: number; y: number; motion?: Readonly<Partial<PowerUpMotion>> } | undefined
+  spawnStreamPowerUp?: (x: number, y: number, big: boolean) => void
+  secondFireballY?: () => number
+  rearmStreamPowerUp?: (big: boolean, position?: RearmedSlotPosition, koopa?: RetainedSlotKoopa) => void
+  dispatchOrdinaryPowerUp?: (
+    phase: number,
+    scrollX: number,
+    oamOffset: number | undefined,
+    contact: AliasedPowerUpContact | undefined,
+    stompTimer: number,
+    revivalTimer: number,
+    playerControl: boolean,
+    koopa?: ActiveSlotKoopa,
+  ) => OrdinaryPowerUpDispatchResult
+  releasePowerUpKoopa?: () => ActiveSlotKoopa | undefined
+  onSpecialSlotErased?: (motion?: PowerUpMotion & { x: number; y: number }) => void
+  castleActors?: CastleActorCallbacks
+  takeSlotFivePickupScore?: () => FloatingScore | undefined
+  estimateParams?: NmiEstimateParams
 }
 
-function savedEnemyBoxInView(screenX: number, y: number): boolean {
-  return screenX >= -7 && screenX <= 255 && y >= -15 && y < 0xf0
-}
-
-function nearFirebarPoint(a: number, b: number): boolean {
-  return Math.abs(((a - b + 0x80) & 0xff) - 0x80) < 8
-}
-
-function limitedLeftBound(screenLeftX: number): number {
-  const low = screenLeftX & 0xff
-  const page = screenLeftX >> 8
-  // OffscreenBoundsCheck LimitB (HammerBro/PiranhaPlant): C=1, adc #$38; ExtendLB: sbc #$48.
-  const added = low + 0x39
-  const sub = (added & 0xff) - 0x48 - (added > 0xff ? 0 : 1)
-  return ((page - (sub < 0 ? 1 : 0)) << 8) | (sub & 0xff)
-}
-
-function koopaBox(x: number, y: number): CollisionBox {
-  return { left: x + 2, top: y + 9, right: x + 14, bottom: y + 21 }
-}
-
-function smallEnemyBox(x: number, y: number): CollisionBox {
-  return { left: x + 3, top: y + 14, right: x + 13, bottom: y + 20 }
-}
-
-function flameBox(x: number, y: number): CollisionBox {
-  return { left: x + 6, top: y + 4, right: x + 10, bottom: y + 8 }
-}
-
-function clipEnemyBox(box: CollisionBox, screenLeftX: number): CollisionBox {
-  const screenRightX = screenLeftX + 255
-  return {
-    ...box,
-    left: Math.min(Math.max(box.left, screenLeftX), screenRightX),
-    right: Math.min(Math.max(box.right, screenLeftX), screenRightX),
-  }
-}
-
-interface ScoreTarget {
-  screenX: number
-  y: number
-  scorePopup?: FloatingScore
-}
-
-type ScoreRecipient = Pick<ScoreTarget, 'y' | 'scorePopup'>
-
-type EnemyId = typeof Goomba | typeof GreenKoopa | typeof RedKoopa | typeof DemotedRedKoopa | typeof BuzzyBeetle | typeof DummyEnemy
-
-export interface FireworkState {
-  x: number
-  y: number
-  frame: number
-  timer: number
-  drawn?: true
-  warnedPose?: number
-}
-
-export function fireworkSpeeds({ frame, timer }: Pick<FireworkState, 'frame' | 'timer'>): Pick<RetiredEnemyMotion, 'xSpeed' | 'ySpeed'> {
-  // The explosion pose and countdown alias the enemy's two speed bytes.
-  return { xSpeed: frame < 0x80 ? frame : frame - 0x100, ySpeed: timer < 0x80 ? timer : timer - 0x100 }
-}
-
-export function outsidePowerUpBounds(x: number, screenLeftX: number, koopa: boolean, retainRight = false): boolean {
-  const position = x & 0xffff
-  const left = (screenLeftX - (koopa ? 0x49 : 0x48)) & 0xffff
-  if (((position - left) & 0x8000) !== 0) return true
-  if (retainRight) return false
-  // The left page subtraction supplies the carry to the right-edge addition.
-  const right = (screenLeftX + 0xff + 0x48 + Number(position >= left)) & 0xffff
-  return ((position - right) & 0x8000) === 0
-}
-
-export function stunDemotionId(accumulator: number): typeof GreenKoopa | typeof DemotedRedKoopa | undefined {
-  if (accumulator === 0x09 || (accumulator >= PiranhaPlant && accumulator < Lakitu)) {
-    return (accumulator & 1) === 0 ? GreenKoopa : DemotedRedKoopa
-  }
-}
-
-class NormalEnemy {
-  xSpeed: number
-  xPositionFraction = 0
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction = 0
-  intervalTimer = 0
-  state: 'walking' | 'knocked' | 'upsideDown' | 'stunned' | 'sliding' | 'defeated' = 'walking'
-  shellChain = 0
-  private slidingPose: 'upsideDown' | 'rightSideUp' | 'walking' = 'rightSideUp'
-  private retainedDirection?: number
-  private retainedStateOne = false
-  playerContact = false
-  enemyContacts = 0
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-  constructor(
-    public id: EnemyId, public x: number, public y: number,
-    private readonly walkingSpeed: number, private falling = id === RedKoopa, private readonly inheritedBoxControl?: number,
-  ) {
-    this.xSpeed = -walkingSpeed
-  }
-
-  static fromRetainedMotion(id: typeof DummyEnemy | typeof GreenKoopa, x: number, y: number,
-    walkingSpeed: number, residue?: RetiredEnemyMotion,
-  ): NormalEnemy {
-    const enemy = new NormalEnemy(id, x, y, walkingSpeed, false, residue?.boundBoxControl ?? 0)
-    enemy.xSpeed = residue?.xSpeed ?? 0
-    enemy.xPositionFraction = residue?.xPositionFraction ?? 0
-    enemy.ySpeed = residue?.ySpeed ?? 0
-    enemy.yMoveForce = residue?.yMoveForce ?? 0
-    enemy.yPositionFraction = residue?.yPositionFraction ?? 0
-    enemy.retainedDirection = residue?.movingDirection ?? 0
-    return enemy
-  }
-
-  static fromDemotedSpiny(id: typeof GreenKoopa | typeof DemotedRedKoopa, spiny: SpinyEnemy, walkingSpeed: number): NormalEnemy {
-    const enemy = new NormalEnemy(id, spiny.x, spiny.y, walkingSpeed, true, spiny.boundBoxControl)
-    enemy.state = 'knocked'
-    enemy.xSpeed = spiny.xSpeed
-    enemy.xPositionFraction = spiny.xPositionFraction
-    enemy.ySpeed = spiny.ySpeed
-    enemy.yMoveForce = spiny.yMoveForce
-    enemy.yPositionFraction = spiny.yPositionFraction
-    enemy.playerContact = spiny.playerContact
-    enemy.enemyContacts = spiny.enemyContacts
-    enemy.screenX = spiny.screenX
-    enemy.scorePopup = spiny.scorePopup
-    enemy.collisionBox = spiny.collisionBox
-    return enemy
-  }
-
-  static fromSlotKoopa(retained: ActiveSlotKoopa, walkingSpeed: number): NormalEnemy {
-    const { id, x, y, xSpeed, ySpeed, xPositionFraction, yPositionFraction, yMoveForce, intervalTimer, playerContact, scorePopup, state } = retained
-    const pose = state & 0x1f
-    const enemy = new NormalEnemy(id, x, y, walkingSpeed, (state & 0x40) !== 0 || state === 1 || state === 2)
-    Object.assign(enemy, { xSpeed, ySpeed, xPositionFraction, yPositionFraction, yMoveForce, intervalTimer, playerContact, scorePopup })
-    enemy.retainedDirection = retained.movingDirection
-    enemy.retainedStateOne = state === 1
-    enemy.state = (state & 0x20) !== 0 ? 'defeated' : (state & 0x80) !== 0 ? 'sliding'
-      : pose < 2 ? 'walking' : pose === 2 ? 'knocked' : pose === 4 ? 'stunned' : 'upsideDown'
-    if (enemy.state === 'sliding') enemy.slidingPose = pose < 2 ? 'walking' : pose === 4 ? 'rightSideUp' : 'upsideDown'
-    return enemy
-  }
-
-  get retainedSlotKoopa(): ActiveSlotKoopa | undefined {
-    const { id, x, y, xSpeed, ySpeed, xPositionFraction, yPositionFraction, yMoveForce, intervalTimer, playerContact, scorePopup } = this
-    if (id !== GreenKoopa && id !== DemotedRedKoopa) return
-    const movingDirection = this.retainedDirection ?? (xSpeed < 0 ? Left_Dir : Right_Dir)
-    const state = this.state === 'walking' ? Number(this.falling)
-      : this.state === 'sliding' ? (this.falling ? 0xc0 : 0x80) | (this.slidingPose === 'walking' ? 0 : this.slidingPose === 'upsideDown' ? 2 : 4)
-        : this.state === 'knocked' ? 2 : this.state === 'upsideDown' ? 3 : this.state === 'stunned' ? 4 : 0x22
-    return { id, x, y, xSpeed, ySpeed, movingDirection, xPositionFraction, yPositionFraction, yMoveForce, intervalTimer, playerContact, scorePopup, state }
-  }
-
-  get boundBoxControl(): number {
-    return this.inheritedBoxControl ?? (this.id === Goomba ? 9 : 3)
-  }
-
-  box(): CollisionBox {
-    return retainedEnemyBox(this.x, this.y, this.boundBoxControl)
-  }
-
-  get restingShell(): boolean {
-    return this.state === 'stunned' || this.state === 'upsideDown'
-  }
-
-  get flattened(): boolean {
-    return this.id === Goomba && this.state === 'stunned'
-  }
-
-  clearForBottomMask(): void {
-    this.id = GreenKoopa
-    this.state = 'walking'
-    this.falling = this.retainedStateOne = false
-    this.intervalTimer = this.shellChain = 0
-    this.scorePopup = undefined
-  }
-
-  sprite(screenLeftX: number, frame: number, frozen: boolean): EnemySprite {
-    const x = this.x - screenLeftX
-    if (this.id === DummyEnemy) {
-      const defeated = this.state === 'defeated'
-      return { x, y: this.y, flipH: ((this.retainedDirection ?? 0) & Left_Dir) !== 0,
-        flipV: defeated ? true : undefined, dummy: !defeated && !frozen && (frame & 8) === 0 ? 'alternate' : 'base' }
-    }
-    if (this.id !== Goomba) {
-      const buzzy = this.id === BuzzyBeetle
-      const red = this.id === RedKoopa || this.id === DemotedRedKoopa
-      const color = buzzy ? { buzzy: true as const } : red ? { red: true as const } : undefined
-      const alternate = !frozen && (frame & 8) === 0
-      if (this.state === 'defeated' || this.state === 'knocked' || this.state === 'upsideDown'
-        || (this.state === 'sliding' && this.slidingPose === 'upsideDown')) {
-        const waking = !buzzy && this.state !== 'defeated' && this.state !== 'sliding' && this.intervalTimer < 5 && alternate
-        return { x, y: this.y + (buzzy ? 9 : 8), flipH: false, koopa: waking ? 'wakingUpsideDownShell' : 'upsideDownShell', ...color }
-      }
-      if (this.state === 'walking' || (this.state === 'sliding' && this.slidingPose === 'walking')) {
-        const flipH = this.retainedDirection === undefined ? this.xSpeed < 0 : this.retainedDirection === Left_Dir
-        return { x, y: this.y + (buzzy ? 8 : 0), flipH, koopa: alternate && this.state === 'walking' ? 'walk2' : 'walk1', ...color }
-      }
-      const waking = !buzzy && this.state === 'stunned' && this.intervalTimer < 5 && alternate
-      return { x, y: this.y + 10, flipH: false, koopa: waking ? 'wakingShell' : 'shell', ...color }
-    }
-    if (this.flattened) {
-      return { x, y: this.y + 17, flipH: false, flattened: true }
-    }
-    if (this.state === 'defeated') {
-      return { x, y: this.y + 10, flipH: this.xSpeed < 0, flipV: true }
-    }
-    return {
-      x,
-      y: this.y + 8,
-      flipH: (this.xSpeed < 0) !== (!frozen && (frame & 8) === 0),
-    }
-  }
-
-  checkBackground(blocks: BlockBuffer, playerX: number | undefined, underwater = false): 'struckBlock' | 'shellBump' | undefined {
-    if (this.id === DummyEnemy) return
-    // SubtEnemyYPos gates the collision probes with an eight-bit addition.
-    if (((this.y + 0x3e) & 0xff) < 0x44) return
-    const belowScreen = this.retainedDirection !== undefined && this.y >= 0x100
-    const probeX = this.x + 8
-    const probeY = this.y + 0x18
-    const under = blocks.readProbeByteAtPixel(probeX, probeY)
-    if (under === STRUCK_BLOCK_METATILE) {
-      blocks.clearProbeByteAtPixel(probeX, probeY)
-      this.hitFromBelow(playerX ?? this.x, underwater)
-      return 'struckBlock'
-    }
-
-    const penetration = ((this.y & 0x0f) - 8) & 0xff
-    if (!blocksEnemy(under) || penetration >= 5) {
-      if (this.id === RedKoopa && this.state === 'walking' && !this.falling) {
-        this.turnAround()
-        return
-      }
-      this.falling = true
-      if (this.state === 'upsideDown' || this.state === 'stunned') this.state = 'knocked'
-    } else if (this.falling) {
-      if (this.state === 'walking' && this.id !== Goomba && playerX !== undefined
-        && (this.retainedStateOne
-          ? this.retainedDirection === (playerX <= this.x ? Right_Dir : Left_Dir)
-          : (this.xSpeed < 0) !== (playerX <= this.x))) this.turnAround()
-      this.y = (this.y & (belowScreen ? ~0x0f : 0xf0)) | 8
-      this.ySpeed = this.yMoveForce = 0
-      this.falling = false
-      this.retainedStateOne = false
-      if (this.state === 'knocked') {
-        this.state = 'upsideDown'
-        this.intervalTimer = 0x10
-      }
-      return
-    }
-    if (!this.restingShell && (belowScreen ? this.y & 0xff : this.y) >= 0x20) {
-      const useByteProbe = this.retainedStateOne || belowScreen
-      const direction = useByteProbe ? this.retainedDirection : this.xSpeed < 0 ? Left_Dir : Right_Dir
-      if (direction !== Left_Dir && direction !== Right_Dir) return
-      const sideX = this.x + (direction === Left_Dir ? 0 : 0x10)
-      const side = useByteProbe ? blocks.readProbeByteAtPixel(sideX, this.y + 0x14)
-        : blocks.getMetatileAtPixel(sideX, this.y + 0x14)
-      if (blocksEnemy(side)) {
-        this.turnAround()
-        if (this.state === 'sliding') return 'shellBump'
-      }
-    }
-  }
-
-  move(frame: number): void {
-    if (this.id === DummyEnemy) return
-    if (this.falling || this.state === 'defeated') imposeGravity(this, 0x3d, 3)
-    if (!this.restingShell) {
-      const slowdown = this.state === 'sliding' && this.falling ? (this.xSpeed < 0 ? 0x18 : -0x18) : 0
-      moveObjectHorizontally(this, this.xSpeed + slowdown)
-    } else if (this.id !== Goomba && this.intervalTimer === 0) {
-      this.state = 'walking'
-      this.xSpeed = (frame & 1) === 0 ? this.walkingSpeed : -this.walkingSpeed
-      if (this.retainedDirection !== undefined) this.retainedDirection = this.xSpeed < 0 ? Left_Dir : Right_Dir
-    }
-  }
-
-  turnAround(): void {
-    if (this.id === DummyEnemy) return
-    this.xSpeed = -this.xSpeed
-    if (this.retainedDirection !== undefined) this.retainedDirection ^= Left_Dir | Right_Dir
-  }
-
-  kick(playerX: number): void {
-    this.slidingPose = this.state === 'stunned' ? 'rightSideUp' : 'upsideDown'
-    // State $02 supplies its own gravity. A kick makes it $82, which moves only horizontally until bit 6 is set.
-    if (this.state === 'knocked') this.falling = false
-    this.state = 'sliding'
-    this.xSpeed = playerX <= this.x ? 0x30 : -0x30
-    if (this.retainedDirection !== undefined) this.retainedDirection = this.xSpeed < 0 ? Left_Dir : Right_Dir
-  }
-
-  stomp(revivalTimer: number): void {
-    this.retainedStateOne = false
-    this.falling = false
-    this.state = 'stunned'
-    this.intervalTimer = revivalTimer
-  }
-
-  demoteDummy(playerX: number): void {
-    this.id = DemotedRedKoopa
-    this.xSpeed = this.x >= playerX ? 8 : -8
-    this.ySpeed = this.yMoveForce = 0
-    this.retainedDirection = undefined
-  }
-
-  defeat(playerX: number, ySpeed = -3): void {
-    this.state = 'defeated'
-    this.retainedStateOne = false
-    this.launchFromBlock(playerX, ySpeed)
-  }
-
-  private hitFromBelow(playerX: number, underwater: boolean): void {
-    this.retainedStateOne = false
-    if (this.id === Goomba) {
-      // KillEnemyAboveBlock stuns once, then GiveOEPoints falls through to SetStun again.
-      this.defeat(playerX)
-    } else if (this.state === 'sliding') {
-      // SetStun replaces the pose bits without clearing the sliding or falling bits.
-      this.slidingPose = 'upsideDown'
-    } else {
-      this.state = 'knocked'
-      this.falling = true
-    }
-    const retainedKoopa = this.retainedDirection !== undefined
-    // The score setup leaves the projected X byte in A before the stun compares it.
-    this.id = stunDemotionId(this.screenX & 0xff) ?? this.id
-    this.launchFromBlock(playerX, retainedKoopa && underwater ? -1 : -3)
-  }
-
-  private launchFromBlock(playerX: number, ySpeed = -3): void {
-    const raisedY = this.y - 2
-    this.y = this.retainedDirection === undefined ? raisedY : (this.y & ~0xff) | (raisedY & 0xff)
-    this.ySpeed = ySpeed
-    this.xSpeed = this.x >= playerX ? 0x10 : -0x10
-    if (this.retainedDirection !== undefined) this.retainedDirection = this.xSpeed < 0 ? Left_Dir : Right_Dir
-  }
-}
-
-class PipePlant {
-  readonly upY: number
-  y: number
-  ySpeed = 1
-  moving = false
-  frameTimer = 0
-  readonly boundBoxControl = 9
-  defeated = false
-  defeatedYSpeed = 0
-  movingDirection: number = Left_Dir
-  playerContact = false
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(readonly x: number, readonly downY: number) {
-    this.y = downY
-    this.upY = downY - 0x18
-  }
-
-  step(frame: number, player: MarioPlayer): void {
-    if (this.frameTimer !== 0) return
-    if (!this.moving) {
-      // PlayerEnemyDiff supplies the low byte of the absolute distance.
-      if (this.ySpeed > 0 && (Math.abs(this.x - player.x) & 0xff) < 0x21) return
-      this.ySpeed = -this.ySpeed
-      this.moving = true
-    }
-    if ((frame & 1) === 0 || player.isFrozen) return
-    this.y += this.ySpeed
-    if (this.y === (this.ySpeed < 0 ? this.upY : this.downY)) {
-      this.moving = false
-      this.frameTimer = 0x40
-    }
-  }
-
-  box(): CollisionBox {
-    return smallEnemyBox(this.x, this.y)
-  }
-}
-
-class BulletBillEnemy {
-  xSpeed = 0
-  xPositionFraction = 0
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction = 0
-  movingDirection: number = Left_Dir
-  frameTimer = 0
-  launched = false
-  defeated = false
-  playerContact = false
-  enemyContacts = 0
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(public x: number, public y: number, readonly fromCannon: boolean) {}
-
-  stun(playerX: number): void {
-    this.defeated = true
-    this.y = (this.y - 2) & 0xff
-    this.ySpeed = -3
-    this.xSpeed = this.x >= playerX ? 0x10 : -0x10
-  }
-
-  launch(playerX: number): boolean {
-    const delta = this.x - playerX
-    // SetupBB writes these before the proximity check, and KillBB leaves them in the slot.
-    this.movingDirection = delta < 0 ? Right_Dir : Left_Dir
-    this.xSpeed = delta < 0 ? 0x18 : -0x18
-    // PlayerEnemyDiff leaves its page-subtraction carry set when the cannon is to Mario's right.
-    if (((delta + 0x28 + Number(delta >= 0)) & 0xff) < 0x50) return false
-    this.launched = true
-    this.frameTimer = 0x0a
-    return true
-  }
-}
-
-type EnemyPositionFractions = Partial<Pick<RetiredEnemyMotion, 'xPositionFraction' | 'yPositionFraction'>>
-
-abstract class CheepCheepEnemy {
-  yPositionFraction: number
-  yMoveForce = 0
-  xPositionFraction: number
-  defeated = false
-  playerContact = false
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(public x: number, public y: number, public xSpeed: number, public ySpeed: number, fractions?: EnemyPositionFractions) {
-    this.xPositionFraction = fractions?.xPositionFraction ?? 0
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  abstract move(): void
-
-  defeat(speed: number): void {
-    this.defeated = true
-    this.y = (this.y - 2) & 0xff
-    this.ySpeed = speed
-    if (speed === 0) this.yMoveForce = 0
-  }
-}
-
-class FlyingCheepCheepEnemy extends CheepCheepEnemy {
-  enemyContacts = 0
-  retainedDirection?: number
-  boundBoxControl = 9
-
-  constructor(x: number, xSpeed: number, fractions?: EnemyPositionFractions) {
-    super(x, 0xf8, xSpeed, -5, fractions)
-  }
-
-  static fromRejectedRequest(residue: Partial<RetiredEnemyMotion>): FlyingCheepCheepEnemy {
-    const fish = new FlyingCheepCheepEnemy(residue.x ?? 0, residue.xSpeed ?? 0, residue)
-    // CheckpointEnemyID adds eight without changing the vertical page, even for a queued request.
-    fish.y = checkpointEnemyY(residue.y ?? -0x100)
-    fish.ySpeed = residue.ySpeed ?? 0
-    fish.yMoveForce = residue.yMoveForce ?? 0
-    fish.retainedDirection = residue.movingDirection ?? 0
-    fish.boundBoxControl = residue.boundBoxControl ?? 0
-    return fish
-  }
-
-  box(): CollisionBox {
-    return retainedEnemyBox(this.x, this.y, this.boundBoxControl)
-  }
-
-  move(): void {
-    if (this.defeated) {
-      imposeGravity(this, 0x1c, 3)
-      return
-    }
-    moveObjectHorizontally(this)
-    imposeGravity(this, 0x0d, 5)
-    const difference = (this.y - flyingFishForceThresholds[this.yMoveForce >> 4] + 0x80) & 0xff
-    if (Math.abs(difference - 0x80) < 8) this.yMoveForce = (this.yMoveForce + 0x10) & 0xff
-  }
-}
-
-interface RetiredEnemyMotion {
-  x: number
-  y: number
-  xSpeed: number
-  xPositionFraction: number
-  ySpeed: number
-  yMoveForce: number
-  yPositionFraction: number
-  movingDirection: number
-  boundBoxControl: number
-}
-
-function retainedKoopaMotion(koopa: RetainedSlotKoopa): RetainedPowerUpMotion {
-  const { xSpeed, ySpeed, xPositionFraction, yPositionFraction, yMoveForce, movingDirection, intervalTimer } = koopa
-  return { xSpeed, ySpeed, xPositionFraction, yPositionFraction, yMoveForce, movingDirection, intervalTimer }
-}
-
-function checkpointEnemyY(y: number): number {
-  return (y & ~0xff) | ((y + 8) & 0xff)
-}
-
-const retainedEnemyBoxOffsets = [
-  [2, 8, 14, 32], [3, 20, 13, 32], [2, 20, 14, 32], [2, 9, 14, 21],
-  [0, 0, 24, 6], [0, 0, 32, 13], [0, 0, 48, 13], [0, 0, 8, 8],
-  [6, 4, 10, 8], [3, 14, 13, 20], [0, 2, 16, 21], [4, 4, 12, 28],
-]
-
-function retainedEnemyBox(x: number, y: number, control: number): CollisionBox {
-  const [left, top, right, bottom] = retainedEnemyBoxOffsets[control]
-  return { left: x + left, top: y + top, right: x + right, bottom: y + bottom }
-}
-
-class SwimmingCheepCheepEnemy extends CheepCheepEnemy {
-  private readonly originY: number
-
-  constructor(
-    x: number, y: number, readonly id: typeof GreyCheepCheep | typeof RedCheepCheep,
-    private readonly slot: number, private swimmingDown: boolean, fractions?: EnemyPositionFractions,
-  ) {
-    super(x, y, id === GreyCheepCheep ? -4 : -8, 0, fractions)
-    this.originY = y
-    // InitCheepCheep stores originY in CheepCheepOrigYPos ($0434,x = Enemy_Y_MoveForce,x).
-    this.yMoveForce = y & 0xff
-  }
-
-  move(): void {
-    if (this.defeated) {
-      imposeGravity(this, 0x0f, 2)
-      return
-    }
-    moveObjectHorizontally(this)
-    if (this.slot < 2) return
-    const fraction = this.yPositionFraction + (this.swimmingDown ? 0x20 : -0x20)
-    this.y += fraction >> 8
-    this.yPositionFraction = fraction & 0xff
-    const difference = ((this.y - this.originY + 0x80) & 0xff) - 0x80
-    if (Math.abs(difference) >= 0x0f) this.swimmingDown = difference < 0
-  }
-}
-
-class BlooberEnemy {
-  readonly xPositionFraction: number
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction: number
-  swimSpeed = 0
-  intervalTimer = 0
-  movingDirection: number = Left_Dir
-  defeated = false
-  playerContact = false
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(public x: number, public y: number, private readonly slot: number, fractions?: EnemyPositionFractions) {
-    this.xPositionFraction = fractions?.xPositionFraction ?? 0
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  get xSpeed(): number {
-    return this.swimSpeed
-  }
-
-  get swimPhase(): number {
-    return this.ySpeed
-  }
-
-  get movingRight(): boolean {
-    return this.movingDirection === Right_Dir
-  }
-
-  move(frame: number, random: number, secondaryHardMode: boolean, player?: MarioPlayer): void {
-    if (this.defeated) {
-      imposeGravity(this, 0x0f, 2)
-      return
-    }
-    if (player && (random & (secondaryHardMode ? 0x03 : 0x3f)) === 0) {
-      this.movingDirection = (this.slot & 1) !== 0 ? player.movingDirectionBits : this.x < player.x ? Right_Dir : Left_Dir
-    }
-    if (this.swimPhase === 2) {
-      if (this.intervalTimer === 0 && (!player || ((this.y + 0x10) & 0xff) >= (player.y & 0xff))) {
-        this.ySpeed = 0
-      } else if ((frame & 1) === 0) {
-        this.y = (this.y & ~0xff) | ((this.y + 1) & 0xff)
-      }
-    } else if ((frame & 7) === 0) {
-      this.swimSpeed = this.yMoveForce += this.swimPhase === 0 ? 1 : -1
-      if (this.swimPhase === 0 && this.swimSpeed === 2) this.ySpeed = 1
-      else if (this.swimPhase === 1 && this.swimSpeed === 0) {
-        this.ySpeed = 2
-        this.intervalTimer = 2
-      }
-    }
-    const y = (this.y - this.yMoveForce) & 0xff
-    if (y >= 0x20) this.y = (this.y & ~0xff) | y
-    this.x += this.movingRight ? this.swimSpeed : -this.swimSpeed
-  }
-}
-
-class LakituEnemy {
-  xSpeed = 0
-  xPositionFraction = 0
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction = 0
-  movingDirection = Left_Dir
-  retreating = false
-  defeated = false
-  playerContact = false
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(public x: number, public y: number, readonly boundBoxControl: 3 | 8) {}
-
-  box(): CollisionBox {
-    return this.boundBoxControl === 8 ? flameBox(this.x, this.y) : koopaBox(this.x, this.y)
-  }
-
-  move(playerX: number, playerSpeed: number, scrollAmount: number): void {
-    if (this.defeated) {
-      imposeGravity(this, 0x3d, 3)
-      return
-    }
-    if (this.retreating) {
-      this.movingDirection = Left_Dir
-      this.xSpeed = -0x10
-    } else {
-      const delta = this.x - playerX
-      const distance = Math.min(Math.abs(delta) & 0xff, 0x3c)
-      const towardPlayer = delta < 0 ? Right_Dir : Left_Dir
-      if (distance === 0x3c && towardPlayer !== this.movingDirection) {
-        if (this.movingDirection === Right_Dir && --this.xSpeed !== 0) {
-          moveObjectHorizontally(this)
-          return
-        }
-        this.movingDirection = towardPlayer
-      }
-      // The rightward direction byte doubles as the nonzero Y speed read by PlayerLakituDiff.
-      const scrolling = this.movingDirection === Right_Dir && playerSpeed !== 0 && scrollAmount !== 0
-      const base = !scrolling ? 0x15 : (playerSpeed & 0xff) >= 0x19 && scrollAmount >= 2 ? 0x40 : 0x30
-      const speed = base - 1 - (distance >> 2)
-      this.xSpeed = this.movingDirection === Left_Dir ? -speed : speed
-    }
-    moveObjectHorizontally(this)
-  }
-
-  defeat(playerX: number, water: boolean, stomped: boolean): void {
-    this.defeated = true
-    this.y = (this.y & ~0xff) | ((this.y - 2) & 0xff)
-    if (stomped) {
-      this.xSpeed = this.ySpeed = this.yMoveForce = 0
-    } else {
-      this.movingDirection = this.x >= playerX ? Right_Dir : Left_Dir
-      this.xSpeed = this.movingDirection === Right_Dir ? 0x10 : -0x10
-      this.ySpeed = water ? -1 : -3
-    }
-  }
-}
-
-class SpinyEnemy {
-  xSpeed = 0
-  xPositionFraction = 0
-  ySpeed = -3
-  yMoveForce = 0
-  yPositionFraction = 0
-  state: 'egg' | 'walking' | 'falling' | 'stunned' | 'recovering' | 'defeated' = 'egg'
-  movingDirection = Right_Dir
-  playerContact = false
-  enemyContacts = 0
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(public x: number, public y: number, readonly boundBoxControl = 9) {}
-
-  static fromRecord(x: number, y: number, residue?: RetiredEnemyMotion): SpinyEnemy {
-    const enemy = new SpinyEnemy(x, (y + 8) & 0xff, residue?.boundBoxControl ?? 0)
-    enemy.state = 'walking'
-    enemy.xSpeed = residue?.xSpeed ?? 0
-    enemy.xPositionFraction = residue?.xPositionFraction ?? 0
-    enemy.ySpeed = residue?.ySpeed ?? 0
-    enemy.yMoveForce = residue?.yMoveForce ?? 0
-    enemy.yPositionFraction = residue?.yPositionFraction ?? 0
-    enemy.movingDirection = residue?.movingDirection ?? 0
-    return enemy
-  }
-
-  checkBackground(blocks: BlockBuffer, frame: number, playerX: number, water: boolean): boolean {
-    if (this.state !== 'defeated' && this.y >= 0x25 && this.y < 0xc2) {
-      const column = (this.x + 8) >> 4
-      const row = (this.y + 0x18 - 0x20) >> 4
-      const under = blocks.getMetatile(column, row)
-      if (under === STRUCK_BLOCK_METATILE) {
-        blocks.setMetatile(column, row, 0)
-        this.state = 'stunned'
-        this.launchFromBlock(playerX, water)
-        return true
-      }
-      const onFloor = blocksEnemy(under) && (((this.y & 0x0f) - 8) & 0xff) < 5
-      if (onFloor && this.state !== 'walking') {
-        if (this.state === 'stunned') {
-          this.state = 'recovering'
-        } else {
-          const faceLeft = (frame & 7) !== 0 && this.x >= playerX
-          this.state = 'walking'
-          this.movingDirection = faceLeft ? Left_Dir : Right_Dir
-          this.xSpeed = faceLeft ? -8 : 8
-        }
-        this.y = (this.y & ~0x0f) | 8
-        this.ySpeed = this.yMoveForce = 0
-      } else {
-        if (!onFloor && this.state === 'walking') this.state = 'falling'
-        if (this.movingDirection === Left_Dir || this.movingDirection === Right_Dir) {
-          const sideX = this.x + (this.movingDirection === Left_Dir ? 0 : 16)
-          if (blocksEnemy(blocks.getMetatileAtPixel(sideX, this.y + 0x14))) this.turnAround()
-        }
-      }
-    }
-    return false
-  }
-
-  move(frame: number, walkingSpeed: number): void {
-    if (this.state === 'recovering') {
-      this.state = 'walking'
-      this.movingDirection = (frame & 1) === 0 ? Right_Dir : Left_Dir
-      this.xSpeed = this.movingDirection === Right_Dir ? walkingSpeed : -walkingSpeed
-      return
-    }
-    if (this.state !== 'walking') imposeGravity(this, this.state === 'egg' ? 0x20 : 0x3d, 3)
-    moveObjectHorizontally(this)
-  }
-
-  turnAround(): void {
-    this.xSpeed = -this.xSpeed
-    this.movingDirection = this.movingDirection === Left_Dir ? Right_Dir : Left_Dir
-  }
-
-  defeat(playerX: number, water: boolean): void {
-    this.state = 'defeated'
-    this.launchFromBlock(playerX, water)
-  }
-
-  private launchFromBlock(playerX: number, water: boolean): void {
-    this.y = (this.y & ~0xff) | ((this.y - 2) & 0xff)
-    this.ySpeed = water ? -1 : -3
-    this.movingDirection = this.x >= playerX ? Right_Dir : Left_Dir
-    this.xSpeed = this.movingDirection === Right_Dir ? 0x10 : -0x10
-  }
-}
-
-type EnemyPairTarget = NormalEnemy | ParatroopaEnemy | SpinyEnemy | FlyingCheepCheepEnemy | HammerBroEnemy | PodobooEnemy | BulletBillEnemy
-
-function isEnemyPairTarget(enemy: unknown): enemy is EnemyPairTarget {
-  return enemy instanceof NormalEnemy || enemy instanceof ParatroopaEnemy
-    || enemy instanceof SpinyEnemy || enemy instanceof FlyingCheepCheepEnemy
-    || enemy instanceof HammerBroEnemy || enemy instanceof PodobooEnemy
-    || (enemy instanceof BulletBillEnemy && !enemy.fromCannon)
-}
-
-function canCollideInEnemyPair(enemy: EnemyPairTarget): boolean {
-  if (enemy instanceof FlyingCheepCheepEnemy || enemy instanceof HammerBroEnemy
-    || enemy instanceof PodobooEnemy || enemy instanceof BulletBillEnemy) {
-    // The pair scan needs the right sprite column onscreen.
-    return !enemy.defeated && enemy.screenX <= 247
-  }
-  return enemy instanceof ParatroopaEnemy || enemy.state !== 'defeated'
-}
-
-class HammerBroEnemy {
-  xSpeed = 0
-  xPositionFraction: number
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction: number
-  throwTimer = 0
-  throwingHammer = false
-  frameTimer = 0
-  intervalTimer: number
-  airborne = false
-  defeated = false
-  movingDirection: number = Left_Dir
-  playerContact = false
-  enemyContacts = 0
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(public x: number, public y: number, secondaryHardMode: boolean, fractions?: EnemyPositionFractions, public jumpTimer = 0) {
-    this.intervalTimer = secondaryHardMode ? 0x50 : 0x80
-    this.xPositionFraction = fractions?.xPositionFraction ?? 0
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  checkBackground(blocks: BlockBuffer, playerX: number, random: number): boolean {
-    if (this.defeated || this.y < 6 || this.y >= 0xc2) return false
-    const under = blocks.readProbeByteAtPixel(this.x + 8, this.y + 0x18)
-    if (under === STRUCK_BLOCK_METATILE) {
-      this.defeat(playerX, -4)
-      return true
-    }
-    if (under === undefined || under === 0 || this.frameTimer !== 0) {
-      this.airborne = true
-      return false
-    }
-    this.y = (this.y & 0xf0) | 8
-    this.ySpeed = this.yMoveForce = 0
-    this.airborne = false
-    const sideX = this.x + (this.movingDirection === Right_Dir ? 16 : 0)
-    if (this.y >= 0x20 && blocksEnemy(blocks.getMetatileAtPixel(sideX, this.y + 0x14))) {
-      this.startJump(-6, 0x20, random)
-    }
-    return false
-  }
-
-  move(
-    frame: number, playerX: number, random: number, nextRandom: number, secondaryHardMode: boolean, spawnHammer?: () => boolean,
-  ): void {
-    if (!this.defeated) {
-      if (this.jumpTimer > 0) {
-        this.jumpTimer--
-        if (spawnHammer) {
-          if (this.throwTimer === 0) {
-            this.throwTimer = secondaryHardMode ? 0x1c : 0x30
-            if (spawnHammer()) this.throwingHammer = true
-            else this.throwTimer--
-          } else {
-            this.throwTimer--
-          }
-        }
-      } else if (!this.airborne) {
-        const shortJump = this.y < 0x70 || (this.y < 0x80 && (random & 1) !== 0)
-        const longPass = secondaryHardMode && this.y < 0x70 && (nextRandom & 1) !== 0
-        this.startJump(shortJump ? -3 : -6, longPass ? 0x37 : 0x20, random)
-      }
-      this.movingDirection = this.x < playerX ? Right_Dir : Left_Dir
-      this.xSpeed = this.movingDirection === Left_Dir && this.intervalTimer === 0 ? -8 : (frame & 0x40) === 0 ? 4 : -4
-    }
-    if (this.airborne || this.defeated) imposeGravity(this, 0x3d, 3)
-    moveObjectHorizontally(this)
-  }
-
-  defeat(playerX: number, speed: number, stomped = false): void {
-    this.defeated = true
-    this.y = (this.y & ~0xff) | ((this.y - 2) & 0xff)
-    this.ySpeed = speed
-    if (stomped) {
-      this.xSpeed = this.yMoveForce = 0
-    } else {
-      this.movingDirection = this.x >= playerX ? Right_Dir : Left_Dir
-      this.xSpeed = this.movingDirection === Right_Dir ? 0x10 : -0x10
-    }
-  }
-
-  private startJump(speed: number, duration: number, random: number): void {
-    this.airborne = true
-    this.ySpeed = speed
-    this.frameTimer = duration
-    this.jumpTimer = random | 0xc0
-  }
-}
-
-class PodobooEnemy {
-  xSpeed: number
-  readonly xPositionFraction: number
-  movingDirection: number = Left_Dir
-  y = 0x102
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction: number
-  intervalTimer = 1
-  defeated = false
-  playerContact = false
-  enemyContacts = 0
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(readonly x: number, residue?: RetiredEnemyMotion) {
-    this.xSpeed = residue?.xSpeed ?? 0
-    this.xPositionFraction = residue?.xPositionFraction ?? 0
-    this.yPositionFraction = residue?.yPositionFraction ?? 0
-  }
-
-  defeat(playerX: number, speed: number): void {
-    this.defeated = true
-    this.y = (this.y & ~0xff) | ((this.y - 2) & 0xff)
-    this.ySpeed = speed
-    this.movingDirection = this.x >= playerX ? Right_Dir : Left_Dir
-    this.xSpeed = this.movingDirection === Right_Dir ? 0x10 : -0x10
-  }
-
-  move(random: number): void {
-    if (this.intervalTimer === 0) {
-      this.y = 0x102
-      this.movingDirection = Left_Dir
-      this.ySpeed = -7
-      this.yMoveForce = random | 0x80
-      this.intervalTimer = (random & 0x0f) | 6
-      this.defeated = false
-    }
-    imposeGravity(this, 0x1c, 3)
-  }
-
-  box(screenLeftX: number): CollisionBox | undefined {
-    if (this.screenX < -7 || this.screenX > 255 || this.y < 0 || this.y >= 240 || this.defeated) return
-    return clipEnemyBox(smallEnemyBox(this.x, this.y), screenLeftX)
-  }
-}
-
-class BalanceLift {
-  yPositionFraction: number
-  ySpeed = 0
-  yMoveForce = 0
-  falling = false
-  scorePopup?: FloatingScore
-
-  constructor(readonly x: number, public y: number, readonly slot: number, readonly partner?: BalanceLift, fractions?: EnemyPositionFractions) {
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  stop(): void {
-    this.ySpeed = this.yMoveForce = 0
-  }
-}
-
-class DroppingPlatform {
-  yPositionFraction: number
-  ySpeed = 0
-  yMoveForce = 0
-
-  constructor(readonly x: number, public y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  move(): void {
-    imposeGravity(this, 0x7f, 2)
-  }
-}
-
-class Vine {
-  height: number
-  tailSlot?: number
-  scorePopup?: FloatingScore
-  readonly startY: number
-  private growthOriginY: number
-
-  constructor(public x: number, y: number, previous?: Vine) {
-    this.height = previous?.height ?? 0
-    this.startY = previous?.startY ?? y
-    this.growthOriginY = y + this.height
-    if (previous) this.tailSlot = previous.tailSlot ?? ORDINARY_ENEMY_SLOTS
-  }
-
-  get y(): number {
-    return (this.growthOriginY - this.height) & 0xff
-  }
-
-  set y(y: number) {
-    this.growthOriginY = (y & 0xff) + this.height
-  }
-}
-
-class Jumpspring {
-  y: number
-  scorePopup?: FloatingScore
-
-  constructor(public x: number, public fixedY: number) {
-    this.y = fixedY
-  }
-
-  get xSpeed(): number {
-    return signedByte(this.fixedY)
-  }
-}
-
-class VerticalLift {
-  readonly x: number
-  yPositionFraction: number
-  readonly ySpeed: -1 | 0
-  readonly yMoveForce: number
-
-  constructor(up: boolean, x: number, public y: number, readonly boundBoxControl: 4 | 5 | 6, fractions?: EnemyPositionFractions) {
-    this.x = x + 0x0c
-    this.ySpeed = up ? -1 : 0
-    this.yMoveForce = up ? 0x10 : 0xf0
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  move(): void {
-    moveObjectVertically(this)
-    // MoveLiftPlatforms writes only the position low byte.
-    this.y &= 0xff
-  }
-}
-
-class OscillatingPlatform {
-  readonly topY: number
-  readonly centerY: number
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction: number
-
-  constructor(readonly x: number, public y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
-    this.topY = y < 0x80 ? y : (-y & 0xff)
-    this.centerY = y + (y < 0x80 ? 0x40 : -0x40)
-    this.yPositionFraction = fractions?.yPositionFraction ?? 0
-  }
-
-  get xPositionFraction(): number {
-    return this.topY
-  }
-
-  get xSpeed(): number {
-    return signedByte(this.centerY)
-  }
-
-  move(frame: number): void {
-    moveVerticalPatrol(this, frame, this.topY, this.centerY, 5, 3)
-  }
-}
-
-class HorizontalPlatform {
-  primaryCounter = 0
-  secondaryCounter = 0
-  xPositionFraction: number
-  xSpeed = 0
-
-  constructor(public x: number, readonly y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
-    this.xPositionFraction = fractions?.xPositionFraction ?? 0
-  }
-
-  move(frame: number): void {
-    moveHorizontalPatrol(this, frame, 0x0e)
-  }
-}
-
-class RightwardPlatform {
-  xSpeed = 0
-  xPositionFraction: number
-
-  constructor(public x: number, readonly y: number, readonly boundBoxControl: 5 | 6, fractions?: EnemyPositionFractions) {
-    this.xPositionFraction = fractions?.xPositionFraction ?? 0
-  }
-
-  move(): void {
-    moveObjectHorizontally(this)
-  }
-}
-
-class FirebarEnemy {
-  bowserRear?: RedirectedBowserRear
-  readonly x: number
-  readonly y: number
-  readonly spinSpeed: number
-  readonly counterClockwise: boolean
-  readonly boundBoxControl = 3
-  spinState = 0
-  lastVisibleBalls = 0
-
-  constructor(readonly id: number, x: number, y: number, readonly frontSlot: number,
-    readonly duplicateSlot?: number, readonly tail?: NormalEnemy | NoRunEnemy,
-  ) {
-    const variant = id - FirstShortFirebar
-    this.x = x + 4
-    this.y = (y + 4) & 0xff
-    this.spinSpeed = (variant & 1) === 0 ? 0x28 : 0x38
-    this.counterClockwise = (variant & 2) !== 0
-  }
-
-  stepRotation(frozen: boolean): void {
-    if (!frozen) {
-      const delta = this.counterClockwise ? -this.spinSpeed : this.spinSpeed
-      this.spinState = (this.spinState + delta) & 0x1fff
-    }
-    const angle = this.spinState >> 8
-    if (this.id === LongFirebar && (angle === 8 || angle === 24)) this.spinState += 0x100
-  }
-
-  sprite(screenX: number, frame: number, spriteOffsets?: Uint8Array, tailSlot = this.duplicateSlot) {
-    const x = screenX & 0xff
-    const angle = this.spinState >> 8
-    const horizontal = angle & 0x0f
-    const vertical = (angle + 8) & 0x0f
-    const mirror = firebarMirror[angle >> 3]
-    const segments: FirebarSegment[] = []
-    const pivotOamOffset = spriteOffsets?.[this.frontSlot]
-    const duplicateOamOffset = tailSlot === undefined ? undefined : spriteOffsets?.[tailSlot]
-    const segmentCount = this.id === LongFirebar ? 11 : 5
-    let visibleBalls = 0
-    for (let segment = 0; segment < segmentCount; segment++) {
-      const offsets = firebarOffsets[segment]
-      const dx = offsets[Math.min(horizontal, 16 - horizontal)]
-      const dy = offsets[Math.min(vertical, 16 - vertical)]
-      const segmentX = (x + ((mirror & 1) !== 0 ? dx : -dx)) & 0xff
-      const hidden = Math.abs(segmentX - x) >= 0x59
-      if (!hidden) visibleBalls++
-      if (hidden && this.id !== LongFirebar) continue
-      const y = hidden ? 0xf8 : (this.y + ((mirror & 2) !== 0 ? dy : -dy)) & 0xff
-      const part: FirebarSegment = { x: segmentX, y }
-      const base = segment < 5 ? pivotOamOffset : duplicateOamOffset
-      if (base !== undefined) part.oamOffset = base + 4 * (segment < 5 ? segment + 1 : segment - 5)
-      segments.push(part)
-    }
-    this.lastVisibleBalls = visibleBalls
-    const firebar = { alternate: (frame & 4) !== 0, segments, ...(pivotOamOffset === undefined ? {} : { pivotOamOffset }) }
-    return { x, y: this.y, flipH: (frame & 8) !== 0, firebar }
-  }
-}
-
-type BowserHalf = 0 | 1
-interface BowserHalfContact extends ScoreTarget {
-  playerContact: boolean
-  collisionBox?: CollisionBox
-  defeated?: boolean
-}
-
-interface BowserDuplicateContact extends BowserHalfContact {
-  bowser?: BowserEnemy
-  disguise?: BowserDisguise
-  copiedSlot?: number
-  worldX?: number
-  retainedNoRunId?: NoRunEnemy['id']
-}
-
-interface RedirectedBowserRear extends BowserDuplicateContact {
-  bowser: BowserEnemy
-  defeated: boolean
-  x: number
-}
-
-interface BowserBody {
-  x: number
-  y: number
-  xSpeed: number
-  ySpeed: number
-  yMoveForce: number
-  yPositionFraction: number
-  movingDirection: number
-  frameTimer: number
-  defeated: boolean
-  disguise?: BowserDisguise
-}
-
-class OccupiedBowserRear implements RedirectedBowserRear, BowserBody {
-  defeated = false
-  disguise?: BowserDisguise
-  movingDirection = Left_Dir
-  frameTimer = 0
-  screenX = 0
-  xSpeed = 0
-  xPositionFraction = 0
-  y = 0
-  ySpeed = 0
-  yPositionFraction = 0
-  yMoveForce = 0
-  playerContact = false
-  collisionBox?: CollisionBox
-
-  constructor(public bowser: BowserEnemy, public x: number, public scorePopup?: FloatingScore) {}
-}
-
-class BowserEnemy {
-  readonly originX: number
-  readonly #health: { hitPoints: number }
-  bodyControls = 0
-  bridgeCollapseOffset = 0
-  fireBreathTimer = 0xdf
-  flameRequested = false
-  movingDirection = 0xdf
-  feetCounter = 0x20
-  frameTimer = 0x20
-  movementSpeed = 2
-  patrolRange = 0
-  xSpeed: number
-  xPositionFraction: number
-  ySpeed: number
-  yMoveForce: number
-  yPositionFraction: number
-  defeated = false
-  disguise?: BowserDisguise
-  readonly halves: [BowserHalfContact, BowserDuplicateContact] = [
-    { screenX: 0, y: 0, playerContact: false },
-    { screenX: 0, y: 0, playerContact: false },
-  ]
-
-  constructor(
-    readonly frontSlot: number, readonly rearSlot: number, public x: number, public y: number,
-    health: { hitPoints: number }, residue?: RetiredEnemyMotion,
-  ) {
-    this.originX = x
-    this.#health = health
-    this.hitPoints = 5
-    this.xSpeed = residue?.xSpeed ?? 0
-    this.xPositionFraction = residue?.xPositionFraction ?? 0
-    this.ySpeed = residue?.ySpeed ?? 0
-    this.yMoveForce = residue?.yMoveForce ?? 0
-    this.yPositionFraction = residue?.yPositionFraction ?? 0
-  }
-
-  get hitPoints(): number {
-    return this.#health.hitPoints
-  }
-
-  set hitPoints(value: number) {
-    this.#health.hitPoints = value
-  }
-
-  get bridgeFalling(): boolean {
-    return this.bridgeCollapseOffset === bridgeCollapseData.length
-  }
-
-  tickTimers(): void {
-    if (this.frameTimer > 0) this.frameTimer--
-    if (this.fireBreathTimer > 0) this.fireBreathTimer--
-  }
-
-  patrol(frame: number, randomByte: number, playerX: number | undefined, body: BowserBody = this): void {
-    if ((this.bodyControls & 0x80) !== 0) return
-    if (--this.feetCounter === 0) {
-      this.feetCounter = 0x20
-      this.bodyControls ^= 1
-    }
-    if ((frame & 0x0f) === 0) body.movingDirection = Left_Dir
-    const x = body.x & 0xff
-    if (body.frameTimer !== 0 && playerX !== undefined && playerX > body.x) {
-      body.movingDirection = Right_Dir
-      this.movementSpeed = 2
-      body.frameTimer = this.fireBreathTimer = 0x20
-      if (x >= 0xc8) return
-    }
-    if ((frame & 3) !== 0) return
-    if (x === (this.originX & 0xff)) this.patrolRange = bowserPatrolRanges[randomByte & 3]
-    // GetDToO writes only Bowser's low X byte, without carrying into the page.
-    body.x = (body.x & ~0xff) | ((x + this.movementSpeed) & 0xff)
-    if (body.movingDirection === Right_Dir) return
-    const distance = ((body.x - this.originX + 0x80) & 0xff) - 0x80
-    if (Math.abs(distance) >= this.patrolRange) this.movementSpeed = distance < 0 ? 1 : -1
-  }
-
-  rearPosition(rearPageX = this.originX, rearPageY = 0, body: BowserBody = this): { x: number; y: number } {
-    const offset = (body.movingDirection & Right_Dir) !== 0 ? -16 : 16
-    // CopyFToR leaves the destination's current page bytes alone.
-    return { x: (rearPageX & ~0xff) | ((body.x + offset) & 0xff), y: rearPageY | ((body.y + 8) & 0xff) }
-  }
-
-  sprite(half: BowserHalf, x: number, y: number, body: BowserBody): EnemySprite | undefined {
-    const drawY = body.defeated && half === 1 ? y - 16 : y
-    if (x < -7 || x > 255 || y < -7 || y >= 0xf8 || drawY >= 240) return
-    const flipH = (body.movingDirection & Left_Dir) !== 0
-    const bowserPose = half === 0
-      ? (this.bodyControls & 0x80) !== 0 ? 'frontOpen' : 'front'
-      : (this.bodyControls & 1) !== 0 ? 'rearAlternate' : 'rear'
-    return body.defeated ? { x, y: drawY, flipH, flipV: true, bowserPose } : { x, y: drawY, flipH, bowserPose }
-  }
-
-  dropDisguise(): void {
-    if (this.disguise === Bloober) imposeGravity(this, 0x0f, 2)
-    else imposeGravity(this, 0x3d, 3)
-  }
-}
-
-class BowserFlameEnemy {
-  xSpeed: number
-  xPositionFraction = 0
-  ySpeed: number
-  movingDirection: number
-  defeated = false
-  playerContact = false
-  screenX = 0
-  scorePopup?: FloatingScore
-  collisionBox?: CollisionBox
-
-  constructor(
-    public x: number, public y: number, readonly targetY: number | undefined, readonly yMoveForce: number,
-    private readonly travelXSpeed: number, residue?: RetiredEnemyMotion, readonly yPositionFraction = 0, readonly boundBoxControl = 8,
-  ) {
-    this.xSpeed = residue?.xSpeed ?? 0
-    this.ySpeed = residue?.ySpeed ?? 0
-    this.movingDirection = residue?.movingDirection ?? 0
-  }
-
-  move(): void {
-    moveObjectHorizontally(this, this.travelXSpeed)
-    if (this.y !== this.targetY) this.y = (this.y + this.yMoveForce) & 0xff
-  }
-
-  stun(playerX: number, ySpeed: number): void {
-    this.defeated = true
-    this.y = (this.y & ~0xff) | ((this.y - 2) & 0xff)
-    this.ySpeed = ySpeed
-    this.movingDirection = this.x >= playerX ? Right_Dir : Left_Dir
-    this.xSpeed = this.movingDirection === Right_Dir ? 0x10 : -0x10
-  }
-
-  box(screenLeftX: number): CollisionBox | undefined {
-    if (!savedEnemyBoxInView(this.x - screenLeftX, this.y)) return
-    return clipEnemyBox(retainedEnemyBox(this.x, this.y, this.boundBoxControl), screenLeftX)
-  }
-}
-
-class RetainerEnemy {
-  readonly y = 0xb8
-
-  constructor(readonly x: number) {}
-}
-
-class NoRunEnemy {
-  scorePopup?: FloatingScore
-
-  constructor(
-    readonly id: typeof FlyCheepCheepFrenzy | typeof BowserFlame | typeof Fireworks
-      | typeof BBill_CCheep_Frenzy | typeof Stop_Frenzy | 0x19 | 0x1a,
-    public x: number, public y: number,
-  ) {}
-}
-
-abstract class ParatroopaEnemy {
-  readonly boundBoxControl = 3
-  movingDirection: typeof Left_Dir | typeof Right_Dir = Left_Dir
-  xPositionFraction = 0
-  y: number
-  ySpeed = 0
-  yMoveForce = 0
-  yPositionFraction = 0
-  playerContact = false
-  enemyContacts = 0
-  collisionBox?: CollisionBox
-
-  constructor(readonly koopaId: typeof GreenKoopa | typeof DemotedRedKoopa, public x: number, recordY: number) {
-    this.y = recordY + 8
-  }
-
-  demote(screenX: number, walkingSpeed: number): NormalEnemy {
-    const koopa = new NormalEnemy(this.koopaId, this.x, this.y, walkingSpeed, false)
-    koopa.screenX = screenX
-    koopa.collisionBox = this.collisionBox
-    koopa.playerContact = this.playerContact
-    koopa.enemyContacts = this.enemyContacts
-    koopa.xPositionFraction = this.xPositionFraction
-    koopa.yPositionFraction = this.yPositionFraction
-    return koopa
-  }
-
-  abstract move(frame: number): void
-}
-
-class RedParatroopaEnemy extends ParatroopaEnemy {
-  readonly originY: number
-  readonly centerY: number
-  xSpeed: number
-
-  constructor(x: number, recordY: number) {
-    super(DemotedRedKoopa, x, recordY)
-    this.originY = this.y
-    this.centerY = this.originY + (this.originY < 0x80 ? 0x30 : -0x20)
-    // InitRedPTroopa stores Enemy_Y_Position in RedPTroopaOrigXPos ($0401,x = Enemy_X_MoveForce,x)
-    // and the center Y in RedPTroopaCenterYPos ($58,x = Enemy_X_Speed,x).
-    this.xPositionFraction = this.originY & 0xff
-    this.xSpeed = signedByte(this.centerY)
-  }
-
-  move(frame: number): void {
-    moveVerticalPatrol(this, frame, this.originY, this.centerY, 3, 2)
-  }
-}
-
-class BouncingParatroopaEnemy extends ParatroopaEnemy {
-  xSpeed = -8
-
-  constructor(x: number, recordY: number) {
-    super(GreenKoopa, x, recordY)
-  }
-
-  checkBackground(blocks: BlockBuffer): void {
-    if (((this.y + 0x3e) & 0xff) < 0x44) return
-    if (((this.ySpeed + 2) & 0xff) >= 3
-      && blocksEnemy(blocks.readProbeByteAtPixel(this.x + 8, this.y + 0x18))) {
-      this.y = (this.y & 0xf0) | 8
-      this.ySpeed = -3
-      this.yMoveForce = 0
-    }
-    if (this.y >= 0x20) {
-      const sideX = this.x + (this.movingDirection === Left_Dir ? 0 : 16)
-      if (blocksEnemy(blocks.getMetatileAtPixel(sideX, this.y + 0x14))) this.turnAround()
-    }
-  }
-
-  move(): void {
-    imposeGravity(this, 0x1c, 3)
-    moveObjectHorizontally(this)
-  }
-
-  turnAround(): void {
-    this.xSpeed = -this.xSpeed
-    this.movingDirection = this.movingDirection === Left_Dir ? Right_Dir : Left_Dir
-  }
-}
-
-class FlyingParatroopaEnemy extends ParatroopaEnemy {
-  primaryCounter = 0
-  secondaryCounter = 0
-  xSpeed = 0
-
-  constructor(x: number, recordY: number) {
-    super(GreenKoopa, x, recordY)
-  }
-
-  move(frame: number): void {
-    moveHorizontalPatrol(this, frame, 0x13)
-    this.movingDirection = (this.primaryCounter & 2) !== 0 ? Right_Dir : Left_Dir
-    if ((frame & 3) === 0) this.y = (this.y + ((frame & 0x40) !== 0 ? 1 : -1)) & 0xff
-  }
-}
 
 export class EnemySystem {
+  private readonly blocks: BlockBuffer
+  private readonly worldNumber: number
+  private readonly queueSquareOneCue?: (cue: SquareOneCue) => void
+  private readonly areaType: number
+  private readonly releaseWarpZoneLock?: () => boolean
+  private readonly queueSquareTwoCue?: (cue: SquareTwoCue) => void
+  private readonly secondaryHardMode: boolean
+  private readonly primaryHardMode: boolean
+  private readonly miscObjects?: Pick<MiscObjects, 'spawnHammer'>
+  private readonly checkAreaLoop?: () => number | undefined
+  private readonly vramBuffer1?: VramBuffer1Budget
+  private readonly sharedRandomRegister?: Uint8Array
+  private readonly specialSlotOccupied?: () => boolean
+  private readonly onSpecialSlotClaim?: EnemySystemOptions['onSpecialSlotClaim']
+  private readonly externalSpecialSlotPosition?: EnemySystemOptions['externalSpecialSlotPosition']
+  private readonly spawnStreamPowerUp?: EnemySystemOptions['spawnStreamPowerUp']
+  private readonly secondFireballY?: () => number
+  private readonly rearmStreamPowerUp?: EnemySystemOptions['rearmStreamPowerUp']
+  private readonly dispatchOrdinaryPowerUp?: EnemySystemOptions['dispatchOrdinaryPowerUp']
+  private readonly releasePowerUpKoopa?: () => ActiveSlotKoopa | undefined
+  private readonly onSpecialSlotErased?: EnemySystemOptions['onSpecialSlotErased']
+  private readonly castleActors?: CastleActorCallbacks
+  private readonly takeSlotFivePickupScore?: () => FloatingScore | undefined
+
   private readonly stream: EnemyDataStream
   private readonly largePlatformBoxControl: 5 | 6
   private readonly cannons = new Array<(CannonSpawn & { timer: number }) | undefined>(6).fill(undefined)
@@ -1595,53 +222,115 @@ export class EnemySystem {
   private _extraLives = 0
   private _enemyCounts: EnemyEstimateCounts = emptyEnemyCounts()
   private _cannonCounts: CannonEstimateCounts = emptyCannonCounts()
-  private readonly estimateParams: NmiEstimateParams
 
+  constructor(data: Uint8Array, blocks: BlockBuffer, options: EnemySystemOptions)
   constructor(
-    data: Uint8Array, private readonly blocks: BlockBuffer, private readonly worldNumber: number = World1,
-    private readonly queueSquareOneCue?: (cue: SquareOneCue) => void,
-    private readonly areaType: number = AreaType.Ground,
-    private readonly releaseWarpZoneLock?: () => boolean,
-    private readonly queueSquareTwoCue?: (cue: SquareTwoCue) => void,
-    private readonly secondaryHardMode = false,
-    private readonly primaryHardMode = false,
-    private readonly miscObjects?: Pick<MiscObjects, 'spawnHammer'>,
-    private readonly checkAreaLoop?: () => number | undefined,
-    private readonly vramBuffer1?: VramBuffer1Budget,
-    private readonly sharedRandomRegister?: Uint8Array,
-    private readonly specialSlotOccupied?: () => boolean,
-    private readonly onSpecialSlotClaim?: (
-      preservePowerUpMotion?: boolean, retainedMotion?: RetainedPowerUpMotion,
-    ) => PowerUpTakeover | undefined,
-    private readonly externalSpecialSlotPosition?: () => { x: number; y: number; motion?: Readonly<Partial<PowerUpMotion>> } | undefined,
-    private readonly spawnStreamPowerUp?: (x: number, y: number, big: boolean) => void,
-    private readonly secondFireballY?: () => number,
-    private readonly rearmStreamPowerUp?: (big: boolean, position?: RearmedSlotPosition, koopa?: RetainedSlotKoopa) => void,
-    private readonly dispatchOrdinaryPowerUp?: (
-      phase: number, scrollX: number, oamOffset: number | undefined, contact: AliasedPowerUpContact | undefined,
-      stompTimer: number, revivalTimer: number, playerControl: boolean, koopa?: ActiveSlotKoopa,
-    ) => 'stomp' | 'smack' | { replacementPopup: FloatingScore | undefined; spring?: { x: number; y: number; xSpeed: number }; vine?: { x: number; y: number }; castleFlagX?: number }
-      | { retiredFireworkMotion?: Readonly<Partial<PowerUpMotion>> } | undefined,
-    private readonly releasePowerUpKoopa?: () => ActiveSlotKoopa | undefined,
-    private readonly onSpecialSlotErased?: (motion?: PowerUpMotion & { x: number; y: number }) => void,
-    private readonly castleActors?: {
-      flag: (slot: number, phase: number) => boolean
-      initializeFirework: (slot: number) => FireworkState | undefined
-      retainStreamFirework: (
-        slot: number, position: { x: number; y: number }, counters: Pick<FireworkState, 'frame' | 'timer'>,
-      ) => void
-      firework: (slot: number, screenLeftX: number) => void
-      fireworkState: (slot: number) => FireworkState | undefined
-      replaceFireworkWithRear: (slot: number) => (ReturnType<typeof fireworkSpeeds> & { frameTimer?: number }) | undefined
-      rearmSlotFiveFirework: (retired?: FireworkState) => FireworkState | undefined
-    },
-    private readonly takeSlotFivePickupScore?: () => FloatingScore | undefined,
-    estimateParams: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+    data: Uint8Array,
+    blocks: BlockBuffer,
+    worldNumber?: number,
+    queueSquareOneCue?: (cue: SquareOneCue) => void,
+    areaType?: number,
+    releaseWarpZoneLock?: () => boolean,
+    queueSquareTwoCue?: (cue: SquareTwoCue) => void,
+    secondaryHardMode?: boolean,
+    primaryHardMode?: boolean,
+    miscObjects?: Pick<MiscObjects, 'spawnHammer'>,
+    checkAreaLoop?: () => number | undefined,
+    vramBuffer1?: VramBuffer1Budget,
+    sharedRandomRegister?: Uint8Array,
+    specialSlotOccupied?: () => boolean,
+    onSpecialSlotClaim?: EnemySystemOptions['onSpecialSlotClaim'],
+    externalSpecialSlotPosition?: EnemySystemOptions['externalSpecialSlotPosition'],
+    spawnStreamPowerUp?: EnemySystemOptions['spawnStreamPowerUp'],
+    secondFireballY?: () => number,
+    rearmStreamPowerUp?: EnemySystemOptions['rearmStreamPowerUp'],
+    dispatchOrdinaryPowerUp?: EnemySystemOptions['dispatchOrdinaryPowerUp'],
+    releasePowerUpKoopa?: () => ActiveSlotKoopa | undefined,
+    onSpecialSlotErased?: EnemySystemOptions['onSpecialSlotErased'],
+    castleActors?: CastleActorCallbacks,
+    takeSlotFivePickupScore?: () => FloatingScore | undefined,
+    estimateParams?: NmiEstimateParams,
+  )
+  constructor(
+    data: Uint8Array,
+    blocks: BlockBuffer,
+    worldOrOptions: number | EnemySystemOptions = World1,
+    queueSquareOneCue?: (cue: SquareOneCue) => void,
+    areaType: number = AreaType.Ground,
+    releaseWarpZoneLock?: () => boolean,
+    queueSquareTwoCue?: (cue: SquareTwoCue) => void,
+    secondaryHardMode = false,
+    primaryHardMode = false,
+    miscObjects?: Pick<MiscObjects, 'spawnHammer'>,
+    checkAreaLoop?: () => number | undefined,
+    vramBuffer1?: VramBuffer1Budget,
+    sharedRandomRegister?: Uint8Array,
+    specialSlotOccupied?: () => boolean,
+    onSpecialSlotClaim?: EnemySystemOptions['onSpecialSlotClaim'],
+    externalSpecialSlotPosition?: EnemySystemOptions['externalSpecialSlotPosition'],
+    spawnStreamPowerUp?: EnemySystemOptions['spawnStreamPowerUp'],
+    secondFireballY?: () => number,
+    rearmStreamPowerUp?: EnemySystemOptions['rearmStreamPowerUp'],
+    dispatchOrdinaryPowerUp?: EnemySystemOptions['dispatchOrdinaryPowerUp'],
+    releasePowerUpKoopa?: () => ActiveSlotKoopa | undefined,
+    onSpecialSlotErased?: EnemySystemOptions['onSpecialSlotErased'],
+    castleActors?: CastleActorCallbacks,
+    takeSlotFivePickupScore?: () => FloatingScore | undefined,
+    _estimateParams?: NmiEstimateParams,
   ) {
-    this.estimateParams = estimateParams
-    this.randomBits = sharedRandomRegister ?? createRandomRegister()
+    this.blocks = blocks
+    const opts: EnemySystemOptions = typeof worldOrOptions === 'object' && worldOrOptions !== null
+      ? worldOrOptions
+      : {
+        worldNumber: worldOrOptions,
+        queueSquareOneCue,
+        areaType,
+        releaseWarpZoneLock,
+        queueSquareTwoCue,
+        secondaryHardMode,
+        primaryHardMode,
+        miscObjects,
+        checkAreaLoop,
+        vramBuffer1,
+        sharedRandomRegister,
+        specialSlotOccupied,
+        onSpecialSlotClaim,
+        externalSpecialSlotPosition,
+        spawnStreamPowerUp,
+        secondFireballY,
+        rearmStreamPowerUp,
+        dispatchOrdinaryPowerUp,
+        releasePowerUpKoopa,
+        onSpecialSlotErased,
+        castleActors,
+        takeSlotFivePickupScore,
+      }
+    this.worldNumber = opts.worldNumber ?? World1
+    this.areaType = opts.areaType ?? AreaType.Ground
+    this.secondaryHardMode = opts.secondaryHardMode ?? false
+    this.primaryHardMode = opts.primaryHardMode ?? false
+    this.queueSquareOneCue = opts.queueSquareOneCue
+    this.queueSquareTwoCue = opts.queueSquareTwoCue
+    this.releaseWarpZoneLock = opts.releaseWarpZoneLock
+    this.miscObjects = opts.miscObjects
+    this.checkAreaLoop = opts.checkAreaLoop
+    this.vramBuffer1 = opts.vramBuffer1
+    this.sharedRandomRegister = opts.sharedRandomRegister
+    this.specialSlotOccupied = opts.specialSlotOccupied
+    this.onSpecialSlotClaim = opts.onSpecialSlotClaim
+    this.externalSpecialSlotPosition = opts.externalSpecialSlotPosition
+    this.spawnStreamPowerUp = opts.spawnStreamPowerUp
+    this.secondFireballY = opts.secondFireballY
+    this.rearmStreamPowerUp = opts.rearmStreamPowerUp
+    this.dispatchOrdinaryPowerUp = opts.dispatchOrdinaryPowerUp
+    this.releasePowerUpKoopa = opts.releasePowerUpKoopa
+    this.onSpecialSlotErased = opts.onSpecialSlotErased
+    this.castleActors = opts.castleActors
+    this.takeSlotFivePickupScore = opts.takeSlotFivePickupScore
+
+    this.randomBits = this.sharedRandomRegister ?? createRandomRegister()
     this.stream = new EnemyDataStream(data)
-    this.largePlatformBoxControl = areaType === AreaType.Castle || secondaryHardMode ? 5 : 6
+    this.largePlatformBoxControl = this.areaType === AreaType.Castle || this.secondaryHardMode ? 5 : 6
   }
 
   /** Work counts for the last enemy step; the engine prices them (see `nmiEstimate.ts`). */
@@ -2378,8 +1067,6 @@ export class EnemySystem {
     // Fireballs run before this tick's enemy boxes replace the previous screen-relative boxes.
     const screenX = x - screenLeftX
     const screenShot = { left: screenX, top: y, right: screenX + 8, bottom: y + 8 }
-    const left = screenX + this.lastScreenLeftX
-    const shot = { left, top: y, right: left + 8, bottom: y + 8 }
     const hitsSavedBox = (slot: number) => !this.fireballBoxMasked[slot] && screenX > 0 && screenX < 248
       && boxesOverlap(screenShot, this.savedFireballBoxes[slot], true)
     let hit = false
@@ -3472,30 +2159,39 @@ export class EnemySystem {
           this.eraseSlot(slot)
         } else this.composeNormalEnemyScore(slot, enemy, ownOffset, popupAlternateOffset)
       } else if (canLoadEnemies) {
-        if (this.loadQueuedFrenzy(slot, screenRightX, areaPlayer)) continue
-        let duplicateSlot: number | undefined
-        const record = this.stream.take(screenRightX, () => this.spawnFrenzyFallback(slot, screenRightX, areaPlayer), (id, hardOnly) => {
-          if (hardOnly && !this.secondaryHardMode) return true
-          if (id !== LongFirebar && (id !== Bowser || this.bowser)) return true
-          duplicateSlot = this.findDuplicateSlot(slot)
-          return duplicateSlot !== undefined
-        }, {
-          secondaryHardMode: this.secondaryHardMode,
-          onPosition: (x, y) => this.saveStreamPosition(slot, x, y),
-          onLakituRejected: this.hasFrenzyRequest ? () => {
-            this.fireballBoxMasked[slot] = 1
-            this.eraseSlot(slot)
-          } : undefined,
-        })
-        if (record === undefined) continue
-        if (record.kind === 'entrance') {
-          if (record.world === this.worldNumber) this.currentEntrance = record
-          continue
-        }
-        if (record.hardOnly && !this.secondaryHardMode) continue
-        this.fallbackFrenzyIds[slot] = undefined
-        if (record.kind === 'enemy' && record.id < BowserFlame) this.fireballBoxMasked[slot] = 1
-        if (record.kind === 'enemy' && record.id === Fireworks) {
+        this.spawnFromStreamSlot(slot, screenRightX, areaPlayer)
+      }
+    }
+    return platformDisplacement
+  }
+
+  private spawnFromStreamSlot(slot: number, screenRightX: number, areaPlayer?: MarioPlayer): void {
+    if (this.loadQueuedFrenzy(slot, screenRightX, areaPlayer)) return
+    let duplicateSlot: number | undefined
+    const record = this.stream.take(screenRightX, () => this.spawnFrenzyFallback(slot, screenRightX, areaPlayer), (id, hardOnly) => {
+      if (hardOnly && !this.secondaryHardMode) return true
+      if (id !== LongFirebar && (id !== Bowser || this.bowser)) return true
+      duplicateSlot = this.findDuplicateSlot(slot)
+      return duplicateSlot !== undefined
+    }, {
+      secondaryHardMode: this.secondaryHardMode,
+      onPosition: (x, y) => this.saveStreamPosition(slot, x, y),
+      onLakituRejected: this.hasFrenzyRequest ? () => {
+        this.fireballBoxMasked[slot] = 1
+        this.eraseSlot(slot)
+      } : undefined,
+    })
+    if (record === undefined) return
+    if (record.kind === 'entrance') {
+      if (record.world === this.worldNumber) this.currentEntrance = record
+      return
+    }
+    if (record.hardOnly && !this.secondaryHardMode) return
+    this.fallbackFrenzyIds[slot] = undefined
+    if (record.kind === 'enemy') {
+      if (record.id < BowserFlame) this.fireballBoxMasked[slot] = 1
+      switch (record.id) {
+        case Fireworks: {
           this.pendingFlame = false
           this.areaFrenzy = undefined
           this.fireworkRequested = true
@@ -3504,9 +2200,9 @@ export class EnemySystem {
             const { xSpeed = 0, ySpeed = 0 } = this.retiredEnemyMotion[slot] ?? {}
             this.castleActors?.retainStreamFirework(slot, record, { frame: xSpeed & 0xff, timer: ySpeed & 0xff })
           }
-          continue
+          return
         }
-        if (record.kind === 'enemy' && record.id === PowerUpObject) {
+        case PowerUpObject: {
           this.slots[slot] = OrdinaryPowerUpSlot
           this.specialSlotFlagOverride = 1
           if (this.slots[ORDINARY_ENEMY_SLOTS] === undefined && this.releasedSlotFiveSpring) {
@@ -3529,78 +2225,70 @@ export class EnemySystem {
           if (koopa) this.slots[ORDINARY_ENEMY_SLOTS] = undefined
           this.rearmStreamPowerUp?.(areaPlayer?.isBig ?? false, position, koopa)
           this.queueSquareTwoCue?.(Sfx_GrowPowerUp)
-          continue
+          return
         }
-        if (record.kind === 'enemy' && record.id === Lakitu) {
+        case Lakitu:
           this.spawnLakitu(slot, record.x, record.y + 8, 3)
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === DummyEnemy) {
+          return
+        case DummyEnemy:
           this.slots[slot] = NormalEnemy.fromRetainedMotion(DummyEnemy, record.x, (record.y + 8) & 0xff,
             this.normalWalkingSpeed, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && (record.id === 0x19 || record.id === 0x1a)) {
+          return
+        case 0x19:
+        case 0x1a:
           this.slots[slot] = new NoRunEnemy(record.id, record.x, record.y)
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === RightMovingPlatform) {
+          return
+        case RightMovingPlatform:
           this.slots[slot] = new RightwardPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === DropPlatform) {
+          return
+        case DropPlatform:
           this.slots[slot] = new DroppingPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === BalancePlatform) {
+          return
+        case BalancePlatform: {
           const pending = this.unpairedBalanceLift
           const partner = pending && this.slots[pending.slot] === pending ? pending : undefined
           const lift = new BalanceLift(record.x + (this.secondaryHardMode ? 8 : 0), (record.y - 2) & 0xff, slot, partner,
             this.retiredEnemyMotion[slot])
           this.slots[slot] = lift
           this.unpairedBalanceLift = partner ? undefined : lift
-          continue
+          return
         }
-        if (record.kind === 'enemy' && record.id === Bloober) {
+        case Bloober:
           this.slots[slot] = new BlooberEnemy(record.x, record.y + 8, slot, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && (record.id === GreyCheepCheep || record.id === RedCheepCheep)) {
+          return
+        case GreyCheepCheep:
+        case RedCheepCheep:
           this.slots[slot] = new SwimmingCheepCheepEnemy(record.x, record.y + 8, record.id, slot,
             (this.randomBits[slot] & 0x10) !== 0, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && (record.id === Spiny || record.id === BBill_CCheep_Frenzy
-          || record.id === FlyCheepCheepFrenzy || record.id === Stop_Frenzy)) {
+          return
+        case Spiny:
+        case BBill_CCheep_Frenzy:
+        case FlyCheepCheepFrenzy:
+        case Stop_Frenzy:
           this.initializeFrenzyRequest(record.id, slot, screenRightX, areaPlayer, record)
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === BulletBill_FrenzyVar) {
+          return
+        case BulletBill_FrenzyVar:
           this.spawnBill(slot, record.x, record.y + 8, 'direct')
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === HammerBro) {
+          return
+        case HammerBro:
           this.slots[slot] = new HammerBroEnemy(record.x, record.y + 8, this.secondaryHardMode,
             this.retiredEnemyMotion[slot], this.hammerBroJumpTimers[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === Podoboo) {
+          return
+        case Podoboo:
           this.slots[slot] = new PodobooEnemy(record.x, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === RetainerObject) {
+          return
+        case RetainerObject:
           this.slots[slot] = new RetainerEnemy(record.x)
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === BowserFlame) {
+          return
+        case BowserFlame:
           this.fireworkRequested = false
           this.areaFrenzy = undefined
           this.pendingFlame = true
           this.spawnBowserFlame(slot, screenRightX, record)
-          continue
-        }
-        if (record.kind === 'enemy' && (record.id === Bowser || record.id === LongFirebar)) {
-          if (record.id === Bowser && this.bowser) continue
+          return
+        case Bowser:
+        case LongFirebar: {
+          if (record.id === Bowser && this.bowser) return
           if (duplicateSlot === undefined) throw new Error('Linked enemy admitted without a duplicate slot')
           const linked = record.id === Bowser ? this.createBowser(slot, duplicateSlot, record.x, record.y)
             : this.createLongFirebar(slot, duplicateSlot, record.x, record.y)
@@ -3611,44 +2299,34 @@ export class EnemySystem {
             this.specialSlotFlagOverride = 0x80 | slot
           }
           this.slots[slot] = this.slots[duplicateSlot] = linked
-          continue
+          return
         }
-        if (record.kind === 'enemy' && record.id >= FirstShortFirebar && record.id <= LastShortFirebar) {
-          const bar = new FirebarEnemy(record.id, record.x, record.y, slot)
-          const residue = this.retiredEnemyMotion[slot]
-          if (residue) bar.spinState = (residue.ySpeed & 0x1f) << 8
-          this.slots[slot] = bar
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === WarpZoneObject) {
+        case WarpZoneObject:
           this.slots[slot] = WarpZoneObject
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === VerticalMovingPlatform) {
+          return
+        case VerticalMovingPlatform:
           this.slots[slot] = new OscillatingPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === HorizontalMovingPlatform) {
+          return
+        case HorizontalMovingPlatform:
           this.slots[slot] = new HorizontalPlatform(record.x, record.y, this.largePlatformBoxControl, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && (record.id === LargeLiftUp || record.id === LargeLiftDown)) {
+          return
+        case LargeLiftUp:
+        case LargeLiftDown:
           this.slots[slot] = new VerticalLift(record.id === LargeLiftUp, record.x, record.y, this.largePlatformBoxControl,
             this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && (record.id === SmallLiftUp || record.id === SmallLiftDown)) {
+          return
+        case SmallLiftUp:
+        case SmallLiftDown:
           this.slots[slot] = new VerticalLift(record.id === SmallLiftUp, record.x, record.y, 4, this.retiredEnemyMotion[slot])
-          continue
-        }
-        if (record.kind === 'enemy' && record.id === RedParatroopa) {
+          return
+        case RedParatroopa: {
           const troopa = new RedParatroopaEnemy(record.x, record.y)
           const residue = this.retiredEnemyMotion[slot]
           if (residue) troopa.yPositionFraction = residue.yPositionFraction
           this.slots[slot] = troopa
-          continue
+          return
         }
-        if (record.kind === 'enemy' && record.id === GreenParatroopaJump) {
+        case GreenParatroopaJump: {
           const troopa = new BouncingParatroopaEnemy(record.x, record.y)
           const residue = this.retiredEnemyMotion[slot]
           if (residue) {
@@ -3658,9 +2336,9 @@ export class EnemySystem {
             troopa.yMoveForce = residue.yMoveForce
           }
           this.slots[slot] = troopa
-          continue
+          return
         }
-        if (record.kind === 'enemy' && record.id === GreenParatroopaFly) {
+        case GreenParatroopaFly: {
           const troopa = new FlyingParatroopaEnemy(record.x, record.y)
           const residue = this.retiredEnemyMotion[slot]
           if (residue) {
@@ -3668,36 +2346,42 @@ export class EnemySystem {
             troopa.yPositionFraction = residue.yPositionFraction
           }
           this.slots[slot] = troopa
-          continue
-        }
-        const id = record.id === Goomba && this.primaryHardMode ? BuzzyBeetle : record.id
-        if (id !== Goomba && id !== GreenKoopa && id !== RedKoopa && id !== BuzzyBeetle) continue
-        if (record.kind === 'enemy') {
-          const spawned = new NormalEnemy(id, record.x, record.y + 8, this.normalWalkingSpeed)
-          const residue = this.retiredEnemyMotion[slot]
-          if (residue) {
-            spawned.xPositionFraction = residue.xPositionFraction
-            spawned.yPositionFraction = residue.yPositionFraction
-          }
-          this.slots[slot] = spawned
-        } else {
-          let count = 0
-          for (let i = 0; i < ORDINARY_ENEMY_SLOTS && count < record.count; i++) {
-            if (this.slots[i] !== undefined) continue
-            this.fireballBoxMasked[i] = 1
-            const spawned = new NormalEnemy(id, screenRightX + count * 0x18, record.y + 8, this.normalWalkingSpeed)
-            const residue = this.retiredEnemyMotion[i]
-            if (residue) {
-              spawned.xPositionFraction = residue.xPositionFraction
-              spawned.yPositionFraction = residue.yPositionFraction
-            }
-            this.slots[i] = spawned
-            count++
-          }
+          return
         }
       }
+      if (record.id >= FirstShortFirebar && record.id <= LastShortFirebar) {
+        const bar = new FirebarEnemy(record.id, record.x, record.y, slot)
+        const residue = this.retiredEnemyMotion[slot]
+        if (residue) bar.spinState = (residue.ySpeed & 0x1f) << 8
+        this.slots[slot] = bar
+        return
+      }
     }
-    return platformDisplacement
+    const id = record.id === Goomba && this.primaryHardMode ? BuzzyBeetle : record.id
+    if (id !== Goomba && id !== GreenKoopa && id !== RedKoopa && id !== BuzzyBeetle) return
+    if (record.kind === 'enemy') {
+      const spawned = new NormalEnemy(id, record.x, record.y + 8, this.normalWalkingSpeed)
+      const residue = this.retiredEnemyMotion[slot]
+      if (residue) {
+        spawned.xPositionFraction = residue.xPositionFraction
+        spawned.yPositionFraction = residue.yPositionFraction
+      }
+      this.slots[slot] = spawned
+    } else {
+      let count = 0
+      for (let i = 0; i < ORDINARY_ENEMY_SLOTS && count < record.count; i++) {
+        if (this.slots[i] !== undefined) continue
+        this.fireballBoxMasked[i] = 1
+        const spawned = new NormalEnemy(id, screenRightX + count * 0x18, record.y + 8, this.normalWalkingSpeed)
+        const residue = this.retiredEnemyMotion[i]
+        if (residue) {
+          spawned.xPositionFraction = residue.xPositionFraction
+          spawned.yPositionFraction = residue.yPositionFraction
+        }
+        this.slots[i] = spawned
+        count++
+      }
+    }
   }
 
   private estimateSlotCounts(

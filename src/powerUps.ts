@@ -13,7 +13,7 @@ import { imposeGravity, moveObjectHorizontally } from './objectMotion'
 import type { MarioPlayer } from './player'
 import { ENEMY_POINTS, EXTRA_LIFE_CODE, FloatingScore, KICK_POINTS, type ScorePopupSprite } from './scorePopup'
 
-type PowerUpKind = 'mushroom' | 'flower' | 'star' | 'extraLife'
+export type PowerUpKind = 'mushroom' | 'flower' | 'star' | 'extraLife'
 type KoopaSlotId = typeof GreenKoopa | typeof DemotedRedKoopa
 type LocalSlotId = typeof PowerUpObject | KoopaSlotId
 export type AliasedPowerUpContact = 'spring' | 'vine' | 'castleFlag' | 'flagpole' | 'firework' | 'koopa'
@@ -36,7 +36,7 @@ export interface RetainedSlotKoopa {
 
 export type ActiveSlotKoopa = RetainedSlotKoopa & { state: number }
 
-interface PowerUpSprite {
+export interface PowerUpSprite {
   x: number
   y: number
   behindBackground: boolean

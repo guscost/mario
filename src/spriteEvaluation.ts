@@ -3,7 +3,7 @@
  * entries per scanline (in ascending OAM address order, starting with Sprite 0
  * at `$0200`) and drops lower-priority sprite scanlines when exceeded.
  */
-interface SpriteEntry {
+export interface SpriteEntry {
   oamOffset: number
   y: number
 }

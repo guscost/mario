@@ -13,10 +13,17 @@ export interface EnemyEntrance {
   page: number
 }
 
-type EnemyRecord =
+export type EnemyRecord =
   | { kind: 'enemy'; id: number; x: number; y: number; hardOnly: boolean }
   | { kind: 'group'; id: number; x: number; y: number; count: number; hardOnly: boolean }
   | EnemyEntrance
+
+export interface EnemyTakeOptions {
+  specialSlot?: boolean
+  secondaryHardMode?: boolean
+  onLakituRejected?: () => void
+  onPosition?: (x: number, y?: number) => void
+}
 
 export class EnemyDataStream {
   private offset = 0
@@ -32,11 +39,10 @@ export class EnemyDataStream {
 
   /** ProcessEnemyData: process at most one eligible record for this free slot. */
   take(
-    screenRightX: number, onFrenzyFallback?: () => void, canSpawn?: (id: number, hardOnly: boolean) => boolean,
-    { specialSlot = false, secondaryHardMode = false, onLakituRejected, onPosition }: {
-      specialSlot?: boolean; secondaryHardMode?: boolean; onLakituRejected?: () => void
-      onPosition?: (x: number, y?: number) => void
-    } = {},
+    screenRightX: number,
+    onFrenzyFallback?: () => void,
+    canSpawn?: (id: number, hardOnly: boolean) => boolean,
+    { specialSlot = false, secondaryHardMode = false, onLakituRejected, onPosition }: EnemyTakeOptions = {},
   ): EnemyRecord | undefined {
     const extendedRight = (screenRightX + 0x30) & ~0x0f
     for (;;) {

@@ -20,8 +20,8 @@ export interface SpritePalettes {
   sprite: number[][]
 }
 
-type BackgroundOccluder = (x: number, y: number) => boolean
-type TileCanvas = Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'>
+export type BackgroundOccluder = (x: number, y: number) => boolean
+export type TileCanvas = Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'>
 
 export interface SpriteLayer {
   paint: () => void
@@ -169,7 +169,7 @@ function drawTile(
   }
 }
 
-interface OamTile {
+export interface OamTile {
   tile: number
   x: number
   y: number

@@ -8,6 +8,8 @@ import { FlagpoleScoreDigits, FlagpoleScoreMods } from './constants/gameTimers'
 
 const SCORE_HEIGHTS = [0x00, 0x22, 0x50, 0x68, 0x90]
 
+export type FlagpolePhase = 'waiting' | 'sliding' | 'finished'
+
 export interface FlagpoleSprite {
   x: number
   y: number
@@ -16,7 +18,7 @@ export interface FlagpoleSprite {
 }
 
 export class Flagpole {
-  phase: 'waiting' | 'sliding' | 'finished' = 'waiting'
+  phase: FlagpolePhase = 'waiting'
   flagY = 0x30
   scoreY = 0xb0
   scoreIndex = 0

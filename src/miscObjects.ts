@@ -169,11 +169,9 @@ export class MiscObjects {
 
   constructor(
     // Retained for API compatibility; the engine prices `estimateCounts`.
-    private readonly params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+    _params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
     private readonly blockSlotX: readonly number[] = [0, 0, 0, 0],
-  ) {
-    void params
-  }
+  ) {}
 
   /** Work counts for the last step; the engine prices them (see `nmiEstimate.ts`). */
   get estimateCounts(): MiscEstimateCounts {

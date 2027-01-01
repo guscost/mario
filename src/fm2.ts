@@ -6,10 +6,10 @@
 import {
   A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir,
 } from './constants/gameConstants'
-import type { Bk2Frame, Bk2Movie } from './bk2'
+import { getMovieHeaderInt, getMovieHeaderValue, type Movie, type MovieFrame } from './movieHeaders'
 
-export type Fm2Frame = Bk2Frame
-export type Fm2Movie = Bk2Movie
+export type Fm2Frame = MovieFrame
+export type Fm2Movie = Movie
 
 const FM2_GAMEPAD_BITS = [
   Right_Dir, Left_Dir, Down_Dir, Up_Dir,
@@ -18,21 +18,6 @@ const FM2_GAMEPAD_BITS = [
 
 const SI_GAMEPAD = 1
 const SI_ZAPPER = 2
-
-function getHeaderValue(header: Record<string, string>, key: string): string | undefined {
-  const target = key.toLowerCase()
-  for (const [k, v] of Object.entries(header)) {
-    if (k.toLowerCase() === target) return v
-  }
-  return undefined
-}
-
-function getHeaderInt(header: Record<string, string>, key: string): number | undefined {
-  const value = getHeaderValue(header, key)
-  if (value === undefined) return undefined
-  const parsed = Number.parseInt(value, 10)
-  return Number.isNaN(parsed) ? undefined : parsed
-}
 
 function parseFm2GamepadText(column: string): number {
   let buttons = 0
@@ -84,8 +69,8 @@ export function parseFm2Header(text: string): Record<string, string> {
 }
 
 function assertSupportedFm2Header(header: Record<string, string>): void {
-  const savestate = getHeaderValue(header, 'savestate')
-  const startsFromSavestate = getHeaderValue(header, 'startsFromSavestate')
+  const savestate = getMovieHeaderValue(header, 'savestate')
+  const startsFromSavestate = getMovieHeaderValue(header, 'startsFromSavestate')
   if ((savestate !== undefined && savestate.length > 0) || startsFromSavestate === '1') {
     throw new Error('FM2 movies that start from a savestate are not supported.')
   }
@@ -95,10 +80,10 @@ export function parseFm2Text(text: string): Fm2Movie {
   const header = parseFm2Header(text)
   assertSupportedFm2Header(header)
 
-  const fourscore = getHeaderInt(header, 'fourscore') === 1
-  const port0 = getHeaderInt(header, 'port0') ?? SI_GAMEPAD
-  const port1 = getHeaderInt(header, 'port1') ?? SI_GAMEPAD
-  const maxFrames = getHeaderInt(header, 'length')
+  const fourscore = getMovieHeaderInt(header, 'fourscore') === 1
+  const port0 = getMovieHeaderInt(header, 'port0') ?? SI_GAMEPAD
+  const port1 = getMovieHeaderInt(header, 'port1') ?? SI_GAMEPAD
+  const maxFrames = getMovieHeaderInt(header, 'length')
 
   const p1Enabled = fourscore || port0 === SI_GAMEPAD
   const p2Enabled = fourscore || port1 === SI_GAMEPAD
@@ -138,10 +123,10 @@ function portBinarySize(portType: number): number {
 }
 
 function parseFm2Binary(bytes: Uint8Array, inputOffset: number, header: Record<string, string>): Fm2Movie {
-  const fourscore = getHeaderInt(header, 'fourscore') === 1
-  const port0 = getHeaderInt(header, 'port0') ?? SI_GAMEPAD
-  const port1 = getHeaderInt(header, 'port1') ?? SI_GAMEPAD
-  const maxFrames = getHeaderInt(header, 'length')
+  const fourscore = getMovieHeaderInt(header, 'fourscore') === 1
+  const port0 = getMovieHeaderInt(header, 'port0') ?? SI_GAMEPAD
+  const port1 = getMovieHeaderInt(header, 'port1') ?? SI_GAMEPAD
+  const maxFrames = getMovieHeaderInt(header, 'length')
 
   const recordSize = fourscore
     ? 1 + 4
@@ -212,7 +197,7 @@ export function parseFm2File(bytes: Uint8Array): Fm2Movie {
   const header = parseFm2Header(decoder.decode(bytes.subarray(0, inputOffset)))
   assertSupportedFm2Header(header)
 
-  if (getHeaderInt(header, 'binary') === 1) {
+  if (getMovieHeaderInt(header, 'binary') === 1) {
     return parseFm2Binary(bytes, inputOffset, header)
   }
   return parseFm2Text(decoder.decode(bytes))

@@ -4,10 +4,19 @@
  * entries (`BlockBuffLowBounds`), and enemy/coin collision predicates.
  */
 import { BG_TILE_BANK_OFFSET } from './chrDecoder'
-import { Metatile4 } from './nametableModel'
+import {
+  COIN_METATILE,
+  FLAGPOLE_BALL_METATILE,
+  FLAGPOLE_SHAFT_METATILE,
+  HIDDEN_1UP_METATILE,
+  HIDDEN_COIN_METATILE,
+  UNDERGROUND_COIN_METATILE,
+  VINE_METATILE,
+} from './constants/metatiles'
+import type { Metatile4 } from './nametableModel'
 import { Palette0_MTiles, Palette1_MTiles, Palette2_MTiles, Palette3_MTiles } from './constants/metatileGraphics'
 
-const PALETTE_TABLES = [Palette0_MTiles, Palette1_MTiles, Palette2_MTiles, Palette3_MTiles]
+const PALETTE_TABLES = [Palette0_MTiles, Palette1_MTiles, Palette2_MTiles, Palette3_MTiles] as const
 
 export interface ResolvedMetatile {
   tiles: Metatile4
@@ -46,16 +55,20 @@ export function toBlockBufferMetatile(byte: number): number {
 
 /** True if the metatile can block movement; climbable tiles are handled separately. */
 export function isSolidMetatileByte(byte: number): boolean {
-  if (byte === 0x24 || byte === 0x25 || byte === 0x26) return false
+  if (byte === FLAGPOLE_BALL_METATILE || byte === FLAGPOLE_SHAFT_METATILE || byte === VINE_METATILE) return false
   return toBlockBufferMetatile(byte) !== 0
 }
 
 export function isCoinMetatile(metatile: number): boolean {
-  return metatile === 0xc2 || metatile === 0xc3
+  return metatile === COIN_METATILE || metatile === UNDERGROUND_COIN_METATILE
 }
 
 export function blocksEnemy(metatile: number | undefined): boolean {
-  return metatile !== undefined && metatile !== 0 && metatile !== 0x26 && metatile !== 0xc2
-    && metatile !== 0xc3 && metatile !== 0x5f && metatile !== 0x60
+  return metatile !== undefined
+    && metatile !== 0
+    && metatile !== VINE_METATILE
+    && !isCoinMetatile(metatile)
+    && metatile !== HIDDEN_COIN_METATILE
+    && metatile !== HIDDEN_1UP_METATILE
 }
 

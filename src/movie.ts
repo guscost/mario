@@ -4,12 +4,12 @@
  * and dropped lag NMIs on `InitializeArea` RAM clears and gameplay CPU overruns.
  */
 import type { GameAudio } from './gameAudio'
-import { isZipArchive, parseBk2File, type Bk2Frame, type Bk2Movie } from './bk2'
+import { isZipArchive, parseBk2File } from './bk2'
 import { isFm2Content, parseFm2File } from './fm2'
+import { getMovieHeaderValue, type Movie, type MovieFrame } from './movieHeaders'
 import type { WorldOneGame } from './worldOneGame'
 
-export type MovieFrame = Bk2Frame
-export type Movie = Bk2Movie
+export type { Movie, MovieFrame }
 
 const POWER_ON_BOOT_FRAMES = 7
 
@@ -21,17 +21,10 @@ const POWER_ON_BOOT_FRAMES = 7
  * FCEUX Old PPU (FM2 NewPPU 0 or legacy FM2 without NewPPU) adds 1 extra boot frame (8).
  */
 export function movieBootFrames(header: Record<string, string>): number {
-  let core: string | undefined
-  let newPpu: string | undefined
-  let hasVersion = false
-  let hasMovieVersion = false
-  for (const [key, value] of Object.entries(header)) {
-    const lower = key.toLowerCase()
-    if (lower === 'core') core = value.trim().toLowerCase()
-    else if (lower === 'newppu') newPpu = value.trim()
-    else if (lower === 'version') hasVersion = true
-    else if (lower === 'movieversion') hasMovieVersion = true
-  }
+  const core = getMovieHeaderValue(header, 'core')?.trim().toLowerCase()
+  const newPpu = getMovieHeaderValue(header, 'newppu')?.trim()
+  const hasVersion = getMovieHeaderValue(header, 'version') !== undefined
+  const hasMovieVersion = getMovieHeaderValue(header, 'movieversion') !== undefined
   if (core === 'quicknes') {
     return POWER_ON_BOOT_FRAMES - 1
   }

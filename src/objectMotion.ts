@@ -2,13 +2,13 @@
  * Fixed-point object kinematics (`MoveObjectHorizontally`, `MoveD_EnemyVertically`,
  * `ImposeGravity`, `MovePlatformUpDown`, `MoveRedPTroopa` in `docs/SMBDIS_ASM.txt`).
  */
-interface HorizontalMotion {
+export interface HorizontalMotion {
   x: number
   xSpeed: number
   xPositionFraction: number
 }
 
-interface VerticalMotion {
+export interface VerticalMotion {
   y: number
   ySpeed: number
   yMoveForce: number

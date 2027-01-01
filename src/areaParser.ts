@@ -10,6 +10,15 @@
 import { AXE_METATILE, BlockBuffer, JUMPSPRING_BOTTOM, JUMPSPRING_TOP } from './blockBuffer'
 import { BBill_CCheep_Frenzy, FlyCheepCheepFrenzy, Stop_Frenzy } from './constants/enemyIds'
 import {
+  BRICK_WITHOUT_LINE_METATILE,
+  FLAGPOLE_BALL_METATILE,
+  FLAGPOLE_SHAFT_METATILE,
+  QUESTION_COIN_METATILE,
+  USED_BLOCK_METATILE,
+  WATER_PIPE_BOTTOM_METATILE,
+  WATER_PIPE_TOP_METATILE,
+} from './constants/metatiles'
+import {
   BSceneDataOffsets,
   BackSceneryData,
   BackSceneryMetatiles,
@@ -18,7 +27,7 @@ import {
 } from './constants/scenery'
 import { TerrainMetatiles, TerrainRenderBits } from './constants/terrain'
 
-const Bitmasks = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
+const Bitmasks = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80] as const
 
 export const AreaType = {
   Water: 0,
@@ -26,6 +35,7 @@ export const AreaType = {
   Underground: 2,
   Castle: 3,
 } as const
+export type AreaType = (typeof AreaType)[keyof typeof AreaType]
 
 export interface AreaHeader {
   foregroundScenery: number
@@ -297,12 +307,12 @@ function holeWater(s: AreaParserState, x: number): void {
 
 function questionBlockRowHigh(s: AreaParserState, x: number): void {
   s.chkLrgObjLength(x)
-  s.metatileBuffer[3] = 0xc0
+  s.metatileBuffer[3] = QUESTION_COIN_METATILE
 }
 
 function questionBlockRowLow(s: AreaParserState, x: number): void {
   s.chkLrgObjLength(x)
-  s.metatileBuffer[7] = 0xc0
+  s.metatileBuffer[7] = QUESTION_COIN_METATILE
 }
 
 function endlessRope(s: AreaParserState): void {
@@ -323,7 +333,7 @@ function castleObject(s: AreaParserState, x: number): void {
   }
   if (s.currentPageLoc === 0) return
   if (len === 1 || (row === 0 && len === 3)) {
-    s.metatileBuffer[10] = 0x52
+    s.metatileBuffer[10] = BRICK_WITHOUT_LINE_METATILE
   } else if (len === 2) {
     s.castleFlagColumn = (s.currentPageLoc << 4) | s.currentColumnPos
     s.onCastleFlagParsed?.()
@@ -374,13 +384,13 @@ function brickWithCoins(s: AreaParserState, x: number, id: number): void {
 
 function waterPipe(s: AreaParserState, x: number): void {
   const { row } = s.getLrgObjAttrib(x)
-  s.metatileBuffer[row] = 0x6b
-  s.metatileBuffer[row + 1] = 0x6c
+  s.metatileBuffer[row] = WATER_PIPE_TOP_METATILE
+  s.metatileBuffer[row + 1] = WATER_PIPE_BOTTOM_METATILE
 }
 
 function emptyBlock(s: AreaParserState, x: number): void {
   const { row } = s.getLrgObjAttrib(x)
-  s.renderUnderPart(row, 0, 0xc4)
+  s.renderUnderPart(row, 0, USED_BLOCK_METATILE)
 }
 
 function introPipe(s: AreaParserState, x: number): void {
@@ -414,8 +424,8 @@ function flagBallsResidual(s: AreaParserState, x: number): void {
 }
 
 function flagpoleObject(s: AreaParserState): void {
-  s.metatileBuffer[0] = 0x24
-  s.renderUnderPart(1, 8, 0x25)
+  s.metatileBuffer[0] = FLAGPOLE_BALL_METATILE
+  s.renderUnderPart(1, 8, FLAGPOLE_SHAFT_METATILE)
   s.metatileBuffer[10] = 0x61
   s.flagpoleColumn = (s.currentPageLoc << 4) | s.currentColumnPos
   s.onFlagpoleParsed?.(s.flagpoleColumn)
@@ -425,9 +435,9 @@ function axeObj(s: AreaParserState, x: number, id: number): void {
   s.bowserPaletteLoaded = true
   chainObj(s, x, id)
 }
-const C_ObjectRow = [0x06, 0x07, 0x08]
-const C_ObjectMetatile = [AXE_METATILE, 0x0c, 0x89]
-function chainObj(s: AreaParserState, x: number, id: number): void {
+const C_ObjectRow = [0x06, 0x07, 0x08] as const
+const C_ObjectMetatile = [AXE_METATILE, 0x0c, 0x89] as const
+function chainObj(s: AreaParserState, _x: number, id: number): void {
   const idx = id - 2
   const row = C_ObjectRow[idx]
   const tile = C_ObjectMetatile[idx]
@@ -562,6 +572,13 @@ const HANDLERS: Handler[] = [
   alterAreaAttributes,
 ]
 
+const LARGE_OBJECT_ADDER = 0
+const ROW_12_ADDER = 8
+const ROW_15_ADDER = 16
+const SMALL_OBJECT_ADDER = 22
+const ROW_13_ADDER = 34
+const ALTER_AREA_HANDLER_INDEX = 46
+
 // ---------------------------------------------------------------------------
 // DecodeAreaData / ProcessAreaData port
 // ---------------------------------------------------------------------------
@@ -576,7 +593,7 @@ function decodeAreaData(s: AreaParserState, x: number): void {
   let id: number
 
   if (rowNibble === 0x0e) {
-    runObject(s, x, 46, 0x2e)
+    runObject(s, x, ALTER_AREA_HANDLER_INDEX, 0x2e)
     return
   }
   if (rowNibble === 0x0d) {
@@ -584,16 +601,16 @@ function decodeAreaData(s: AreaParserState, x: number): void {
     if ((b1 & 0x40) === 0) return // page-control object; already handled by ProcessAreaData
     if ((b1 & 0x7f) === 0x4b) s.loopCommand = true
     id = b1 & 0x3f
-    adder = 34
+    adder = ROW_13_ADDER
     runObject(s, x, adder + id, id)
     return
   }
   if (rowNibble === 0x0f) {
-    adder = 16
+    adder = ROW_15_ADDER
     const b1 = s.areaData[y + 1]
     id = (b1 & 0x70) >> 4
   } else if (rowNibble === 0x0c) {
-    adder = 8
+    adder = ROW_12_ADDER
     const b1 = s.areaData[y + 1]
     id = (b1 & 0x70) >> 4
   } else {
@@ -602,10 +619,10 @@ function decodeAreaData(s: AreaParserState, x: number): void {
     if ((b1 & 0x70) !== 0) {
       let val = b1 & 0x70
       if (val === 0x70 && (b1 & 0x08) !== 0) val = 0x00
-      adder = 0
+      adder = LARGE_OBJECT_ADDER
       id = val >> 4
     } else {
-      adder = 22
+      adder = SMALL_OBJECT_ADDER
       id = b1 & 0x0f
     }
   }
@@ -744,26 +761,45 @@ export interface ParsedArea {
   columns: Uint8Array[] // one 13-byte MetatileBuffer per column
 }
 
+export interface AreaColumnParserOptions {
+  onCoinBrickParsed?: () => void
+  hidden1UpAvailable?: boolean
+  areaNumber?: number
+  onPiranhaPlantParsed?: (spawn: PiranhaPlantSpawn) => void
+  onCannonParsed?: (spawn: CannonSpawn) => void
+  onJumpspringParsed?: (spawn: JumpspringSpawn) => void
+  onFlagpoleParsed?: (column: number) => void
+  onCastleFlagParsed?: () => void
+  onWhirlpoolParsed?: (bounds: WhirlpoolBounds) => void
+  onFrenzyParsed?: (id: number) => void
+  onScrollLockParsed?: (warpZone: boolean) => void
+}
+
+export interface AreaColumnParser {
+  readonly blockBuffer: BlockBuffer
+  readonly currentColumnPos: number
+  readonly currentPageLoc: number
+  readonly loopCommand: boolean
+  readonly metatileBuffer: Uint8Array
+  readonly hidden1UpAvailable: boolean
+  readonly flagpoleColumn: number | undefined
+  readonly castleFlagColumn: number | undefined
+  readonly backgroundColorCtrl: number
+  readonly bowserPaletteLoaded: boolean
+  clearLoopCommand(): void
+  rewindLoop(areaDataOffset: number): void
+  parseColumn(): void
+  incrementColumn(): void
+}
+
 export function createAreaColumnParser(
   objectData: Uint8Array,
   header: AreaHeader,
   areaType: number,
   worldNumber: number,
   startPage = 0,
-  options: {
-    onCoinBrickParsed?: () => void
-    hidden1UpAvailable?: boolean
-    areaNumber?: number
-    onPiranhaPlantParsed?: (spawn: PiranhaPlantSpawn) => void
-    onCannonParsed?: (spawn: CannonSpawn) => void
-    onJumpspringParsed?: (spawn: JumpspringSpawn) => void
-    onFlagpoleParsed?: (column: number) => void
-    onCastleFlagParsed?: () => void
-    onWhirlpoolParsed?: (bounds: WhirlpoolBounds) => void
-    onFrenzyParsed?: (id: number) => void
-    onScrollLockParsed?: (warpZone: boolean) => void
-  } = {},
-) {
+  options: AreaColumnParserOptions = {},
+): AreaColumnParser {
   const state = new AreaParserState(objectData, header, areaType, worldNumber, options.areaNumber ?? 0)
   state.hidden1UpAvailable = options.hidden1UpAvailable ?? false
   function incrementColumn(): void {

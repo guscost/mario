@@ -9,9 +9,9 @@ const BUBBLE_INACTIVE_Y = 0xf8
 const bubbleRise = [0xff, 0x50]
 const bubbleDelays = [0x40, 0x20]
 
-type BubbleOrigin = Pick<MarioPlayer, 'x' | 'y' | 'facingLeft'>
+export type BubbleOrigin = Pick<MarioPlayer, 'x' | 'y' | 'facingLeft'>
 
-interface BubbleSprite {
+export interface BubbleSprite {
   x: number
   y: number
   oamOffset?: number

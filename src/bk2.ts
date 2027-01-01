@@ -7,18 +7,10 @@
 import {
   A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir,
 } from './constants/gameConstants'
+import { isTruthyMovieHeaderFlag, type Movie, type MovieFrame } from './movieHeaders'
 
-export interface Bk2Frame {
-  buttons: number
-  buttons2: number
-  power: boolean
-  reset: boolean
-}
-
-export interface Bk2Movie {
-  frames: Bk2Frame[]
-  header: Record<string, string>
-}
+export type Bk2Frame = MovieFrame
+export type Bk2Movie = Movie
 
 type KeyAction =
   | { kind: 'power' }
@@ -94,22 +86,11 @@ export function parseBk2Header(text: string): Record<string, string> {
   return header
 }
 
-function isTruthyHeaderFlag(header: Record<string, string>, key: string): boolean {
-  const target = key.toLowerCase()
-  for (const [k, v] of Object.entries(header)) {
-    if (k.toLowerCase() === target) {
-      const normalized = v.trim().toLowerCase()
-      return normalized === 'true' || normalized === '1'
-    }
-  }
-  return false
-}
-
 function assertSupportedBk2Header(header: Record<string, string>): void {
-  if (isTruthyHeaderFlag(header, 'StartsFromSavestate')) {
+  if (isTruthyMovieHeaderFlag(header, 'StartsFromSavestate')) {
     throw new Error('BK2 movies that start from a savestate are not supported.')
   }
-  if (isTruthyHeaderFlag(header, 'StartsFromSaveRam')) {
+  if (isTruthyMovieHeaderFlag(header, 'StartsFromSaveRam')) {
     throw new Error('BK2 movies that start from save RAM are not supported.')
   }
 }

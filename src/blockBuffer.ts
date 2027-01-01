@@ -4,16 +4,20 @@
  * every 32 world columns, including byte-offset wraparound for enemy/fireball
  * terrain probes (`BlockBufferChk_Enemy` / `BlockBufferChk_FBall`).
  */
+import {
+  AXE_METATILE,
+  JUMPSPRING_BOTTOM,
+  JUMPSPRING_TOP,
+  STRUCK_BLOCK_METATILE,
+  VINE_METATILE,
+} from './constants/metatiles'
 import { toBlockBufferMetatile } from './metatileResolver'
+
+export { AXE_METATILE, JUMPSPRING_BOTTOM, JUMPSPRING_TOP, STRUCK_BLOCK_METATILE, VINE_METATILE }
 
 const PAGE_WIDTH = 16
 const PLAYFIELD_ROWS = 13
 const PAGE_SIZE = PAGE_WIDTH * PLAYFIELD_ROWS
-export const STRUCK_BLOCK_METATILE = 0x23
-export const VINE_METATILE = 0x26
-export const AXE_METATILE = 0xc5
-export const JUMPSPRING_TOP = 0x67
-export const JUMPSPRING_BOTTOM = 0x68
 
 export function isJumpspringMetatile(metatile: number): boolean {
   return metatile === JUMPSPRING_TOP || metatile === JUMPSPRING_BOTTOM

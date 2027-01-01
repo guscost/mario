@@ -3,10 +3,10 @@
  * in `docs/SMBDIS_ASM.txt`): alternates column parsing, left/right metatile
  * column VRAM staging, column increments, and packed attribute-table writes.
  */
-import type { createAreaColumnParser } from './areaParser'
+import type { AreaColumnParser } from './areaParser'
 import { resolveMetatileTilePair } from './metatileResolver'
 
-type ColumnParser = Pick<ReturnType<typeof createAreaColumnParser>, 'currentColumnPos' | 'metatileBuffer' | 'parseColumn' | 'incrementColumn'>
+export type ColumnParser = Pick<AreaColumnParser, 'currentColumnPos' | 'metatileBuffer' | 'parseColumn' | 'incrementColumn'>
 
 export class AreaParserTaskHandler {
   private taskNumber = 0

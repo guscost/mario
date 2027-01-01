@@ -102,9 +102,8 @@ export class FireballSystem {
     private readonly enemies?: Pick<EnemySystem, 'hitByFireball'> & Partial<Pick<EnemySystem, 'checkFireballHit'>>,
     initialSlotStates?: readonly FireballSlotState[],
     // Retained for API compatibility; the engine prices `estimateCounts`.
-    private readonly params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+    _params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
   ) {
-    void params
     if (initialSlotStates) {
       for (let i = 0; i < 2; i++) {
         const state = initialSlotStates[i]

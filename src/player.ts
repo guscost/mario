@@ -8,6 +8,18 @@ import type { BlockObjects } from './blockObjects'
 import { Sfx_BigJump, Sfx_Bump, Sfx_EnemyStomp, Sfx_Fireball, Sfx_PipeDown_Injury, Sfx_SmallJump, type SquareOneCue } from './constants/bitmasks'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Up_Dir } from './constants/gameConstants'
 import {
+  FLAGPOLE_BALL_METATILE,
+  FLAGPOLE_SHAFT_METATILE,
+  HIDDEN_1UP_METATILE,
+  HIDDEN_COIN_METATILE,
+  SIDE_PIPE_BOTTOM_METATILE,
+  SIDE_PIPE_TOP_METATILE,
+  WARP_PIPE_TOP_LEFT,
+  WARP_PIPE_TOP_RIGHT,
+  WATER_PIPE_BOTTOM_METATILE,
+  WATER_PIPE_TOP_METATILE,
+} from './constants/metatiles'
+import {
   Climb_Y_MForceData, Climb_Y_SpeedData,
   FallMForceData, FrictionData, InitMForceData, JumpMForceData, MaxLeftXSpdData, MaxRightXSpdData, PlayerYSpdData,
 } from './constants/physics'
@@ -15,7 +27,7 @@ import { isCoinMetatile } from './metatileResolver'
 import { imposeGravity, moveObjectHorizontally, moveObjectVertically, signedByte } from './objectMotion'
 
 export const PlayerState = { Grounded: 0, Jumping: 1, Falling: 2, Climbing: 3 } as const
-type PlayerState = (typeof PlayerState)[keyof typeof PlayerState]
+export type PlayerState = (typeof PlayerState)[keyof typeof PlayerState]
 
 export const SMALL_PLAYER_SPRITE_Y_OFFSET = 16
 
@@ -41,10 +53,12 @@ export function loadPlayerTablesData(prgRom: Uint8Array): void {
 const jumpspringFrames = [1, 2, 1, 0] as const
 export type PlayerPose = typeof WALK_POSES[number] | 'standing' | 'jump' | 'skid' | 'climb1' | 'climb2' | 'climbOverflow'
 export type PlayerForm = 'small' | 'big' | 'fire'
+export type SizePose = 'small' | 'intermediate' | 'big'
+export type ShrinkSwimPose = 'small' | 'big'
 export type SidePipeMotion = 'approach' | 'entering' | 'exiting'
 const GROWTH_POSES = ['small', 'intermediate', 'small', 'intermediate', 'small', 'intermediate', 'big', 'small', 'intermediate', 'big'] as const
 
-type BlockInteractions = Pick<BlockObjects, 'tryHit' | 'tryCollectCoin'>
+export type BlockInteractions = Pick<BlockObjects, 'tryHit' | 'tryCollectCoin'>
 
 export interface CollisionBox {
   left: number
@@ -75,7 +89,7 @@ export function playerInVerticalContactRange(y: number): boolean {
 function blocksMovement(metatile: number): boolean {
   return metatile !== 0
     && !isClimbableMetatile(metatile)
-    && metatile !== 0x5f && metatile !== 0x60 // hidden blocks
+    && metatile !== HIDDEN_COIN_METATILE && metatile !== HIDDEN_1UP_METATILE
     && !isCoinMetatile(metatile)
 }
 
@@ -369,7 +383,7 @@ export class MarioPlayer {
     return nextTimer >= 0xf0 || nextTimer === 0xc8
   }
 
-  get shrinkSwimPose(): 'small' | 'big' | undefined {
+  get shrinkSwimPose(): ShrinkSwimPose | undefined {
     return this.shrinkPose
   }
 
@@ -385,7 +399,7 @@ export class MarioPlayer {
     return this.underwater && (this.y < 0 || this.y >= 0xd0) ? 0 : buttons
   }
 
-  get sizePose(): 'small' | 'intermediate' | 'big' {
+  get sizePose(): SizePose {
     if (this.growthResetDraw) return GROWTH_POSES[0]
     return this.growthFrame === undefined ? (this.big ? 'big' : 'small') : GROWTH_POSES[this.growthFrame]
   }
@@ -892,7 +906,7 @@ export class MarioPlayer {
         this.y &= 0xf0
         this.ySpeed = this.yMoveForce = 0
         this.stompChain = 0
-        this.verticalPipeContact = down && left === 0x10 && blocks.getMetatile(rightColumn, footRow) === 0x11
+        this.verticalPipeContact = down && left === WARP_PIPE_TOP_LEFT && blocks.getMetatile(rightColumn, footRow) === WARP_PIPE_TOP_RIGHT
       }
       this.state = PlayerState.Grounded
     }
@@ -913,16 +927,20 @@ export class MarioPlayer {
     const column = (this.x + xOffset) >> 4
     const row = (y - 0x20) >> 4
     const metatile = blocks.getMetatile(column, row)
-    if (upper && (metatile === 0x1c || metatile === 0x6b || isClimbableMetatile(metatile))) return false
+    if (upper && (metatile === SIDE_PIPE_TOP_METATILE || metatile === WATER_PIPE_TOP_METATILE || isClimbableMetatile(metatile))) return false
     if (isClimbableMetatile(metatile)) {
       const offset = this.x & 0x0f
       if (offset >= 6 && offset < 10) {
-        if (metatile === 0x24 || metatile === 0x25) this.flagpoleContact = column
+        if (metatile === FLAGPOLE_BALL_METATILE || metatile === FLAGPOLE_SHAFT_METATILE) this.flagpoleContact = column
         else this.grabClimbable(column, screenLeftX, metatile)
       }
     } else if (isCoinMetatile(metatile)) {
       blockObjects?.tryCollectCoin(column, row)
-    } else if (this.state === PlayerState.Grounded && this.facingDirection === Right_Dir && (metatile === 0x1f || metatile === 0x6c)) {
+    } else if (
+      this.state === PlayerState.Grounded
+      && this.facingDirection === Right_Dir
+      && (metatile === SIDE_PIPE_BOTTOM_METATILE || metatile === WATER_PIPE_BOTTOM_METATILE)
+    ) {
       this.sidePipeContact = true
     } else if (blocksMovement(metatile) && !(this.jumpspring && isJumpspringMetatile(metatile))) {
       this.impedeMovement(direction)
@@ -999,7 +1017,7 @@ export class MarioPlayer {
     if (metatile === 0 || this.ySpeed >= 0 || (this.y & 0x0f) < 4) return false
 
     if (metatile === STRUCK_BLOCK_METATILE || metatile >= SolidMTileUpperExt[metatile >> 6]) {
-      if (metatile !== 0x26) this.squareOneCue = Sfx_Bump
+      if (metatile !== VINE_METATILE) this.squareOneCue = Sfx_Bump
       this.ySpeed = 1
     } else if (this.underwater) {
       this.ySpeed = 1
