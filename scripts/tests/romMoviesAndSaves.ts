@@ -580,30 +580,27 @@ test('MoviePlayer replays lag-heavy smb1 playaround2.fm2 and 4-2 playaround.fm2 
 })
 
 test('the early 1-2 warp pipe enters Minus World and its water exit loops without resetting the clock', async () => {
-  const file = '4-2 playaround.fm2'
+  const file = 'Super Mario Bros. Minus World.fm2'
   const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))
   const movie = new MoviePlayer(await parseMovieFile(bytes, file))
   const game = new WorldOneGame(resolveAreaData(0, 0))
   game.preparePowerOnTitle()
   const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
-  while (movie.frameIndex < 3654) movie.step(game, audio)
+  while (!movie.finished) movie.step(game, audio)
   const step = (buttons: number, count: number) => {
     for (let i = 0; i < count; i++) game.stepWithAudio(buttons, audio)
   }
-  step(Left_Dir | B_Button, 16)
-  step(Right_Dir, 13)
-  step(Down_Dir, 55)
   const water = game.attempt
   assert.deepEqual([game.worldNumber, game.levelNumber, water.area.areaPointer], [MinusWorld, 0, 0x01])
   assert.deepEqual(water.area, resolveAreaData(1, 2))
+  assert.equal(game.screen, 'playing')
+  assert.equal(water.entranceActive, false)
   const hud = new Nametable()
   renderLifeScreen(hud, game.lives, false, game.levelNumber, game.worldNumber)
   assert.deepEqual([17, 18, 19].map(x => hud.getTile(x, 10)), [0x100 + SPACE_TILE, 0x100 + DASH_TILE, 0x101])
   renderStatusBar(hud, game.displayHud)
   assert.deepEqual([19, 20, 21].map(x => hud.getTile(x, 3)), [0x100 + SPACE_TILE, 0x100 + DASH_TILE, 0x101])
 
-  for (let i = 0; i < 320 && (game.screen !== 'playing' || water.entranceActive); i++) step(0, 1)
-  assert.equal(water.entranceActive, false)
   const parser = water['parser']
   const stream = water['columnStream']
   for (let i = 0; i < 128 && parser.currentPageLoc * 16 + parser.currentColumnPos < 194; i++) {
