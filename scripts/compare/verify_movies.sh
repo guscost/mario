@@ -7,6 +7,7 @@ import { MoviePlayer, parseMovieFile } from "./src/movie"
 import { WorldOneGame } from "./src/worldOneGame"
 import { GameAudio } from "./src/gameAudio"
 import { areaMusicTracks, eventMusicTracks } from "./src/constants/musicData"
+import { MinusWorld } from "./src/constants/gameConstants"
 
 loadRomData(new Uint8Array(fs.readFileSync("www/smb.nes")))
 
@@ -28,7 +29,8 @@ async function main() {
           axe84 = player.frameIndex
         }
       }
-      console.log(`${file}: frames=${movie.frames.length} boot=${player.resolvedBootFrames} lag=${lag} screen=${game.screen} world=${game.worldNumber+1}-${game.levelNumber+1} castleEnd=${game.attempt.castleEndTask ?? "-"} axe84=${axe84} pos=(${game.attempt.player.x},${game.attempt.player.y}) lives=${game.lives} score=${game.score}`)
+      const world = game.worldNumber === MinusWorld ? "" : game.worldNumber + 1
+      console.log(`${file}: frames=${movie.frames.length} boot=${player.resolvedBootFrames} lag=${lag} screen=${game.screen} world=${world}-${game.levelNumber+1} castleEnd=${game.attempt.castleEndTask ?? "-"} axe84=${axe84} pos=(${game.attempt.player.x},${game.attempt.player.y}) lives=${game.lives} score=${game.score}`)
     } catch (err) {
       console.log(`${file}: REJECTED -> ${(err as Error).message}`)
     }

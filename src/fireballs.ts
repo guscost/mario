@@ -94,7 +94,7 @@ export class FireballSystem {
   private readonly visible: FireballSprite[] = []
   private _spriteScrollX = 0
   private _estimateCounts: FireballEstimateCounts = emptyFireballCounts()
-  private nextSlot = 0
+  private counter = 0
   private previousBHeld = false
 
   constructor(
@@ -122,6 +122,14 @@ export class FireballSystem {
       yPositionFraction: s.yPositionFraction,
       yMoveForce: s.yMoveForce,
     }))
+  }
+
+  get counterByte(): number {
+    return this.counter
+  }
+
+  clearCounter(): void {
+    this.counter = 0
   }
 
   get sprites(): readonly FireballSprite[] {
@@ -165,14 +173,15 @@ export class FireballSystem {
       return
     }
 
-    const slot = this.slots[this.nextSlot]
+    const nextSlot = this.counter & 1
+    const slot = this.slots[nextSlot]
     let spawnedSlot = -1
     if (bPressed && !player.isFrozen && !player.isCrouching
       && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 0x100 && slot.state === 0) {
-      spawnedSlot = this.nextSlot
+      spawnedSlot = nextSlot
       slot.launch(player)
       player.startFireballThrow()
-      this.nextSlot ^= 1
+      this.counter = (this.counter + 1) & 0xff
       counts.spawned++
     }
 

@@ -768,6 +768,11 @@ export class EnemySystem {
     return this.queuedAreaFrenzy ?? 0
   }
 
+  get duplicateSlotByte(): number {
+    const latest = this.latestLinkedEnemy
+    return (latest instanceof BowserEnemy ? latest.rearSlot : latest?.duplicateSlot) ?? 0
+  }
+
   queueAreaFrenzy(id: number): void {
     // AreaFrenzy compares ID bytes in ordinary slots, not active flags.
     for (let slot = ORDINARY_ENEMY_SLOTS - 1; slot >= 0; slot--) {

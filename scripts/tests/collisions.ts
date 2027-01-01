@@ -1371,6 +1371,46 @@ test('wrapped star probes see the hard-mode flag, frenzy queue, and coin-brick f
   }
 })
 
+test('a mushroom clears the fireball counter when a wrapped probe sees the struck-block byte', () => {
+  const area = resolveAreaData(0, 0)
+  const attempt = new AreaAttempt(area, 0, false, 0, 0, createRandomRegister(), { form: 'fire' })
+  const { fireballs, player, blockObjects } = attempt
+  for (let i = 0; i < STRUCK_BLOCK_METATILE; i++) {
+    fireballs.step(i * 2, 100, B_Button, player)
+    assert.equal(fireballs.estimateCounts.spawned, 1)
+    fireballs.step(i * 2 + 1, 100, 0, player)
+  }
+  const slot = blockObjects.powerUp
+  slot.spawn(472, 14, 'mushroom')
+  const mushroom = slot['item']
+  assert.ok(mushroom)
+  Object.assign(mushroom, { x: 472, y: 6, state: 0x80, xSpeed: 0 })
+  slot.step(2, 256, false, player.x)
+  assert.deepEqual([mushroom.y, mushroom.ySpeed, mushroom.state], [4, -3, 0x82])
+  assert.equal(attempt['parser'].blockBuffer.readProbeByteAtPixel(480, 0x10), 0)
+
+  fireballs.step(72, 0, B_Button, player)
+  assert.equal(fireballs['slots'][0].state, 1, 'clearing the byte selects the first shot slot again')
+})
+
+test('a wrapped Star probe bounces on the last duplicate slot once a linked enemy reserves it', () => {
+  const area = { ...resolveAreaData(0, 0), enemyData: Uint8Array.of(0x48, 0xad, 0xff) }
+  const attempt = new AreaAttempt(area, 0, false, 0, 0, createRandomRegister())
+  const slot = attempt.blockObjects.powerUp
+  slot.spawn(488, 14, 'star')
+  const star = slot['item']
+  assert.ok(star)
+  const drop = () => {
+    Object.assign(star, { x: 488, y: 6, state: 0x80, xSpeed: 0, ySpeed: 1, yMoveForce: 0, yPositionFraction: 0 })
+    slot.step(2, 256, false)
+    return star.ySpeed
+  }
+  assert.equal(drop(), 1)
+  attempt.enemies.step(50, 0)
+  assert.ok(attempt.enemies.bowser)
+  assert.equal(drop(), -3)
+})
+
 test('a released star checks its leading side even when its floor probe is gated off', () => {
   for (const [x, y, speed, wallColumn, wallRow, reverses] of [
     [96, 0xc2, 16, 7, 11, true],
@@ -3357,7 +3397,7 @@ test('pressing B on the selected fireball slot expiration tick requires another 
     const blocks = flatGround()
     const player = makeFireMario(blocks, 64)
     const shots = new FireballSystem(blocks)
-    shots['nextSlot'] = selected
+    shots['counter'] = selected
     blocks.setMetatile(7, 6, 0x54)
     Object.assign(shots['slots'][selected], { state: 1, x: 104, y: 121, xSpeed: 0x40, ySpeed: -1 })
     shots.step(1, 0, 0, player)
@@ -3799,7 +3839,7 @@ test('fireball slot zero gets first contact with a shared target before slot one
     enemies.step(50, 0)
     enemies.step(100, 0)
     const shots = new FireballSystem(blocks, enemies)
-    shots['nextSlot'] = 1
+    shots['counter'] = 1
     const [first, second] = shots['slots']
     Object.assign(first, { state: 1, x: 320, y: 190, xSpeed: -0x40 })
     Object.assign(second, { state: 1, x: 324, y: 190, xSpeed: 0x40 })

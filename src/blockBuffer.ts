@@ -36,6 +36,7 @@ export class BlockBuffer {
   constructor(
     private readonly parserBytes?: Uint8Array,
     private readonly readProbeSpillByte?: (address: number) => number | undefined,
+    private readonly clearProbeSpillByte?: (address: number) => boolean,
   ) {}
 
   writeColumn(column: number, metatiles: Uint8Array): void {
@@ -72,10 +73,13 @@ export class BlockBuffer {
       return
     }
     const parserIndex = address - this.metatiles.length
-    if (!this.parserBytes || parserIndex >= this.parserBytes.length) {
+    if (this.parserBytes && parserIndex < this.parserBytes.length) {
+      this.parserBytes[parserIndex] = 0
+      return
+    }
+    if (!this.clearProbeSpillByte?.(BLOCK_BUFFER_BASE + address)) {
       throw new RangeError('Probe address outside the block buffer')
     }
-    this.parserBytes[parserIndex] = 0
   }
 
   private probeAddress(worldX: number, screenY: number): number {

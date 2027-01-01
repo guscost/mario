@@ -579,6 +579,27 @@ test('MoviePlayer replays lag-heavy smb1 playaround2.fm2 and 4-2 playaround.fm2 
   )
 })
 
+test('the 1-1 moonwalk movie keeps the camera scrolling after both directions are released', async () => {
+  const file = 'Super Mario Bros. Moonwalk.fm2'
+  const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))
+  const movie = new MoviePlayer(await parseMovieFile(bytes, file))
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.preparePowerOnTitle()
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (movie.frameIndex < 400) movie.step(game, audio)
+  const { attempt } = game
+  const { x } = attempt.player
+  const scroll = attempt.scrollX
+  while (!movie.finished) {
+    const result = movie.step(game, audio)
+    assert.equal(result?.frame.buttons, 0)
+    assert.ok(result?.ranNmi)
+    const odd = (movie.frameIndex & 1) !== 0
+    assert.deepEqual([attempt.player.x, attempt.player.xSpeed], [x - Number(odd), odd ? -1 : 1])
+  }
+  assert.ok(attempt.scrollX > scroll)
+})
+
 test('the early 1-2 warp pipe enters Minus World and its water exit loops without resetting the clock', async () => {
   const file = 'Super Mario Bros. Minus World.fm2'
   const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))

@@ -157,9 +157,10 @@
     return (column >> 4 & 1) * PAGE_SIZE + (column & 15);
   }
   var BlockBuffer = class {
-    constructor(parserBytes, readProbeSpillByte) {
+    constructor(parserBytes, readProbeSpillByte, clearProbeSpillByte) {
       this.parserBytes = parserBytes;
       this.readProbeSpillByte = readProbeSpillByte;
+      this.clearProbeSpillByte = clearProbeSpillByte;
       this.metatiles = new Uint8Array(2 * PAGE_SIZE);
     }
     writeColumn(column, metatiles) {
@@ -190,10 +191,13 @@
         return;
       }
       const parserIndex = address - this.metatiles.length;
-      if (!this.parserBytes || parserIndex >= this.parserBytes.length) {
+      if (this.parserBytes && parserIndex < this.parserBytes.length) {
+        this.parserBytes[parserIndex] = 0;
+        return;
+      }
+      if (!this.clearProbeSpillByte?.(BLOCK_BUFFER_BASE + address)) {
         throw new RangeError("Probe address outside the block buffer");
       }
-      this.parserBytes[parserIndex] = 0;
     }
     probeAddress(worldX, screenY) {
       const yOffset = (screenY & 240) - 32 & 255;
@@ -894,7 +898,7 @@
     state.onWhirlpoolParsed = options.onWhirlpoolParsed;
     state.onFrenzyParsed = options.onFrenzyParsed;
     state.onScrollLockParsed = options.onScrollLockParsed;
-    const blockBuffer = new BlockBuffer(state.collisionProbeTail, options.readProbeSpillByte);
+    const blockBuffer = new BlockBuffer(state.collisionProbeTail, options.readProbeSpillByte, options.clearProbeSpillByte);
     return {
       blockBuffer,
       get currentColumnPos() {
@@ -8168,6 +8172,10 @@
     get areaFrenzyQueueByte() {
       return this.queuedAreaFrenzy ?? 0;
     }
+    get duplicateSlotByte() {
+      const latest = this.latestLinkedEnemy;
+      return (latest instanceof BowserEnemy ? latest.rearSlot : latest?.duplicateSlot) ?? 0;
+    }
     queueAreaFrenzy(id) {
       for (let slot = ORDINARY_ENEMY_SLOTS - 1; slot >= 0; slot--) {
         if (this.frenzyIdAtSlot(slot) === id) {
@@ -11707,7 +11715,7 @@
       this.visible = [];
       this._spriteScrollX = 0;
       this._estimateCounts = emptyFireballCounts();
-      this.nextSlot = 0;
+      this.counter = 0;
       this.previousBHeld = false;
       if (initialSlotStates) {
         for (let i = 0; i < 2; i++) {
@@ -11726,6 +11734,12 @@
         yPositionFraction: s.yPositionFraction,
         yMoveForce: s.yMoveForce
       }));
+    }
+    get counterByte() {
+      return this.counter;
+    }
+    clearCounter() {
+      this.counter = 0;
     }
     get sprites() {
       return this.visible;
@@ -11758,13 +11772,14 @@
         counts.nonFiery = true;
         return;
       }
-      const slot = this.slots[this.nextSlot];
+      const nextSlot = this.counter & 1;
+      const slot = this.slots[nextSlot];
       let spawnedSlot = -1;
       if (bPressed && !player.isFrozen && !player.isCrouching && player.state !== PlayerState.Climbing && player.y >= 0 && player.y < 256 && slot.state === 0) {
-        spawnedSlot = this.nextSlot;
+        spawnedSlot = nextSlot;
         slot.launch(player);
         player.startFireballThrow();
-        this.nextSlot ^= 1;
+        this.counter = this.counter + 1 & 255;
         counts.spawned++;
       }
       const evenFrame = (frame & 1) === 0;
@@ -12129,7 +12144,16 @@
               return Number(this.secondaryHardMode);
             case 1741:
               return this.enemies.areaFrenzyQueueByte;
+            case 1742:
+              return this.fireballs.counterByte;
+            case 1743:
+              return this.enemies.duplicateSlotByte;
           }
+        },
+        clearProbeSpillByte: (address) => {
+          if (address !== 1742) return false;
+          this.fireballs.clearCounter();
+          return true;
         },
         onCoinBrickParsed: () => this.blockObjects.resetBrickCoinTimerFlag(),
         onPiranhaPlantParsed: (spawn) => this.enemies.spawnPiranhaPlant(spawn),

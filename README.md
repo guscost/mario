@@ -371,11 +371,13 @@ flowchart LR
 
 This port reimplements the game engine rather than running the original program on an emulated 6502. Glitches that follow from the modeled collision, scrolling, and object rules can still work. The port reproduces specific memory quirks, but it does not emulate a general NES address space: out-of-range lookups see neighboring bytes only where that behavior is explicitly modeled.
 
-**Collision probe spillover:** Byte-offset probes can cross the two collision banks into the live level parser's column index and raw metatile staging buffer. The port also exposes the nearby coin-brick timer flag, secondary hard-mode flag, and enemy frenzy queue at their NES addresses. Staged checks reproduce a bottom-edge fireball bounce and changes to a Star's movement when these bytes look like solid tiles. Other addresses beyond the banks are not modeled.
+**Collision probe spillover:** Byte-offset probes can cross the two collision banks into the live level parser's column index and raw metatile staging buffer. The port also maps the nearby coin-brick timer flag, secondary hard-mode flag, enemy frenzy queue, fireball launch counter, and last duplicate-enemy slot at their NES addresses. Staged checks reproduce projectiles and Stars bouncing on those bytes. When a mushroom reads a fireball counter of `$23`, it treats it as a struck block and clears the counter, changing which slot the next shot uses. Other addresses beyond the banks are not modeled.
 
 **Verified in the port:** The bundled [warped TAS](./movies/SMB1-45403-updated.fm2) wall-jumps in World 8-2, clips into the flagpole base in World 1-1 to finish without lowering the flag, and uses the 4-2 wrong warp: a pipe takes Mario to the vine's Warp Zone because scrolling hasn't replaced the vine's destination yet.
 
 **4-2 vine teleport:** A staged check in the real level confirmed that grabbing the leftover vine collision tile at the extreme left can put Mario at the right edge. This comes from the [vine snap's 8-bit position and page adjustment](./src/player.ts#L586), not from a read outside the collision buffer. Moving the camera even one pixel can leave Mario offscreen instead.
+
+**Left + Right moonwalk:** The [World 1-1 moonwalk movie](./movies/Super%20Mario%20Bros.%20Moonwalk.fm2) shows Mario oscillating between adjacent pixels after both directions are released. The small rightward bumps can still scroll the camera. The movie relies on simultaneous Left + Right input and plays in the port and Mesen.
 
 **World 1-2 wall clip and Minus World:** The bundled [Minus World movie](./movies/Super%20Mario%20Bros.%20Minus%20World.fm2) branches from flamexx's [4-2 playaround](./movies/4-2%20playaround.fm2). It clips through the wall in 1-2 and takes the leftmost pipe before the Warp Zone sign appears, ending in playable [Minus World](https://tasvideos.org/GameResources/NES/SuperMarioBros#MinusWorldSmb1). The underwater exit loops back into `-1` without resetting the clock. The early middle pipe still takes Mario to World 5-1.
 
@@ -411,6 +413,13 @@ npx tsx scripts/tests/romMoviesAndSaves.ts
 
 ```bash
 bash scripts/compare/verify_movies.sh
+```
+
+With `mesen-agent` installed, replay the Minus World movie from the repository root and check the world and level bytes for `2300`. The Lua replay helper accepts a text FM2 with one controller and no reset or power commands. To replay the moonwalk instead, set `MESEN_FM2='movies/Super Mario Bros. Moonwalk.fm2'` and use `--frames 431`.
+
+```bash
+mesen-agent www/smb.nes --lua scripts/compare/verify_minus_world.lua --lua-allow-io \
+  --frames 4038 --timeout 105 --read-memory cpu:0x075f:2
 ```
 
 ### Reference Comparison & NMI Estimator Scripts

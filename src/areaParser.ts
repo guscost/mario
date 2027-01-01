@@ -764,6 +764,7 @@ export interface ParsedArea {
 
 export interface AreaColumnParserOptions {
   readProbeSpillByte?: (address: number) => number | undefined
+  clearProbeSpillByte?: (address: number) => boolean
   onCoinBrickParsed?: () => void
   hidden1UpAvailable?: boolean
   areaNumber?: number
@@ -828,7 +829,7 @@ export function createAreaColumnParser(
   state.onFrenzyParsed = options.onFrenzyParsed
   state.onScrollLockParsed = options.onScrollLockParsed
 
-  const blockBuffer = new BlockBuffer(state.collisionProbeTail, options.readProbeSpillByte)
+  const blockBuffer = new BlockBuffer(state.collisionProbeTail, options.readProbeSpillByte, options.clearProbeSpillByte)
   return {
     blockBuffer,
     get currentColumnPos() {

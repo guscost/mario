@@ -438,7 +438,7 @@ test('a pipe handoff clears both fireball slots and samples held B only after co
     const carriedTime = outside.time
     assert.ok(carriedTime !== undefined)
 
-    outside.fireballs['nextSlot'] = 1
+    outside.fireballs['counter'] = 1
     for (const [index, shot] of outside.fireballs['slots'].entries()) {
       Object.assign(shot, { state: index === 0 ? 1 : 0x80, xPositionFraction: 0xc0,
         yPositionFraction: 0xa0, yMoveForce: 0xa0, bouncing: true })
