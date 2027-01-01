@@ -1739,9 +1739,10 @@ test('a flying Cheep Cheep uses its pre-move box and falls inverted when hit by 
   assert.equal(enemies.hitByFireball(235, 171, 103, 180), false)
   assert.equal(enemies.hitByFireball(235, 172, 103, 180), true)
   const [fish] = enemies.flyingCheepCheeps
-  assert.deepEqual([fish.x, fish.y, fish.ySpeed, enemies.score], [236, 160, -3, 0])
+  assert.deepEqual([fish.x, fish.y, fish.xSpeed, fish.ySpeed, enemies.score], [236, 160, 0x10, -3, 0])
   enemies.step(103, 0)
-  assert.deepEqual(enemies.sprites[0], { x: 133, y: 168, flipH: true, flipV: true, fishFrame: 0 })
+  // SetStun updates Enemy_MovingDir from PlayerEnemyDiff (236 >= 180 -> Right_Dir, flipH: false).
+  assert.deepEqual(enemies.sprites[0], { x: 133, y: 168, flipH: false, flipV: true, fishFrame: 0 })
   assert.deepEqual(enemies.scorePopups, [{ x: 133, y: 151, scoreCode: 2 }])
   assert.equal(fish.x, 236)
   assert.equal(enemies.hitByFireball(235, 172, 103, 180), false)
