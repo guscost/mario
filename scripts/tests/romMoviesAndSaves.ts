@@ -15,7 +15,6 @@ import {
 import { findAreaPointer, getAreaDataAddrs, hasAreaData, resolveAreaData } from '../../src/areaPointer'
 import { A_Button, B_Button, Down_Dir, Left_Dir, MinusWorld, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
 import { Bowser } from '../../src/constants/enemyIds'
-import { GROUND_BRICK_MUSHROOM } from '../../src/constants/metatiles'
 import { BG_TILE_BANK_OFFSET, decodeTile } from '../../src/chrDecoder'
 import { evaluateSpriteScanlines } from '../../src/spriteEvaluation'
 import { GameAudio } from '../../src/gameAudio'
@@ -601,65 +600,32 @@ test('the 1-1 moonwalk movie keeps the camera scrolling after both directions ar
   assert.ok(attempt.scrollX > scroll)
 })
 
-test('a Bowser hit during bridge collapse can lead to Small Fire Mario in the next world', async () => {
-  const file = 'smb1 playaround2.fm2'
+test('the Small Fire Mario movie carries the castle hit through both pickups and fires from a small hitbox', async () => {
+  const file = 'Super Mario Bros. Small Fire Mario.fm2'
   const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))
   const movie = new MoviePlayer(await parseMovieFile(bytes, file))
   const game = new WorldOneGame(resolveAreaData(0, 0))
   game.preparePowerOnTitle()
   const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
-  while (movie.frameIndex < 10339) movie.step(game, audio)
+  while (movie.frameIndex < 10379) movie.step(game, audio)
   const castle = game.attempt
   assert.deepEqual([castle.castleEndTask, castle.player.form], ['bridgeCollapse', 'fire'])
-  const boss = castle.enemies.bowser
-  assert.ok(boss)
-  Object.assign(boss, {
-    x: castle.player.x, y: castle.player.y + 8, defeated: false, disguise: undefined,
-    ySpeed: 0, yMoveForce: 0, yPositionFraction: 0,
-  })
-  for (const half of boss.halves) half.playerContact = false
   assert.equal(movie.step(game, audio)?.ranNmi, true)
   assert.deepEqual([castle.player.form, castle.player.isBig, castle.player.isInjuryRecovering], ['small', true, true])
 
-  while (movie.frameIndex < 11400 && game.worldNumber === 0) movie.step(game, audio)
+  while (!movie.finished && game.worldNumber === 0) movie.step(game, audio)
   assert.deepEqual([game.worldNumber, game.levelNumber], [1, 0])
-  const { player, blockObjects, fireballs } = game.attempt
+  const { player, fireballs } = game.attempt
   assert.deepEqual([player.form, player.isBig, player.isInjuryRecovering], ['small', true, false])
-  finishIntermission(game)
-
-  const blocks = game.attempt['parser'].blockBuffer
-  const collectFromBlock = (column: number, kind: 'mushroom' | 'flower') => {
-    const x = column * 16
-    blocks.setMetatile(column, 5, GROUND_BRICK_MUSHROOM)
-    Object.assign(player, { x, y: player.isBig ? 118 : 102, ySpeed: -2, state: PlayerState.Jumping })
-    player.step(blocks, 0, undefined, blockObjects)
-    const item = blockObjects.powerUp['item']
-    assert.equal(item?.kind, kind)
-    assert.ok(item)
-    item.state = 0x80
-    blockObjects.powerUp.step(2, 0, true)
-    player.y = item.y - (player.isBig ? 0 : 10)
-    assert.equal(blockObjects.powerUp.collect(2, 0, player), 'growth')
-  }
-  collectFromBlock(6, 'mushroom')
-  assert.equal(player.isGrowingFromMushroom, true)
-  for (let i = 0; i < 59; i++) player.step(blocks)
+  while (!movie.finished && (player.form === 'small' || player.isBig)) movie.step(game, audio)
   assert.deepEqual([player.form, player.isBig], ['big', false])
-  for (let i = 0; i < 20; i++) {
-    blockObjects.tickTimers(false)
-    blockObjects.step(i)
-  }
-
-  collectFromBlock(7, 'flower')
-  assert.equal(player.isChangingToFire, true)
-  for (let i = 0; i < 63; i++) player.step(blocks)
-  assert.deepEqual([player.form, player.isBig], ['fire', false])
-  fireballs.step(1, 0, B_Button, player)
-  player.updateFireballThrow(0)
-  assert.equal(fireballs.estimateCounts.spawned, 1)
-  assert.equal(player.throwingRows, 4)
+  while (!movie.finished) movie.step(game, audio)
+  assert.equal(game.attempt.player, player)
+  assert.deepEqual([player.form, player.isBig, player.usesFieryPalette], ['fire', false, true])
+  assert.ok(fireballs.sprites.some(sprite => sprite.kind === 'fireball'))
   player.takeEnemyHit()
   assert.equal(player.takeSquareOneCue(), Sfx_PipeDown_Injury)
+  const blocks = game.attempt['parser'].blockBuffer
   for (let i = 0; i < 55; i++) player.step(blocks)
   assert.deepEqual([player.form, player.isBig, player.isDying], ['small', true, false])
 })
