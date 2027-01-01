@@ -109,6 +109,23 @@ export const NES_PALETTE_RGB: readonly (readonly [number, number, number])[] = n
 /** Also map canvas rgb strings for every NES palette index (0-63). */
 export const NES_PALETTE_STRING: readonly string[] = NES_PALETTE_RGB.map(([r,g,b]) => `rgb(${r},${g},${b})`)
 
+const IS_LITTLE_ENDIAN = (() => {
+  const probe = new Uint16Array([0x00ff])
+  return new Uint8Array(probe.buffer)[0] === 0xff
+})()
+
+/** Precomputed 32-bit opaque RGBA words for direct Uint32Array ImageData writes. */
+export const NES_PALETTE_RGBA32: Uint32Array = (() => {
+  const out = new Uint32Array(NES_PALETTE_RGB.length)
+  for (let i = 0; i < NES_PALETTE_RGB.length; i++) {
+    const [r, g, b] = NES_PALETTE_RGB[i]
+    out[i] = IS_LITTLE_ENDIAN
+      ? ((0xff << 24) | (b << 16) | (g << 8) | r) >>> 0
+      : ((r << 24) | (g << 16) | (b << 8) | 0xff) >>> 0
+  }
+  return out
+})()
+
 /** Converts an NES palette index (0-63) into an [r, g, b] triple. */
 export function paletteColorToRGB(colorIndex: number): [number, number, number] {
   return [...NES_PALETTE_RGB[colorIndex]]

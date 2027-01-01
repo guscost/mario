@@ -64,34 +64,52 @@
   var TILE_SIZE_BYTES = 16;
   var TILE_W = 8;
   var TILE_H = 8;
+  var TILE_PIXELS = TILE_W * TILE_H;
+  var CHR_TILE_COUNT = 512;
   var BG_TILE_BANK_OFFSET = 256;
-  var tileCache = /* @__PURE__ */ new Map();
+  var decodedChrPixels = new Uint8Array(CHR_TILE_COUNT * TILE_PIXELS);
+  var decodedTileBlank = new Uint8Array(CHR_TILE_COUNT);
+  var tileViews = Array.from(
+    { length: CHR_TILE_COUNT },
+    (_, index) => decodedChrPixels.subarray(index * TILE_PIXELS, (index + 1) * TILE_PIXELS)
+  );
+  var emptyTile = new Uint8Array(TILE_PIXELS);
   var cachedRevision = -1;
-  function decodeTile(tileIndex) {
+  function syncDecodedChr() {
     if (!isChrLoaded()) {
       throw new Error("CHR-ROM has not been loaded yet");
     }
     const revision = getChrRevision();
-    if (cachedRevision !== revision) {
-      tileCache.clear();
-      cachedRevision = revision;
-    }
-    const cached = tileCache.get(tileIndex);
-    if (cached) return cached;
-    const pixels = new Uint8Array(TILE_W * TILE_H);
-    const base = tileIndex * TILE_SIZE_BYTES;
-    for (let row = 0; row < TILE_H; row++) {
-      const plane0 = chrBytes[base + row];
-      const plane1 = chrBytes[base + TILE_H + row];
-      for (let x = 0; x < TILE_W; x++) {
-        const bit = 7 - x;
-        const lo = plane0 >> bit & 1;
-        const hi = plane1 >> bit & 1;
-        pixels[row * TILE_W + x] = lo | hi << 1;
+    if (cachedRevision === revision) return;
+    for (let tileIndex = 0; tileIndex < CHR_TILE_COUNT; tileIndex++) {
+      const base = tileIndex * TILE_SIZE_BYTES;
+      const dstBase = tileIndex * TILE_PIXELS;
+      let nonZero = 0;
+      for (let row = 0; row < TILE_H; row++) {
+        const plane0 = chrBytes[base + row];
+        const plane1 = chrBytes[base + TILE_H + row];
+        nonZero |= plane0 | plane1;
+        const rowBase = dstBase + (row << 3);
+        decodedChrPixels[rowBase] = plane0 >> 7 & 1 | (plane1 >> 7 & 1) << 1;
+        decodedChrPixels[rowBase + 1] = plane0 >> 6 & 1 | (plane1 >> 6 & 1) << 1;
+        decodedChrPixels[rowBase + 2] = plane0 >> 5 & 1 | (plane1 >> 5 & 1) << 1;
+        decodedChrPixels[rowBase + 3] = plane0 >> 4 & 1 | (plane1 >> 4 & 1) << 1;
+        decodedChrPixels[rowBase + 4] = plane0 >> 3 & 1 | (plane1 >> 3 & 1) << 1;
+        decodedChrPixels[rowBase + 5] = plane0 >> 2 & 1 | (plane1 >> 2 & 1) << 1;
+        decodedChrPixels[rowBase + 6] = plane0 >> 1 & 1 | (plane1 >> 1 & 1) << 1;
+        decodedChrPixels[rowBase + 7] = plane0 & 1 | (plane1 & 1) << 1;
       }
+      decodedTileBlank[tileIndex] = nonZero === 0 ? 1 : 0;
     }
-    tileCache.set(tileIndex, pixels);
-    return pixels;
+    cachedRevision = revision;
+  }
+  function ensureDecodedChrPixels() {
+    syncDecodedChr();
+    return decodedChrPixels;
+  }
+  function ensureDecodedTileBlankFlags() {
+    syncDecodedChr();
+    return decodedTileBlank;
   }
 
   // src/constants/metatileGraphics.ts
@@ -1570,9 +1588,18 @@
     parseInt(hex.slice(5, 7), 16)
   ]);
   var NES_PALETTE_STRING = NES_PALETTE_RGB.map(([r, g, b]) => `rgb(${r},${g},${b})`);
-  function paletteColorToRGB(colorIndex) {
-    return [...NES_PALETTE_RGB[colorIndex]];
-  }
+  var IS_LITTLE_ENDIAN = (() => {
+    const probe = new Uint16Array([255]);
+    return new Uint8Array(probe.buffer)[0] === 255;
+  })();
+  var NES_PALETTE_RGBA32 = (() => {
+    const out = new Uint32Array(NES_PALETTE_RGB.length);
+    for (let i = 0; i < NES_PALETTE_RGB.length; i++) {
+      const [r, g, b] = NES_PALETTE_RGB[i];
+      out[i] = IS_LITTLE_ENDIAN ? (255 << 24 | b << 16 | g << 8 | r) >>> 0 : (r << 24 | g << 16 | b << 8 | 255) >>> 0;
+    }
+    return out;
+  })();
   function paletteColorToString(colorIndex) {
     return NES_PALETTE_STRING[colorIndex];
   }
@@ -1581,14 +1608,28 @@
   var CANVAS_WIDTH = 256;
   var CANVAS_HEIGHT = 240;
   var VISIBLE_WIDTH_TILES = NAMETABLE_WIDTH_TILES;
+  var scratchBgColors32 = new Uint32Array(16);
   function wrap(value, width) {
     const remainder = value % width;
     return remainder < 0 ? remainder + width : remainder;
   }
+  function packBackgroundColors32(palettes, out = scratchBgColors32) {
+    for (let p = 0; p < 4; p++) {
+      const pal = palettes.bg[p];
+      const base = p << 2;
+      out[base] = NES_PALETTE_RGBA32[pal[0]];
+      out[base + 1] = NES_PALETTE_RGBA32[pal[1]];
+      out[base + 2] = NES_PALETTE_RGBA32[pal[2]];
+      out[base + 3] = NES_PALETTE_RGBA32[pal[3]];
+    }
+    return out;
+  }
   function isBackgroundPixelOpaque(nametable, x, y) {
     if (y < 0 || y >= nametable.heightTiles * 8) return false;
+    const chrPixels = ensureDecodedChrPixels();
     const tileX = wrap(x >> 3, nametable.widthTiles);
-    return decodeTile(nametable.getTile(tileX, y >> 3))[(y & 7) * 8 + (x & 7)] !== 0;
+    const tileIndex = nametable.tiles[(y >> 3) * nametable.widthTiles + tileX];
+    return chrPixels[tileIndex << 6 | (y & 7) << 3 | x & 7] !== 0;
   }
   function restoreOccludedBackground(ctx2, background, isOpaque) {
     return (x, y) => {
@@ -1597,63 +1638,198 @@
       return true;
     };
   }
+  function drawTileGridFixed32(pixels32, chrPixels, tileBlank, bgColors32, source, tileRowStart, tileRowEnd, tileOffsetX) {
+    const tiles = source.tiles;
+    const attrs = source.attribute;
+    const widthTiles = source.widthTiles;
+    const attrCols = widthTiles >> 2;
+    for (let ty = tileRowStart; ty < tileRowEnd; ty++) {
+      const tileRowBase = ty * widthTiles;
+      const attrRowBase = (ty >> 2) * attrCols;
+      const rowShiftPart = (ty & 2) << 1;
+      const baseScreenY = ty << 3;
+      for (let screenTx = 0; screenTx < VISIBLE_WIDTH_TILES; screenTx++) {
+        let tx = screenTx + tileOffsetX;
+        if (tx >= widthTiles) tx %= widthTiles;
+        const tileIndex = tiles[tileRowBase + tx];
+        const paletteIndex = attrs[attrRowBase + (tx >> 2)] >> (rowShiftPart | tx & 2) & 3;
+        const palBase = paletteIndex << 2;
+        const screenX = screenTx << 3;
+        if (tileBlank[tileIndex] !== 0) {
+          const c0 = bgColors32[palBase];
+          for (let py = 0; py < 8; py++) {
+            const dst = baseScreenY + py << 8 | screenX;
+            pixels32[dst] = c0;
+            pixels32[dst + 1] = c0;
+            pixels32[dst + 2] = c0;
+            pixels32[dst + 3] = c0;
+            pixels32[dst + 4] = c0;
+            pixels32[dst + 5] = c0;
+            pixels32[dst + 6] = c0;
+            pixels32[dst + 7] = c0;
+          }
+        } else {
+          const chrBase = tileIndex << 6;
+          for (let py = 0; py < 8; py++) {
+            const src = chrBase + (py << 3);
+            const dst = baseScreenY + py << 8 | screenX;
+            pixels32[dst] = bgColors32[palBase + chrPixels[src]];
+            pixels32[dst + 1] = bgColors32[palBase + chrPixels[src + 1]];
+            pixels32[dst + 2] = bgColors32[palBase + chrPixels[src + 2]];
+            pixels32[dst + 3] = bgColors32[palBase + chrPixels[src + 3]];
+            pixels32[dst + 4] = bgColors32[palBase + chrPixels[src + 4]];
+            pixels32[dst + 5] = bgColors32[palBase + chrPixels[src + 5]];
+            pixels32[dst + 6] = bgColors32[palBase + chrPixels[src + 6]];
+            pixels32[dst + 7] = bgColors32[palBase + chrPixels[src + 7]];
+          }
+        }
+      }
+    }
+  }
+  function drawTileGridScrolled32(pixels32, chrPixels, tileBlank, bgColors32, source, tileRowStart, tileRowEnd, pixelOffsetX) {
+    const tiles = source.tiles;
+    const attrs = source.attribute;
+    const widthTiles = source.widthTiles;
+    const attrCols = widthTiles >> 2;
+    const tileBase = Math.floor(pixelOffsetX / 8);
+    const fracX = pixelOffsetX - tileBase * 8;
+    if (!Number.isInteger(fracX)) {
+      for (let ty = tileRowStart; ty < tileRowEnd; ty++) {
+        const tileRowBase = ty * widthTiles;
+        const attrRowBase = (ty >> 2) * attrCols;
+        const rowShiftPart = (ty & 2) << 1;
+        const baseScreenY = ty << 3;
+        for (let strip = 0; strip < VISIBLE_WIDTH_TILES + 1; strip++) {
+          const tx = (tileBase + strip) % widthTiles;
+          const tileIndex = tiles[tileRowBase + tx];
+          const palBase = (attrs[attrRowBase + (tx >> 2)] >> (rowShiftPart | tx & 2) & 3) << 2;
+          const chrBase = tileIndex << 6;
+          for (let py = 0; py < 8; py++) {
+            const screenY = baseScreenY + py;
+            for (let px = 0; px < 8; px++) {
+              const screenX = strip * 8 + px - fracX;
+              if (screenX >= 0 && screenX < CANVAS_WIDTH && Number.isInteger(screenX)) {
+                pixels32[screenY << 8 | screenX] = bgColors32[palBase + chrPixels[chrBase + (py << 3) + px]];
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
+    for (let ty = tileRowStart; ty < tileRowEnd; ty++) {
+      const tileRowBase = ty * widthTiles;
+      const attrRowBase = (ty >> 2) * attrCols;
+      const rowShiftPart = (ty & 2) << 1;
+      const baseScreenY = ty << 3;
+      {
+        let tx = tileBase;
+        if (tx >= widthTiles) tx %= widthTiles;
+        const tileIndex = tiles[tileRowBase + tx];
+        const palBase = (attrs[attrRowBase + (tx >> 2)] >> (rowShiftPart | tx & 2) & 3) << 2;
+        if (tileBlank[tileIndex] !== 0) {
+          const c0 = bgColors32[palBase];
+          const count = 8 - fracX;
+          for (let py = 0; py < 8; py++) {
+            const dst = baseScreenY + py << 8;
+            for (let x = 0; x < count; x++) pixels32[dst + x] = c0;
+          }
+        } else {
+          const chrBase = tileIndex << 6;
+          for (let py = 0; py < 8; py++) {
+            const src = chrBase + (py << 3);
+            const dst = baseScreenY + py << 8;
+            for (let px = fracX; px < 8; px++) {
+              pixels32[dst + px - fracX] = bgColors32[palBase + chrPixels[src + px]];
+            }
+          }
+        }
+      }
+      for (let strip = 1; strip < VISIBLE_WIDTH_TILES; strip++) {
+        let tx = tileBase + strip;
+        if (tx >= widthTiles) tx %= widthTiles;
+        const tileIndex = tiles[tileRowBase + tx];
+        const palBase = (attrs[attrRowBase + (tx >> 2)] >> (rowShiftPart | tx & 2) & 3) << 2;
+        const screenX = (strip << 3) - fracX;
+        if (tileBlank[tileIndex] !== 0) {
+          const c0 = bgColors32[palBase];
+          for (let py = 0; py < 8; py++) {
+            const dst = (baseScreenY + py << 8) + screenX;
+            pixels32[dst] = c0;
+            pixels32[dst + 1] = c0;
+            pixels32[dst + 2] = c0;
+            pixels32[dst + 3] = c0;
+            pixels32[dst + 4] = c0;
+            pixels32[dst + 5] = c0;
+            pixels32[dst + 6] = c0;
+            pixels32[dst + 7] = c0;
+          }
+        } else {
+          const chrBase = tileIndex << 6;
+          for (let py = 0; py < 8; py++) {
+            const src = chrBase + (py << 3);
+            const dst = (baseScreenY + py << 8) + screenX;
+            pixels32[dst] = bgColors32[palBase + chrPixels[src]];
+            pixels32[dst + 1] = bgColors32[palBase + chrPixels[src + 1]];
+            pixels32[dst + 2] = bgColors32[palBase + chrPixels[src + 2]];
+            pixels32[dst + 3] = bgColors32[palBase + chrPixels[src + 3]];
+            pixels32[dst + 4] = bgColors32[palBase + chrPixels[src + 4]];
+            pixels32[dst + 5] = bgColors32[palBase + chrPixels[src + 5]];
+            pixels32[dst + 6] = bgColors32[palBase + chrPixels[src + 6]];
+            pixels32[dst + 7] = bgColors32[palBase + chrPixels[src + 7]];
+          }
+        }
+      }
+      {
+        const tx = (tileBase + VISIBLE_WIDTH_TILES) % widthTiles;
+        const tileIndex = tiles[tileRowBase + tx];
+        const palBase = (attrs[attrRowBase + (tx >> 2)] >> (rowShiftPart | tx & 2) & 3) << 2;
+        const baseX = CANVAS_WIDTH - fracX;
+        if (tileBlank[tileIndex] !== 0) {
+          const c0 = bgColors32[palBase];
+          for (let py = 0; py < 8; py++) {
+            const dst = (baseScreenY + py << 8) + baseX;
+            for (let px = 0; px < fracX; px++) pixels32[dst + px] = c0;
+          }
+        } else {
+          const chrBase = tileIndex << 6;
+          for (let py = 0; py < 8; py++) {
+            const src = chrBase + (py << 3);
+            const dst = (baseScreenY + py << 8) + baseX;
+            for (let px = 0; px < fracX; px++) {
+              pixels32[dst + px] = bgColors32[palBase + chrPixels[src + px]];
+            }
+          }
+        }
+      }
+    }
+  }
+  function renderBackgroundInto(pixels32, nametable, palettes, scrollPixelX = 0, overlay, bgColors32 = packBackgroundColors32(palettes)) {
+    const chrPixels = ensureDecodedChrPixels();
+    const tileBlank = ensureDecodedTileBlankFlags();
+    const overlayRows = overlay?.tileRows ?? 0;
+    const wrappedScrollX = wrap(scrollPixelX, nametable.widthTiles * 8);
+    if (Number.isInteger(wrappedScrollX) && (wrappedScrollX & 7) === 0) {
+      drawTileGridFixed32(pixels32, chrPixels, tileBlank, bgColors32, nametable, overlayRows, NAMETABLE_HEIGHT_TILES, wrappedScrollX >> 3);
+    } else {
+      drawTileGridScrolled32(pixels32, chrPixels, tileBlank, bgColors32, nametable, overlayRows, NAMETABLE_HEIGHT_TILES, wrappedScrollX);
+    }
+    if (overlay) {
+      drawTileGridFixed32(pixels32, chrPixels, tileBlank, bgColors32, overlay.nametable, 0, overlayRows, 0);
+    }
+    return bgColors32;
+  }
   function renderBackground(ctx2, nametable, palettes, scrollPixelX = 0, overlay) {
     const imageData = ctx2.createImageData(CANVAS_WIDTH, CANVAS_HEIGHT);
     const data = imageData.data;
-    const putPixel = (screenX, screenY, colorIndex) => {
-      if (screenX < 0 || screenX >= CANVAS_WIDTH || screenY < 0 || screenY >= CANVAS_HEIGHT) return;
-      const [r, g, b] = paletteColorToRGB(colorIndex);
-      const offset = (screenY * CANVAS_WIDTH + screenX) * 4;
-      data[offset] = r;
-      data[offset + 1] = g;
-      data[offset + 2] = b;
-      data[offset + 3] = 255;
-    };
-    const drawTileGridFixed = (source, tileRowStart, tileRowEnd, tileOffsetX) => {
-      for (let ty = tileRowStart; ty < tileRowEnd; ty++) {
-        for (let screenTx = 0; screenTx < VISIBLE_WIDTH_TILES; screenTx++) {
-          const tx = (screenTx + tileOffsetX) % source.widthTiles;
-          const tileIndex = source.getTile(tx, ty);
-          const paletteIndex = source.getPalette(tx, ty);
-          const pixels = decodeTile(tileIndex);
-          const palette = palettes.bg[paletteIndex];
-          for (let py = 0; py < 8; py++) {
-            const screenY = ty * 8 + py;
-            for (let px = 0; px < 8; px++) {
-              putPixel(screenTx * 8 + px, screenY, palette[pixels[py * 8 + px]]);
-            }
-          }
-        }
-      }
-    };
-    const drawTileGridScrolled = (source, tileRowStart, tileRowEnd, pixelOffsetX) => {
-      const tileBase = Math.floor(pixelOffsetX / 8);
-      const fracX = pixelOffsetX - tileBase * 8;
-      for (let ty = tileRowStart; ty < tileRowEnd; ty++) {
-        for (let strip = 0; strip < VISIBLE_WIDTH_TILES + 1; strip++) {
-          const tx = (tileBase + strip) % source.widthTiles;
-          const tileIndex = source.getTile(tx, ty);
-          const paletteIndex = source.getPalette(tx, ty);
-          const pixels = decodeTile(tileIndex);
-          const palette = palettes.bg[paletteIndex];
-          for (let py = 0; py < 8; py++) {
-            const screenY = ty * 8 + py;
-            for (let px = 0; px < 8; px++) {
-              const screenX = strip * 8 + px - fracX;
-              putPixel(screenX, screenY, palette[pixels[py * 8 + px]]);
-            }
-          }
-        }
-      }
-    };
-    const overlayRows = overlay?.tileRows ?? 0;
-    const wrappedScrollX = wrap(scrollPixelX, nametable.widthTiles * 8);
-    if (Number.isInteger(wrappedScrollX) && wrappedScrollX % 8 === 0) {
-      drawTileGridFixed(nametable, overlayRows, NAMETABLE_HEIGHT_TILES, wrappedScrollX / 8);
+    if ((data.byteOffset & 3) === 0) {
+      const pixels32 = new Uint32Array(data.buffer, data.byteOffset, CANVAS_WIDTH * CANVAS_HEIGHT);
+      renderBackgroundInto(pixels32, nametable, palettes, scrollPixelX, overlay);
     } else {
-      drawTileGridScrolled(nametable, overlayRows, NAMETABLE_HEIGHT_TILES, wrappedScrollX);
+      const aligned = new Uint32Array(CANVAS_WIDTH * CANVAS_HEIGHT);
+      renderBackgroundInto(aligned, nametable, palettes, scrollPixelX, overlay);
+      data.set(new Uint8Array(aligned.buffer));
     }
-    if (overlay) drawTileGridFixed(overlay.nametable, 0, overlayRows, 0);
     ctx2.putImageData(imageData, 0, 0);
     return imageData;
   }
@@ -2584,19 +2760,45 @@
 
   // src/spriteEvaluation.ts
   var VISIBLE_SCANLINES = 240;
+  var scratchCounts = new Uint8Array(VISIBLE_SCANLINES);
   var SPRITE_ZERO_ENTRY = { oamOffset: 0, y: 24 };
-  function evaluateSpriteScanlines(entries, maxSpritesPerScanline = 8) {
-    const admitted = new Uint8Array(64);
-    const counts = new Uint8Array(VISIBLE_SCANLINES);
-    for (const { oamOffset, y } of entries.slice().sort((a, b) => a.oamOffset - b.oamOffset)) {
-      for (let row = 0; row < 8 && y + row < counts.length; row++) {
+  function evaluatePackedSpriteScanlines(offsets, ys, count, maxSpritesPerScanline, admitted, counts = scratchCounts) {
+    admitted.fill(0);
+    counts.fill(0);
+    for (let i = 1; i < count; i++) {
+      const keyOffset = offsets[i];
+      const keyY = ys[i];
+      let j = i - 1;
+      while (j >= 0 && offsets[j] > keyOffset) {
+        offsets[j + 1] = offsets[j];
+        ys[j + 1] = ys[j];
+        j--;
+      }
+      offsets[j + 1] = keyOffset;
+      ys[j + 1] = keyY;
+    }
+    for (let i = 0; i < count; i++) {
+      const slot = offsets[i] >> 2;
+      const y = ys[i];
+      const rowEnd = y + 8 < VISIBLE_SCANLINES ? 8 : VISIBLE_SCANLINES - y;
+      for (let row = y < 0 ? -y : 0; row < rowEnd; row++) {
         const scanline = y + row;
-        if (scanline < 0 || maxSpritesPerScanline > 0 && counts[scanline] >= maxSpritesPerScanline) continue;
+        if (maxSpritesPerScanline > 0 && counts[scanline] >= maxSpritesPerScanline) continue;
         counts[scanline]++;
-        admitted[oamOffset >> 2] |= 1 << row;
+        admitted[slot] |= 1 << row;
       }
     }
     return admitted;
+  }
+  function evaluateSpriteScanlines(entries, maxSpritesPerScanline = 8) {
+    const n = entries.length;
+    const offsets = new Int16Array(n);
+    const ys = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      offsets[i] = entries[i].oamOffset;
+      ys[i] = entries[i].y;
+    }
+    return evaluatePackedSpriteScanlines(offsets, ys, n, maxSpritesPerScanline, new Uint8Array(64));
   }
   function playerSpriteEntries(y, visible) {
     const entries = [];
@@ -2633,11 +2835,31 @@
   }
 
   // src/spriteRenderer.ts
+  var scratchRankedLayers = [];
   function paintSpriteLayers(layers) {
-    const ranked = layers.flatMap(({ paint, oamOffset }) => oamOffset === void 0 ? [] : [{ paint, oamOffset }]);
-    ranked.sort((a, b) => b.oamOffset - a.oamOffset);
+    const len = layers.length;
+    if (len === 0) return;
+    scratchRankedLayers.length = 0;
+    for (let i = 0; i < len; i++) {
+      const layer = layers[i];
+      if (layer.oamOffset !== void 0) scratchRankedLayers.push(layer);
+    }
+    for (let i = 1; i < scratchRankedLayers.length; i++) {
+      const cur = scratchRankedLayers[i];
+      const curOff = cur.oamOffset;
+      let j = i - 1;
+      while (j >= 0 && scratchRankedLayers[j].oamOffset < curOff) {
+        scratchRankedLayers[j + 1] = scratchRankedLayers[j];
+        j--;
+      }
+      scratchRankedLayers[j + 1] = cur;
+    }
     let index = 0;
-    for (const layer of layers) (layer.oamOffset === void 0 ? layer : ranked[index++]).paint();
+    for (let i = 0; i < len; i++) {
+      const layer = layers[i];
+      (layer.oamOffset === void 0 ? layer : scratchRankedLayers[index++]).paint();
+    }
+    scratchRankedLayers.length = 0;
   }
   function queueSpriteRows(layers, base, laterPairWrites, paint, rowCount = 3) {
     for (let row = 0; row < rowCount; row++) {
@@ -2725,13 +2947,40 @@
   var hammerSecondTiles = hammerTileTable.subarray(4, 8);
   function drawTile(ctx2, tileIndex, screenX, screenY, palette, flipH, flipV = false, occluded, rows = 255) {
     if (rows === 0) return;
-    const pixels = decodeTile(tileIndex);
+    const tileBlank = ensureDecodedTileBlankFlags();
+    if (tileBlank[tileIndex] !== 0) return;
+    const chrPixels = ensureDecodedChrPixels();
+    const tileBase = tileIndex << 6;
+    const fb32 = ctx2.framebuffer32;
+    if (fb32 !== void 0) {
+      if (screenX <= -8 || screenX >= 256 || screenY <= -8 || screenY >= 240) return;
+      const c1 = NES_PALETTE_RGBA32[palette[1]];
+      const c2 = NES_PALETTE_RGBA32[palette[2]];
+      const c3 = NES_PALETTE_RGBA32[palette[3]];
+      const pyStart = screenY < 0 ? -screenY : 0;
+      const pyEnd = screenY + 8 <= 240 ? 8 : 240 - screenY;
+      const pxStart = screenX < 0 ? -screenX : 0;
+      const pxEnd = screenX + 8 <= 256 ? 8 : 256 - screenX;
+      for (let py = pyStart; py < pyEnd; py++) {
+        if ((rows & 1 << py) === 0) continue;
+        const dstY = screenY + py;
+        const rowDst = dstY << 8;
+        const rowSrc = tileBase + ((flipV ? 7 - py : py) << 3);
+        for (let px = pxStart; px < pxEnd; px++) {
+          const colorIndex = chrPixels[rowSrc + (flipH ? 7 - px : px)];
+          if (colorIndex === 0) continue;
+          const dstX = screenX + px;
+          if (occluded !== void 0 && occluded(dstX, dstY)) continue;
+          fb32[rowDst | dstX] = colorIndex === 1 ? c1 : colorIndex === 2 ? c2 : c3;
+        }
+      }
+      return;
+    }
     for (let py = 0; py < 8; py++) {
       if ((rows & 1 << py) === 0) continue;
-      const srcPy = flipV ? 7 - py : py;
+      const rowSrc = tileBase + ((flipV ? 7 - py : py) << 3);
       for (let px = 0; px < 8; px++) {
-        const srcPx = flipH ? 7 - px : px;
-        const colorIndex = pixels[srcPy * 8 + srcPx];
+        const colorIndex = chrPixels[rowSrc + (flipH ? 7 - px : px)];
         if (colorIndex === 0) continue;
         if (occluded?.(screenX + px, screenY + py)) continue;
         ctx2.fillStyle = paletteColorToString(palette[colorIndex]);

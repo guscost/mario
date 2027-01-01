@@ -17,38 +17,63 @@ import { chrBytes, getChrRevision, isChrLoaded } from './constants/chrBytes'
 const TILE_SIZE_BYTES = 16
 const TILE_W = 8
 const TILE_H = 8
+const TILE_PIXELS = TILE_W * TILE_H
+const CHR_TILE_COUNT = 512
 
 export const BG_TILE_BANK_OFFSET = 256
 
-const tileCache = new Map<number, Uint8Array>()
+const decodedChrPixels = new Uint8Array(CHR_TILE_COUNT * TILE_PIXELS)
+const decodedTileBlank = new Uint8Array(CHR_TILE_COUNT)
+const tileViews: readonly Uint8Array[] = Array.from(
+  { length: CHR_TILE_COUNT },
+  (_, index) => decodedChrPixels.subarray(index * TILE_PIXELS, (index + 1) * TILE_PIXELS),
+)
+const emptyTile = new Uint8Array(TILE_PIXELS)
 let cachedRevision = -1
 
-/** Decodes a tile (by flat index 0-511) into a 64-byte array of 2-bit palette indices (row-major). */
-export function decodeTile(tileIndex: number): Uint8Array {
+function syncDecodedChr(): void {
   if (!isChrLoaded()) {
     throw new Error('CHR-ROM has not been loaded yet')
   }
   const revision = getChrRevision()
-  if (cachedRevision !== revision) {
-    tileCache.clear()
-    cachedRevision = revision
-  }
-
-  const cached = tileCache.get(tileIndex)
-  if (cached) return cached
-
-  const pixels = new Uint8Array(TILE_W * TILE_H)
-  const base = tileIndex * TILE_SIZE_BYTES
-  for (let row = 0; row < TILE_H; row++) {
-    const plane0 = chrBytes[base + row]
-    const plane1 = chrBytes[base + TILE_H + row]
-    for (let x = 0; x < TILE_W; x++) {
-      const bit = 7 - x
-      const lo = (plane0 >> bit) & 1
-      const hi = (plane1 >> bit) & 1
-      pixels[row * TILE_W + x] = lo | (hi << 1)
+  if (cachedRevision === revision) return
+  for (let tileIndex = 0; tileIndex < CHR_TILE_COUNT; tileIndex++) {
+    const base = tileIndex * TILE_SIZE_BYTES
+    const dstBase = tileIndex * TILE_PIXELS
+    let nonZero = 0
+    for (let row = 0; row < TILE_H; row++) {
+      const plane0 = chrBytes[base + row]
+      const plane1 = chrBytes[base + TILE_H + row]
+      nonZero |= plane0 | plane1
+      const rowBase = dstBase + (row << 3)
+      decodedChrPixels[rowBase] = ((plane0 >> 7) & 1) | (((plane1 >> 7) & 1) << 1)
+      decodedChrPixels[rowBase + 1] = ((plane0 >> 6) & 1) | (((plane1 >> 6) & 1) << 1)
+      decodedChrPixels[rowBase + 2] = ((plane0 >> 5) & 1) | (((plane1 >> 5) & 1) << 1)
+      decodedChrPixels[rowBase + 3] = ((plane0 >> 4) & 1) | (((plane1 >> 4) & 1) << 1)
+      decodedChrPixels[rowBase + 4] = ((plane0 >> 3) & 1) | (((plane1 >> 3) & 1) << 1)
+      decodedChrPixels[rowBase + 5] = ((plane0 >> 2) & 1) | (((plane1 >> 2) & 1) << 1)
+      decodedChrPixels[rowBase + 6] = ((plane0 >> 1) & 1) | (((plane1 >> 1) & 1) << 1)
+      decodedChrPixels[rowBase + 7] = (plane0 & 1) | ((plane1 & 1) << 1)
     }
+    decodedTileBlank[tileIndex] = nonZero === 0 ? 1 : 0
   }
-  tileCache.set(tileIndex, pixels)
-  return pixels
+  cachedRevision = revision
+}
+
+/** Returns the flat 512*64 decoded 2-bit CHR pixel buffer (`tileIndex * 64 + row * 8 + col`). */
+export function ensureDecodedChrPixels(): Uint8Array {
+  syncDecodedChr()
+  return decodedChrPixels
+}
+
+/** Returns a 512-byte table where entry `i` is 1 when all 64 pixels of tile `i` are transparent (0). */
+export function ensureDecodedTileBlankFlags(): Uint8Array {
+  syncDecodedChr()
+  return decodedTileBlank
+}
+
+/** Decodes a tile (by flat index 0-511) into a 64-byte array of 2-bit palette indices (row-major). */
+export function decodeTile(tileIndex: number): Uint8Array {
+  syncDecodedChr()
+  return tileViews[tileIndex] ?? emptyTile
 }

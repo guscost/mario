@@ -7,33 +7,57 @@
  * honoring OAM byte ordering, horizontal/vertical tile-pair swapping,
  * per-scanline 8-sprite admission masks, and background-priority occlusion.
  */
-import { decodeTile } from './chrDecoder'
+import { ensureDecodedChrPixels, ensureDecodedTileBlankFlags } from './chrDecoder'
 import { Bloober, BuzzyBeetle, Goomba, GreenKoopa, HammerBro, Lakitu, Spiny } from './constants/enemyIds'
 import type { BowserDisguise, BowserPose, CastleRescuePose, HammerBroPose, KoopaPose } from './enemies'
 import type { FireballSprite } from './fireballs'
 import type { FlagpoleSprite } from './flagpole'
 import type { PlayerPose } from './player'
 import type { ScorePopupSprite } from './scorePopup'
-import { paletteColorToString } from './paletteModel'
+import { NES_PALETTE_RGBA32, paletteColorToString } from './paletteModel'
 
 export interface SpritePalettes {
   sprite: number[][]
 }
 
 export type BackgroundOccluder = (x: number, y: number) => boolean
-export type TileCanvas = Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'>
+export type TileCanvas = Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'> & {
+  readonly framebuffer32?: Uint32Array
+}
 
 export interface SpriteLayer {
   paint: () => void
   oamOffset?: number
 }
 
+const scratchRankedLayers: SpriteLayer[] = []
+
 export function paintSpriteLayers(layers: readonly SpriteLayer[]): void {
-  const ranked = layers.flatMap(({ paint, oamOffset }) => oamOffset === undefined ? [] : [{ paint, oamOffset }])
-  ranked.sort((a, b) => b.oamOffset - a.oamOffset)
+  const len = layers.length
+  if (len === 0) return
+  scratchRankedLayers.length = 0
+  for (let i = 0; i < len; i++) {
+    const layer = layers[i]
+    if (layer.oamOffset !== undefined) scratchRankedLayers.push(layer)
+  }
+  // Stable insertion sort by descending oamOffset.
+  for (let i = 1; i < scratchRankedLayers.length; i++) {
+    const cur = scratchRankedLayers[i]
+    const curOff = cur.oamOffset!
+    let j = i - 1
+    while (j >= 0 && scratchRankedLayers[j].oamOffset! < curOff) {
+      scratchRankedLayers[j + 1] = scratchRankedLayers[j]
+      j--
+    }
+    scratchRankedLayers[j + 1] = cur
+  }
   // Keep the existing painter positions for groups without modeled OAM offsets.
   let index = 0
-  for (const layer of layers) (layer.oamOffset === undefined ? layer : ranked[index++]).paint()
+  for (let i = 0; i < len; i++) {
+    const layer = layers[i]
+    ;(layer.oamOffset === undefined ? layer : scratchRankedLayers[index++]).paint()
+  }
+  scratchRankedLayers.length = 0
 }
 
 export function queueSpriteRows(
@@ -154,13 +178,41 @@ function drawTile(
   rows = 0xff,
 ): void {
   if (rows === 0) return
-  const pixels = decodeTile(tileIndex)
+  const tileBlank = ensureDecodedTileBlankFlags()
+  if (tileBlank[tileIndex] !== 0) return
+  const chrPixels = ensureDecodedChrPixels()
+  const tileBase = tileIndex << 6
+  const fb32 = ctx.framebuffer32
+  if (fb32 !== undefined) {
+    if (screenX <= -8 || screenX >= 256 || screenY <= -8 || screenY >= 240) return
+    const c1 = NES_PALETTE_RGBA32[palette[1]]
+    const c2 = NES_PALETTE_RGBA32[palette[2]]
+    const c3 = NES_PALETTE_RGBA32[palette[3]]
+    const pyStart = screenY < 0 ? -screenY : 0
+    const pyEnd = screenY + 8 <= 240 ? 8 : 240 - screenY
+    const pxStart = screenX < 0 ? -screenX : 0
+    const pxEnd = screenX + 8 <= 256 ? 8 : 256 - screenX
+    for (let py = pyStart; py < pyEnd; py++) {
+      if ((rows & (1 << py)) === 0) continue
+      const dstY = screenY + py
+      const rowDst = dstY << 8
+      const rowSrc = tileBase + ((flipV ? 7 - py : py) << 3)
+      for (let px = pxStart; px < pxEnd; px++) {
+        const colorIndex = chrPixels[rowSrc + (flipH ? 7 - px : px)]
+        if (colorIndex === 0) continue
+        const dstX = screenX + px
+        if (occluded !== undefined && occluded(dstX, dstY)) continue
+        fb32[rowDst | dstX] = colorIndex === 1 ? c1 : colorIndex === 2 ? c2 : c3
+      }
+    }
+    return
+  }
+
   for (let py = 0; py < 8; py++) {
     if ((rows & (1 << py)) === 0) continue
-    const srcPy = flipV ? 7 - py : py
+    const rowSrc = tileBase + ((flipV ? 7 - py : py) << 3)
     for (let px = 0; px < 8; px++) {
-      const srcPx = flipH ? 7 - px : px
-      const colorIndex = pixels[srcPy * 8 + srcPx]
+      const colorIndex = chrPixels[rowSrc + (flipH ? 7 - px : px)]
       if (colorIndex === 0) continue // transparent
       if (occluded?.(screenX + px, screenY + py)) continue
       ctx.fillStyle = paletteColorToString(palette[colorIndex])
