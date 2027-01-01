@@ -602,7 +602,7 @@ export class FrameRenderer {
           player.bigPose, player.spriteFlipH, playerPalette, player.throwingRows, occluded,
         )
       } else {
-        renderSmallMario(ctx, spriteX, spriteY, playerPalettes, player.pose, player.spriteFlipH, playerPalette, occluded)
+        renderSmallMario(ctx, spriteX, spriteY, playerPalettes, player.pose, player.spriteFlipH, playerPalette, occluded, player.throwingRows)
       }
     }
   }

@@ -128,6 +128,7 @@ export interface AreaAttemptOptions {
   levelNumber?: number
   primaryHardMode?: boolean
   form?: PlayerForm
+  big?: boolean
   arrival?: AreaArrival
   previousTime?: number
   timerReloadRequested?: boolean
@@ -307,6 +308,7 @@ export class AreaAttempt {
       levelNumber = Level1,
       primaryHardMode = false,
       form = 'small',
+      big,
       arrival,
       previousTime,
       timerReloadRequested = true,
@@ -357,6 +359,7 @@ export class AreaAttempt {
       form,
       area.areaType === AreaType.Water,
       fiery => this.vramBuffer1.addPlayerPaletteWrite(fiery),
+      big,
     )
     this.parser = createAreaColumnParser(area.objectData, area.header, area.areaType, worldNumber, startPage, {
       areaNumber,
@@ -1251,7 +1254,7 @@ export class AreaAttempt {
     const walking = this.castleEndTask === 'victoryWalk'
     this.entranceSpriteUploadPending = 'victory'
     this.axeContactFrame = false
-    if (!walking) this.player.tickFrameWithoutMovement()
+    if (!walking) this.player.tickFrameWithoutMovement(true)
     let eventMusic: EventMusicTrack | undefined
     if (this.castleEndTask === 'bridgeCollapse') {
       const result = this.enemies.stepBridgeCollapse(this.scrollX, this.player, nmiFrame, this.enemySpriteOffsets)
@@ -1290,7 +1293,7 @@ export class AreaAttempt {
     this.player.step(this.parser.blockBuffer, buttons, displacement => {
       playerScroll = this.scrollFromPlayer(displacement)
       return { minX: this.scrollX, maxX: this.scrollX + 0xef }
-    }, this.blockObjects)
+    }, this.blockObjects, undefined, false, false, true)
     const touchedAxe = this.tryHandleAxeContact()
 
     // PlayerVictoryWalk applies its fixed-point scroll after normal player control.

@@ -2916,7 +2916,7 @@ test('a slot-five block stun can be kicked using its pre-stun box even at the cl
       ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0x48, 0xae, 0xff),
     })
     const { attempt, attempt: { enemies, player, blockObjects: { powerUp } } } = game
-    if (big) player['big'] = true
+    if (big) Object.assign(player, { big: true, status: 'big' })
     const x = 65 + screenX
     const blocks = attempt['parser'].blockBuffer
     const step = (playerX = 105, y = 160) => {

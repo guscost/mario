@@ -765,7 +765,7 @@ test('the castle runs one final forced walk without advancing actors before requ
   const [shot] = fireballs['slots']
   Object.assign(player, {
     x: 3260, y: 176, xSpeed: 0x10, xSpeedAbsolute: 0x10, xPositionFraction: 0, xMoveForce: 0,
-    movingDirection: Right_Dir, collisionBits: Right_Dir | Left_Dir, state: PlayerState.Grounded, big: true, fiery: true,
+    movingDirection: Right_Dir, collisionBits: Right_Dir | Left_Dir, state: PlayerState.Grounded, big: true, status: 'fire',
   })
   Object.assign(shot, { state: 1, x: 3200, y: 96, xSpeed: 0x40 })
   fireballs.step(game['frameCounter'], attempt.scrollX, undefined, player)
@@ -881,7 +881,7 @@ test('a registered castle destination loads after the final brick and score uplo
   source.world.setMetatile(column & 31, row + 2, brick.tiles, brick.paletteIndex)
   Object.assign(source.player, {
     x: 3260, y: 166, xSpeed: 0x10, xSpeedAbsolute: 0x10, xPositionFraction: 0, xMoveForce: 0,
-    movingDirection: Right_Dir, collisionBits: Right_Dir | Left_Dir, state: PlayerState.Jumping, big: true,
+    movingDirection: Right_Dir, collisionBits: Right_Dir | Left_Dir, state: PlayerState.Jumping, big: true, status: 'big',
     ySpeed: -1, yMoveForce: 0, yPositionFraction: 0,
   })
   const tile = () => source.world.getTile((column * 2) & 63, (row + 2) * 2)

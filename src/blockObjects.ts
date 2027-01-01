@@ -297,7 +297,7 @@ export class BlockObjects {
     this.brickCoinTimerStarted = false
   }
 
-  tryHit(column: number, row: number, metatile: number, big = false): BlockHitResult | undefined {
+  tryHit(column: number, row: number, metatile: number, big = false, powered = big): BlockHitResult | undefined {
     if (this.cooldown !== 0 || this.active !== undefined) return
     const slot = this.nextSlot
     this.nextSlot ^= 1
@@ -359,7 +359,7 @@ export class BlockObjects {
       this.spawnVine?.(x, y)
       this.queueSquareTwoCue(Sfx_GrowVine)
     } else if (starBlock || growthBlock || extraLifeBlock) {
-      this.powerUp.spawn(x, y, starBlock ? 'star' : extraLifeBlock ? 'extraLife' : big ? 'flower' : 'mushroom')
+      this.powerUp.spawn(x, y, starBlock ? 'star' : extraLifeBlock ? 'extraLife' : powered ? 'flower' : 'mushroom')
       this.queueSquareTwoCue(Sfx_GrowPowerUp)
     }
     return (this._hitThisStep = 'bumped')

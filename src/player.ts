@@ -139,7 +139,7 @@ export class MarioPlayer {
   private fireTimer = 0
   private starTimer = 0
   private fireballThrowingTimer = 0
-  private fiery: boolean
+  private status: PlayerForm
   private frame = 0
   private nmiArtworkFrame?: number
   private injuryControl = 0
@@ -161,14 +161,15 @@ export class MarioPlayer {
   constructor(
     public x: number, public y: number, form: PlayerForm = 'small', private readonly underwater = false,
     private readonly queuePlayerPalette?: (fiery: boolean) => void,
+    big = form !== 'small',
   ) {
-    this.big = form !== 'small'
-    this.fiery = form === 'fire'
-    this.uploadedFieryPalette = this.fiery
+    this.big = big
+    this.status = form
+    this.uploadedFieryPalette = this.isFiery
   }
 
   get form(): PlayerForm {
-    return this.fiery ? 'fire' : this.big && !this.isInjuryRecovering ? 'big' : 'small'
+    return this.status
   }
 
   get facingLeft(): boolean {
@@ -208,7 +209,11 @@ export class MarioPlayer {
   }
 
   get isFiery(): boolean {
-    return this.fiery
+    return this.status === 'fire'
+  }
+
+  get hasPowerUp(): boolean {
+    return this.status !== 'small'
   }
 
   get usesFieryPalette(): boolean {
@@ -285,8 +290,9 @@ export class MarioPlayer {
     if (this.injuryTimer > 0) this.injuryTimer--
   }
 
-  tickFrameWithoutMovement(): void {
+  tickFrameWithoutMovement(castleVictory = false): void {
     this.frame++
+    if (castleVictory && this.injuryControl !== 0) this.injuryControl--
     if (!this.isFrozen) this.tickWalkAndSideTimers()
   }
 
@@ -336,7 +342,7 @@ export class MarioPlayer {
     if (!this.isSpriteVisible) return
     const timer = this.fireballThrowingTimer
     this.fireballThrowingTimer = 0
-    if (!this.fiery || this.isFrozen || this.state === PlayerState.Climbing || timer === 0 || this.walkTimer >= timer) return
+    if (!this.isFiery || this.isFrozen || this.state === PlayerState.Climbing || timer === 0 || this.walkTimer >= timer) return
 
     this.fireballThrowingTimer = this.walkTimer
     this.throwingRows = this.xSpeed !== 0 || (buttons & HORIZONTAL_BUTTONS) !== 0 ? 3 : 4
@@ -357,7 +363,7 @@ export class MarioPlayer {
   }
 
   get timersRunOnNextTick(): boolean {
-    return this.deathTimer === 1 || !this.isFrozen
+    return this.deathTimer === 1 || this.injuryControl === 1 || !this.isFrozen
   }
 
   get deathHoldActive(): boolean {
@@ -440,17 +446,18 @@ export class MarioPlayer {
   }
 
   growFromMushroom(): void {
-    if (this.big || this.isFrozen) return
+    if (this.hasPowerUp || this.isFrozen) return
+    this.status = 'big'
     this.growthTimer = 0xff
     this.groundForPowerUp()
   }
 
   applyGrowthPowerUp(): void {
-    if (this.isFrozen || this.fiery) return
-    if (!this.big) {
+    if (this.isFrozen || this.isFiery) return
+    if (!this.hasPowerUp) {
       this.growFromMushroom()
     } else {
-      this.fiery = true
+      this.status = 'fire'
       this.requestPlayerPalette(true)
       this.fireTimer = 0xff
       this.groundForPowerUp()
@@ -609,11 +616,11 @@ export class MarioPlayer {
 
   takeEnemyHit(): void {
     if (!this.canTakeEnemyHit) return
-    if (!this.big) {
+    if (!this.hasPowerUp) {
       this.dieFromEnemy()
       return
     }
-    this.fiery = false
+    this.status = 'small'
     this.requestPlayerPalette(false)
     this.state = PlayerState.Jumping
     this.injuryControl = 0xff
@@ -627,7 +634,8 @@ export class MarioPlayer {
   }
 
   dieFromTimeUp(): void {
-    this.big = this.fiery = false
+    this.big = false
+    this.status = 'small'
     this.growthFrame = undefined
     this.growthTimer = this.fireTimer = 0
     this.startDeath()
@@ -649,6 +657,7 @@ export class MarioPlayer {
     pipeMotion?: SidePipeMotion,
     disableBackgroundCollision = false,
     deferWalkAdvance = false,
+    castleVictoryWalk = false,
   ): void {
     this.frame++
     this.growthResetDraw = false
@@ -680,16 +689,18 @@ export class MarioPlayer {
       return
     }
     let holdSizeMovement = false
-    if (this.injuryControl !== 0) {
+    if (castleVictoryWalk && this.injuryControl !== 0) {
+      // Victory walks call PlayerCtrlRoutine directly, skipping the size-change task.
+      if (--this.injuryControl === 0) this.tickFrameTimers()
+    } else if (this.injuryControl !== 0) {
       this.injuryControl--
       if (this.injuryControl === 0xf0) {
-        this.big = false
-        this.controlCollisionBox = undefined
-        this.shrinkFrame = this.walkFrame = 0
+        this.beginSizeChange()
       }
       // Movement checks the size-change flag before the graphics pass can clear it.
-      holdSizeMovement = this.shrinkFrame !== undefined
-      this.stepShrinkArtwork()
+      holdSizeMovement = this.shrinkFrame !== undefined || this.growthFrame !== undefined
+      if (this.big) this.stepGrowthArtwork()
+      else this.stepShrinkArtwork()
       if (this.injuryControl >= 0xf0) {
         this.updatePose(0)
         return
@@ -789,22 +800,35 @@ export class MarioPlayer {
   private stepGrowth(): void {
     this.growthTimer--
     if (this.growthTimer === 0xf8) {
-      this.big = true
-      this.controlCollisionBox = undefined
-      this.growthFrame = 0
-      this.walkFrame = 0
+      this.beginSizeChange()
       this.pose = 'standing'
     }
-    if (this.growthFrame === undefined) {
+    if (this.growthFrame === undefined && this.shrinkFrame === undefined) {
       this.updatePoseWithoutMovement()
-    } else if ((this.artworkPhase & 3) === 0) {
+    } else if (this.big) {
+      this.stepGrowthArtwork()
+    } else {
+      this.stepShrinkArtwork()
+    }
+    if (this.growthTimer === 0xc4) this.growthTimer = 0
+  }
+
+  private beginSizeChange(): void {
+    this.big = !this.big
+    this.controlCollisionBox = undefined
+    this.walkFrame = 0
+    this.growthFrame = this.big ? 0 : undefined
+    this.shrinkFrame = this.big ? undefined : 0
+  }
+
+  private stepGrowthArtwork(): void {
+    if (this.growthFrame !== undefined && (this.artworkPhase & 3) === 0) {
       this.growthFrame++
       if (this.growthFrame === GROWTH_POSES.length) {
         this.growthFrame = undefined
         this.growthResetDraw = true
       }
     }
-    if (this.growthTimer === 0xc4) this.growthTimer = 0
   }
 
   private stepShrinkArtwork(): void {
@@ -1022,7 +1046,7 @@ export class MarioPlayer {
     } else if (this.underwater) {
       this.ySpeed = 1
     } else {
-      const hit = blockObjects?.tryHit(column, row, metatile, this.big)
+      const hit = blockObjects?.tryHit(column, row, metatile, this.big, this.hasPowerUp)
       if (hit === 'bumped') this.squareOneCue = Sfx_Bump
       this.ySpeed = hit === 'shattered' ? -2 : blockObjects !== undefined && hit === undefined ? 1 : 0
     }

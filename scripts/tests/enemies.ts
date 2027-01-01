@@ -2014,7 +2014,7 @@ test('staged Lakitu and Spiny contacts use even initialized frames but keep dist
     const [egg] = enemies.spinies
     assert.ok(egg)
     Object.assign(player, {
-      x: 316, y: stompLakitu ? 80 : 44, ySpeed: 2, yPositionFraction: 0, yMoveForce: 0, big: true, state: PlayerState.Jumping,
+      x: 316, y: stompLakitu ? 80 : 44, ySpeed: 2, yPositionFraction: 0, yMoveForce: 0, big: true, status: 'big', state: PlayerState.Jumping,
     })
 
     assert.equal(game.step()?.squareOne, undefined)
@@ -2946,7 +2946,8 @@ test('staged Bloober contact uses the even initialized frame without changing he
     game.step()
     Object.assign(squid, { intervalTimer: 1 })
     Object.assign(player, {
-      x: 316, y, ySpeed: speed, yMoveForce: 0, yPositionFraction: 0, big: value === 0, state: PlayerState.Jumping,
+      x: 316, y, ySpeed: speed, yMoveForce: 0, yPositionFraction: 0,
+      big: value === 0, status: value === 0 ? 'big' : 'small', state: PlayerState.Jumping,
     })
     if (water) player.startStarInvincibility()
 
@@ -3056,7 +3057,10 @@ test('staged Cheep Cheep contact uses even initialized frames for land stomps an
     if (!water) {
       Object.assign(fish, { x: 320, y: 136, xSpeed: 0x10, ySpeed: -1, xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 })
     }
-    Object.assign(player, { x: 316, y: 126, ySpeed: 2, yPositionFraction: 0, yMoveForce: 0, big: water, state: PlayerState.Jumping })
+    Object.assign(player, {
+      x: 316, y: 126, ySpeed: 2, yPositionFraction: 0, yMoveForce: 0,
+      big: water, status: water ? 'big' : 'small', state: PlayerState.Jumping,
+    })
 
     assert.equal(game.step()?.squareOne, undefined)
     assert.ok(fish.collisionBox && player.overlapsBox(fish.collisionBox))
@@ -3679,7 +3683,7 @@ test('hammer contact uses byte Y edges without the ordinary climbing or player Y
     for (let phase = 1; phase <= 16; phase++) misc.step(phase, 0)
     const player = new MarioPlayer(100, playerY)
     player.state = state
-    player['big'] = big
+    Object.assign(player, { big, status: big ? 'big' : 'small' })
     misc.step(17, 0, 0, player)
     const hammer = misc['slots'][1]
     assert.ok(hammer && 'xSpeed' in hammer)
@@ -4563,7 +4567,7 @@ test('nonfatal firebar damage plays on the next pass even if the normal palette 
     attempt.scrollX = 50
     game.step()
     Object.assign(attempt, { scrollX: 100, spriteX: 220 })
-    Object.assign(player, { x: 320, y: 100, big: true, fiery: true, state: PlayerState.Grounded })
+    Object.assign(player, { x: 320, y: 100, big: true, status: 'fire', state: PlayerState.Grounded })
     player.uploadPlayerPalette(true)
     if (coin) attempt['parser'].blockBuffer.setMetatile(20, 6, 0xc2)
 

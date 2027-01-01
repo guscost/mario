@@ -3555,7 +3555,7 @@ test('live small lifts consume both shots on an even tick at the saved second de
   for (const id of [SmallLiftUp, SmallLiftDown]) {
     const blocks = flatGround()
     const player = new MarioPlayer(338, 160)
-    Object.assign(player, { big: true, fiery: true, ySpeed: 2, state: PlayerState.Falling })
+    Object.assign(player, { big: true, status: 'fire', ySpeed: 2, state: PlayerState.Falling })
     const enemies = new EnemySystem(Uint8Array.of(0x44, 0x80 | id, 0xff), blocks, 0, cue => player.queueSquareOneCue(cue))
     const shots = new FireballSystem(blocks, enemies)
     enemies.step(50, 0)

@@ -272,7 +272,7 @@ test('a landing throw keeps its directional feet on vertical pipe contact, then 
   const { attempt } = game
   const { player } = attempt
   Object.assign(player, {
-    x: 72, y: 143, ySpeed: 1, state: PlayerState.Falling, big: true, fiery: true, movingDirection: Right_Dir,
+    x: 72, y: 143, ySpeed: 1, state: PlayerState.Falling, big: true, status: 'fire', movingDirection: Right_Dir,
   })
   assert.equal(game.step(Down_Dir | Right_Dir | B_Button)?.squareOne, Sfx_Fireball)
   assert.equal(player.verticalPipeContact, true)
@@ -299,7 +299,7 @@ test('vertical pipe descent preserves the entry B latch and updates fireballs un
     ...base, objectData: Uint8Array.of(0x49, 0x79, 0xfd), enemyData: Uint8Array.of(0x0e, 0xc2, 0, 0xff),
   })
   const { player, fireballs } = game.attempt
-  Object.assign(player, { x: 72, y: 144, big: true, fiery: true })
+  Object.assign(player, { x: 72, y: 144, big: true, status: 'fire' })
   game.step()
   const [live, blast] = fireballs['slots']
   const seedShots = () => {
@@ -429,7 +429,7 @@ test('a pipe handoff clears both fireball slots and samples held B only after co
       enemyData: Uint8Array.of(0x0e, destination, 0, 0xff),
     }, sources)
     const outside = game.attempt
-    Object.assign(outside.player, { x: 72, y: 144, big: true, fiery: true })
+    Object.assign(outside.player, { x: 72, y: 144, big: true, status: 'fire' })
     game.step()
     assert.equal(game.step(Down_Dir | B_Button)?.squareOne, Sfx_PipeDown_Injury)
     for (let tick = 0; tick < 48; tick++) assert.equal(game.step(B_Button)?.squareOne, undefined)
@@ -581,7 +581,7 @@ test('a side exit samples B on contact, clears it on the forced walk, and skips 
   })
   const { attempt } = game
   const { player, fireballs } = attempt
-  Object.assign(player, { x: 83, y: 176, big: true, fiery: true })
+  Object.assign(player, { x: 83, y: 176, big: true, status: 'fire' })
   const [live, blast] = fireballs['slots']
   Object.assign(blast, { state: 0x80, x: 160, y: 96 })
 
@@ -1612,7 +1612,7 @@ test('a pre-registered cloud return counts the commit tick as area initializatio
     objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0x0e, 0x28, 3, 0xff),
   }, sources)
   const source = game.attempt
-  Object.assign(source.player, { x: 120, big: true, fiery: true })
+  Object.assign(source.player, { x: 120, big: true, status: 'fire' })
   assert.equal(game.step(B_Button)?.squareOne, Sfx_Fireball)
   const precedingShots = source.fireballs.sprites.slice()
   assert.equal(precedingShots.length, 1)

@@ -698,7 +698,7 @@ test('alternate score writes share the explosion and block bank without losing e
   Object.assign(koopa, { x: 330, y: 96 })
   enemies['queuePoints'](bro, 6, 104, 145)
   enemies['queuePoints'](koopa, 3, 104, 213)
-  Object.assign(player, { big: true, fiery: true })
+  Object.assign(player, { big: true, status: 'fire' })
   Object.assign(fireballs['slots'][0], { state: 0x80, x: 253, y: 104 })
   const offsets = (popups: typeof attempt.enemyScoreSprites) => popups.map(popup => [popup.x, enemies.scorePopupOamOffset(popup)])
 
@@ -1828,7 +1828,7 @@ test('Star music restore consumes every held-zero request on the following sound
   const { attempt } = game
   const { player, blockObjects } = attempt
   for (let tick = 0; tick < 41; tick++) game.step()
-  Object.assign(player, { x: 64, big: true, starTimer: 4 })
+  Object.assign(player, { x: 64, big: true, status: 'big', starTimer: 4 })
   blockObjects.powerUp.spawn(64, 192, 'flower')
   blockObjects.powerUp['item']!.state = 0x80
 
@@ -2363,7 +2363,7 @@ test('staged debris uploads the initialized flips from its composition tick', ()
   const brick = resolveMetatileByte(0x52)
   game.attempt['parser'].blockBuffer.setMetatile(8, 7, 0x52)
   world.setMetatile(8, 9, brick.tiles, brick.paletteIndex)
-  Object.assign(player, { x: 128, y: 154, ySpeed: -2, big: true, state: PlayerState.Jumping })
+  Object.assign(player, { x: 128, y: 154, ySpeed: -2, big: true, status: 'big', state: PlayerState.Jumping })
   assert.equal(game.step()?.noise, Sfx_BrickShatter)
   assert.deepEqual([blockObjects.chunks.length, world.getTile(16, 18), game.hudScore], [0, brick.tiles[0], 0])
   game.step()
@@ -3212,7 +3212,7 @@ test('Fire Flower pickup plays on the next pass even if the Fire palette upload 
     const { attempt } = game
     const { player, blockObjects: { powerUp } } = attempt
     game.step()
-    Object.assign(player, { x: 64, big: true })
+    Object.assign(player, { x: 64, big: true, status: 'big' })
     powerUp.spawn(64, 192, 'flower')
     powerUp['item']!.state = 0x80
     if (coin) attempt['parser'].blockBuffer.setMetatile(4, 11, 0xc2)
@@ -3249,7 +3249,7 @@ test('Fire Flower artwork advances an expired walk pose but holds motion and the
   const { player, blockObjects: { powerUp } } = attempt
   game.step()
   Object.assign(player, {
-    x: 64, big: true, xSpeed: 0x10, xSpeedAbsolute: 0x10, movingDirection: Right_Dir, walkTimer: 1,
+    x: 64, big: true, status: 'big', xSpeed: 0x10, xSpeedAbsolute: 0x10, movingDirection: Right_Dir, walkTimer: 1,
   })
   powerUp.spawn(64, 192, 'flower')
   powerUp['item']!.state = 0x80
@@ -3271,7 +3271,7 @@ test('an airborne Fire Flower pickup draws the newly grounded pose on contact', 
   const { attempt } = game
   const { player, blockObjects: { powerUp } } = attempt
   game.step()
-  Object.assign(player, { x: 64, y: 96, big: true, state: PlayerState.Falling })
+  Object.assign(player, { x: 64, y: 96, big: true, status: 'big', state: PlayerState.Falling })
   powerUp.spawn(64, 112, 'flower')
   powerUp['item']!.state = 0x80
   assert.equal(game.step()?.squareTwo, Sfx_PowerUpGrab)
@@ -3285,7 +3285,7 @@ test('the final Fire Flower draw resets palette zero before Star colors resume',
   const { attempt } = game
   const { player, blockObjects: { powerUp } } = attempt
   for (let tick = 0; tick < 5; tick++) game.step()
-  Object.assign(player, { x: 64, big: true })
+  Object.assign(player, { x: 64, big: true, status: 'big' })
   player.startStarInvincibility()
   powerUp.spawn(64, 192, 'flower')
   powerUp['item']!.state = 0x80
@@ -3309,7 +3309,7 @@ test('a synchronous entrance uses the game frame for Fire Flower flashes without
   const { attempt } = game
   const { player, blockObjects } = attempt
   for (let frame = 1; frame <= 21; frame++) game.step()
-  Object.assign(player, { x: 64, y: 96, big: true })
+  Object.assign(player, { x: 64, y: 96, big: true, status: 'big' })
   player.startStarInvincibility()
   blockObjects.powerUp.spawn(64, 112, 'flower')
   blockObjects.powerUp['item']!.state = 0x80
@@ -4014,7 +4014,7 @@ test('block draws replace only the matching explosion OAM group, even offscreen'
     const game = new WorldOneGame({ ...base, objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0xff) })
     const { attempt } = game
     const { player, fireballs, blockObjects } = attempt
-    Object.assign(player, { big: true, fiery: true })
+    Object.assign(player, { big: true, status: 'fire' })
     const [masked, other] = [fireballs['slots'][blockSlot], fireballs['slots'][blockSlot ^ 1]]
     Object.assign(masked, { state: 0x80, x: 72, y: 96 })
     Object.assign(other, { state: 1, x: 112, y: 96 })
@@ -4047,7 +4047,7 @@ test('a staged fireball skips an odd-frame overlap, then draws the even-frame im
   assert.equal(enemies.spawnPiranhaPlant({ x: 77, y: 136 }), true)
   for (let phase = 171; phase < 175; phase++) game.step()
   Object.assign(player, {
-    big: true, fiery: true, y: 140, ySpeed: 0, yMoveForce: 0, yPositionFraction: 0, state: PlayerState.Jumping,
+    big: true, status: 'fire', y: 140, ySpeed: 0, yMoveForce: 0, yPositionFraction: 0, state: PlayerState.Jumping,
   })
 
   assert.equal(game.step(B_Button)?.squareOne, Sfx_Fireball)
@@ -4105,7 +4105,7 @@ test('a walk timer reload cancels the throw overlay before the standing zero-tim
     const game = new WorldOneGame({ ...base, objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0xff) })
     const { attempt } = game
     const { player } = attempt
-    Object.assign(player, { x: 64, big: true, fiery: true })
+    Object.assign(player, { x: 64, big: true, status: 'fire' })
     assert.equal(game.step(B_Button)?.squareOne, Sfx_Fireball)
     assert.deepEqual([attempt.playerSprite.artwork.throwingRows, attempt.fireballDraw.sprites], [0, []])
     const directions = walk ? Right_Dir : 0
@@ -4137,7 +4137,7 @@ test('a fireball launched on the walk timer expiry tick holds the current walk f
   for (const launch of [false, true]) {
     const game = new WorldOneGame({ ...base, objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0xff) })
     const { player } = game.attempt
-    Object.assign(player, { x: 64, big: true, fiery: true })
+    Object.assign(player, { x: 64, big: true, status: 'fire' })
     for (let tick = 1; tick <= 7; tick++) game.step(Right_Dir)
     assert.deepEqual([player.pose, player['walkTimer'], player['walkFrame']], ['walk2', 1, 1])
 
@@ -4187,7 +4187,7 @@ test('fireball terrain sound waits for the next pass even if the impact shot is 
     })
     const { attempt } = game
     const { fireballs, player } = attempt
-    Object.assign(player, { x: 80, big: true, fiery: true })
+    Object.assign(player, { x: 80, big: true, status: 'fire' })
     const [shot] = fireballs['slots']
     Object.assign(shot, { state: 1, x: 48, y: 109, ySpeed: 4 })
     game.attempt['parser'].blockBuffer.setMetatile(3, 5, 0x51)
@@ -4261,8 +4261,8 @@ test('underwater fireballs defeat Bloobers and Star Mario defeats underwater ene
   const game = new WorldOneGame({ ...water, enemyData: Uint8Array.of(0x46, 0x80 | Bloober, 0xff) })
   const { player, enemies } = game.attempt
   game.attempt.scrollX = 50
-  player['big'] = true
-  player['fiery'] = true
+  Object.assign(player, { big: true, status: 'big' })
+  player['status'] = 'fire'
   player.x = 260
   player.y = 112
   game.step()
@@ -4294,7 +4294,7 @@ test('loose coin pickup works while crouching and while swimming', () => {
   registerAreaData(sources, 0x20, Uint8Array.of(0x50, 1, 0x4a, 0x40, 0xfd), Uint8Array.of(0xff))
   const game = new WorldOneGame(getAreaDataAddrs(0x20, sources), sources)
   const { player, parser } = game.attempt
-  player['big'] = true
+  Object.assign(player, { big: true, status: 'big' })
   assert.equal(parser.blockBuffer.getMetatile(4, 10), 0xc2)
   player.x = 58
   player.y = 176

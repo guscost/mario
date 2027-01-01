@@ -12,7 +12,7 @@ import { Bloober, BuzzyBeetle, Goomba, GreenKoopa, HammerBro, Lakitu, Spiny } fr
 import type { BowserDisguise, BowserPose, CastleRescuePose, HammerBroPose, KoopaPose } from './enemies'
 import type { FireballSprite } from './fireballs'
 import type { FlagpoleSprite } from './flagpole'
-import type { PlayerPose } from './player'
+import { SMALL_PLAYER_SPRITE_Y_OFFSET, type PlayerPose } from './player'
 import type { ScorePopupSprite } from './scorePopup'
 import { NES_PALETTE_RGBA32, paletteColorToString } from './paletteModel'
 
@@ -668,7 +668,13 @@ export function renderSmallMario(
   flipH = false,
   paletteIndex = 0,
   occluded?: BackgroundOccluder,
+  throwingRows: 0 | 3 | 4 = 0,
 ): void {
+  if (throwingRows !== 0) {
+    renderPlayerRows(ctx, x, y - SMALL_PLAYER_SPRITE_Y_OFFSET, palettes.sprite[paletteIndex],
+      [0xfc, 0xfc, 0xfc, 0xfc, ...MarioPoses[pose]], flipH, throwingRows, pose === 'standing' ? 1 : 0, occluded)
+    return
+  }
   renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], MarioPoses[pose], flipH, 0, pose === 'standing' ? 1 : 0, occluded)
 }
 

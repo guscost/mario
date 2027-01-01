@@ -269,7 +269,7 @@ test('a flame spawn plays noise on the next pass unless same-tick brick shatter 
     a.scrollX = 50
     a.player.x = 100
     if (shatter) {
-      Object.assign(a.player, { big: true })
+      Object.assign(a.player, { big: true, status: 'big' })
       a['parser'].blockBuffer.setMetatile(6, 9, 0x51)
     }
     const audio = new GameAudio()

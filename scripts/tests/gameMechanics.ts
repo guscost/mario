@@ -233,7 +233,7 @@ test('underwater fireball launches preserve the NES speed for both direction bit
     })
     const { player, fireballs } = game.attempt
     Object.assign(player, {
-      x: 96, y: 112, big: true, fiery: true, state: PlayerState.Jumping,
+      x: 96, y: 112, big: true, status: 'fire', state: PlayerState.Jumping,
       facingDirection: Right_Dir, movingDirection: Right_Dir,
     })
 
@@ -326,7 +326,7 @@ test('a swim kick uses the right-facing bit and the active artwork phase indepen
     const { player } = game.attempt
     for (let elapsed = staged ? 171 : 1; elapsed < tick; elapsed++) game.step()
     Object.assign(player, {
-      x: 96, y: 112, big: fire, fiery: fire, state: PlayerState.Jumping,
+      x: 96, y: 112, big: fire, status: fire ? 'fire' : 'small', state: PlayerState.Jumping,
       facingDirection: Right_Dir, movingDirection: Right_Dir, walkFrame: frame,
     })
     if (directions === 0) player['facingDirection'] = facing
@@ -1915,7 +1915,7 @@ test('a dual-button vine exit can retain zero facing for the next fireball launc
     ...base, objectData: Uint8Array.of(0x6f, 0x55, 0xfd), enemyData: Uint8Array.of(0xff),
   })
   const { player, fireballs } = game.attempt
-  Object.assign(player, { x: 89, y: 100, big: true, fiery: true, state: PlayerState.Falling })
+  Object.assign(player, { x: 89, y: 100, big: true, status: 'fire', state: PlayerState.Falling })
   game.step()
   assert.deepEqual([player.x, player.state, player.facingBits], [89, PlayerState.Climbing, Right_Dir])
   game.step()
@@ -2081,7 +2081,7 @@ test('injury keeps the hit-frame B latch through the initial hold and skips samp
     ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0xff),
   })
   const { player, fireballs } = game.attempt
-  Object.assign(player, { big: true, fiery: true })
+  Object.assign(player, { big: true, status: 'fire' })
   assert.equal(game.step(B_Button)?.squareOne, Sfx_Fireball)
   player.takeEnemyHit()
 
@@ -2248,7 +2248,7 @@ test('staged injury blink skips pose and throw updates on odd initialized frames
   const { attempt } = game
   const { player } = attempt
   Object.assign(player, {
-    x: 64, big: true, fiery: true, injuryTimer: 3, pose: 'walk1', walkFrame: 1, walkTimer: 3, fireballThrowingTimer: 7,
+    x: 64, big: true, status: 'fire', injuryTimer: 3, pose: 'walk1', walkFrame: 1, walkTimer: 3, fireballThrowingTimer: 7,
   })
   const lastSpriteX = attempt.spriteX
 
@@ -2271,7 +2271,7 @@ test('staged injury blink skips pose and throw updates on odd initialized frames
 test('staged injury shrink advances on the same frame clock as the blink', () => {
   const game = stagedStandingRetry()
   const { player } = game.attempt
-  Object.assign(player, { x: 64, big: true, xSpeed: 0x10, xSpeedAbsolute: 0x10, movingDirection: Right_Dir })
+  Object.assign(player, { x: 64, big: true, status: 'big', xSpeed: 0x10, xSpeedAbsolute: 0x10, movingDirection: Right_Dir })
   player.takeEnemyHit()
 
   for (let tick = 1; tick <= 15; tick++) game.step(Right_Dir)
@@ -2457,7 +2457,7 @@ test('timeout uploads the last Fire Mario throw before the first stationary deat
     ...resolveAreaData(0, 0), objectData: Uint8Array.of(0xfd), enemyData: Uint8Array.of(0xff),
   })
   const { attempt } = game
-  Object.assign(attempt.player, { big: true, fiery: true })
+  Object.assign(attempt.player, { big: true, status: 'fire' })
   attempt.player.uploadPlayerPalette(true)
   attempt['timeRemaining'] = 0
   attempt['timerTicks'] = 1
@@ -2524,7 +2524,7 @@ test('a timeout during injury invincibility keeps the last sprite X on hidden de
   })
   const { attempt } = game
   const { player } = attempt
-  Object.assign(player, { big: true })
+  Object.assign(player, { big: true, status: 'big' })
   player.takeEnemyHit()
   for (let tick = 0; tick < 55; tick++) game.step()
   assert.equal(player.isFrozen, false)

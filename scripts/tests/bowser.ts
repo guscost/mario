@@ -399,7 +399,7 @@ test('a hidden page-zero Bowser rear still checks Star contact at its wrapped bo
     enemies['retiredDuplicatePageY'] = -0x100
     Object.assign(boss, { bodyControls: 0x80, movingDirection: Right_Dir, y: 0xf0 })
     const player = new MarioPlayer(304, playerY)
-    player['big'] = true
+    Object.assign(player, { big: true, status: 'big' })
     player.startStarInvincibility()
     enemies.step(100, 0, player, false, true, 204, undefined, 0, phase)
 
@@ -1418,7 +1418,7 @@ test('the axe sequence expires an existing throw overlay without stepping the pr
   const game = setupBridgeCastle(Uint8Array.of(0x18, 0xad, 0xff))
   const { attempt } = game
   const { player, fireballs } = attempt
-  Object.assign(player, { big: true, fiery: true })
+  Object.assign(player, { big: true, status: 'fire' })
   assert.equal(game.step(B_Button)?.squareOne, Sfx_Fireball)
   assert.equal(player.throwingRows, 4)
   const lastGameplayShot = fireballs.sprites.slice()
@@ -1573,7 +1573,7 @@ test('staged bridge Bowser uses initialized contact parity without shifting brid
   const boss = enemies.bowser
   assert.ok(boss)
   Object.assign(boss, { feetCounter: 2, x: player.x + 4 })
-  player['big'] = true
+  Object.assign(player, { big: true, status: 'big' })
   // Exercise a collapse where the local enemy count and the NMI byte disagree.
   enemies['frame']++
   const axeTile = world.getTile(26, 16)
@@ -1602,7 +1602,7 @@ test('synchronous bridge Bowser skips the odd frame after the axe', () => {
   const boss = enemies.bowser
   assert.ok(boss)
   boss.x = player.x + 4
-  player['big'] = true
+  Object.assign(player, { big: true, status: 'big' })
 
   assert.equal(game.step()?.squareOne, undefined)
   assert.deepEqual([game['frameCounter'], boss.halves[0].playerContact, boss.feetCounter], [5, false, 29])
@@ -1777,7 +1777,7 @@ test('a staged victory firebar uses initialized artwork phase without shifting i
   const { player, enemies } = attempt
   Object.assign(attempt, { scrollX: 100, spriteX: 212 })
   Object.assign(player, {
-    x: 312, y: 76, big: true, state: PlayerState.Grounded, movingDirection: Right_Dir,
+    x: 312, y: 76, big: true, status: 'big', state: PlayerState.Grounded, movingDirection: Right_Dir,
     xSpeed: 0, xSpeedAbsolute: 0, xMoveForce: 0, xPositionFraction: 0, ySpeed: 0, yMoveForce: 0, yPositionFraction: 0,
   })
 
@@ -1810,7 +1810,7 @@ test('a nonfatal victory firebar hit plays its injury cue on the following sound
   const { player, enemies } = attempt
   Object.assign(attempt, { scrollX: 100, spriteX: 212 })
   Object.assign(player, {
-    x: 312, y: 76, big: true, fiery: true, state: PlayerState.Grounded, movingDirection: Right_Dir,
+    x: 312, y: 76, big: true, status: 'fire', state: PlayerState.Grounded, movingDirection: Right_Dir,
     xSpeed: 0, xSpeedAbsolute: 0, xMoveForce: 0, xPositionFraction: 0, ySpeed: 0, yMoveForce: 0, yPositionFraction: 0,
   })
   player.uploadPlayerPalette(true)
@@ -1987,7 +1987,7 @@ test('the world-end timer uses the running interval phase and commits the next w
     const { attempt } = game
     game.levelNumber = 3
     game.lives = 2
-    attempt.player['big'] = true
+    Object.assign(attempt.player, { big: true, status: 'big' })
     attempt['parser'].blockBuffer.setMetatile(2, 5, 0xc2)
     assert.equal(attempt.blockObjects.tryCollectCoin(2, 5), true)
     const registerNext = (areaPointer: number) =>
@@ -2154,7 +2154,7 @@ test('World 8 unlocks the selector on held B at expiry and starts a fresh hard-m
   const game = setupVictoryWalk(0, true, Uint8Array.of(0x90, 0xb5, 0xff), 7, sources)
   const { attempt } = game
   game.levelNumber = 3
-  attempt.player['big'] = true
+  Object.assign(attempt.player, { big: true, status: 'big' })
   attempt['parser'].blockBuffer.setMetatile(2, 5, 0xc2)
   assert.equal(attempt.blockObjects.tryCollectCoin(2, 5), true)
   let audioTick = 0

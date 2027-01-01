@@ -268,6 +268,23 @@ test('player sprite columns wrap their origins independently, not their clipped 
   }
 })
 
+test('Small Fire Mario draws the full throwing pose at rest and keeps his small feet while moving', () => {
+  const palettes = resolvePalettes(GroundPaletteData, 0x22)
+  const capture = (draw: (canvas: { fillStyle: string; fillRect: (x: number, y: number) => void }) => void) => {
+    const pixels = new Map<number, string>()
+    const canvas = { fillStyle: '', fillRect(x: number, y: number) { pixels.set(y * 256 + x, this.fillStyle) } }
+    draw(canvas)
+    return pixels
+  }
+  const fullThrow = capture(canvas => renderBigMario(canvas, 40, 80, palettes, 'standing', false, 0, 4))
+  assert.deepEqual(capture(canvas => renderSmallMario(canvas, 40, 96, palettes, 'standing', false, 0, undefined, 4)), fullThrow)
+  const movingThrow = capture(canvas => renderSmallMario(canvas, 40, 96, palettes, 'walk1', false, 0, undefined, 3))
+  const smallWalk = capture(canvas => renderSmallMario(canvas, 40, 96, palettes, 'walk1'))
+  const feetStart = 104 * 256
+  assert.deepEqual([...movingThrow].filter(([index]) => index >= feetStart), [...smallWalk].filter(([index]) => index >= feetStart))
+  assert.deepEqual([...movingThrow].filter(([index]) => index < feetStart), [...fullThrow].filter(([index]) => index < feetStart))
+})
+
 test('the death pose uses the selected palette and clips against opaque background pixels', () => {
   const palettes = resolvePalettes(GroundPaletteData, 0x22)
   const actual = new Map<number, string>()
@@ -917,7 +934,7 @@ test('staged background and player palettes follow the initialized phase without
   assert.equal(attempt.backgroundPalette3Color, 0x17)
 
   for (let phase = 195; phase <= 199; phase++) game.step()
-  Object.assign(player, { x: 64, big: true })
+  Object.assign(player, { x: 64, big: true, status: 'big' })
   blockObjects.powerUp.spawn(64, 192, 'flower')
   blockObjects.powerUp['item']!.state = 0x80
   assert.equal(game.step()?.squareTwo, Sfx_PowerUpGrab)

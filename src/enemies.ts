@@ -1582,7 +1582,7 @@ export class EnemySystem {
           if (record?.kind === 'entrance') {
             if (record.world === this.worldNumber) this.currentEntrance = record
           } else if (record?.kind === 'enemy' && record.id === PowerUpObject && (!record.hardOnly || this.secondaryHardMode)) {
-            this.spawnStreamPowerUp?.(record.x, record.y, areaPlayer?.isBig ?? false)
+            this.spawnStreamPowerUp?.(record.x, record.y, areaPlayer?.hasPowerUp ?? false)
           }
         }
         continue
@@ -2207,7 +2207,7 @@ export class EnemySystem {
               : this.retiredEnemyMotion[ORDINARY_ENEMY_SLOTS])
           const koopa = tip instanceof NormalEnemy ? tip.retainedSlotKoopa : undefined
           if (koopa) this.slots[ORDINARY_ENEMY_SLOTS] = undefined
-          this.rearmStreamPowerUp?.(areaPlayer?.isBig ?? false, position, koopa)
+          this.rearmStreamPowerUp?.(areaPlayer?.hasPowerUp ?? false, position, koopa)
           this.queueSquareTwoCue?.(Sfx_GrowPowerUp)
           return
         }

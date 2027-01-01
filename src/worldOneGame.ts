@@ -906,6 +906,7 @@ export class WorldOneGame {
         levelNumber: request.levelNumber,
         primaryHardMode: newGame ? this.worldSelectUnlocked : this.attempt.primaryHardMode,
         form: newGame ? 'small' : this.attempt.player.form,
+        big: newGame ? false : this.attempt.player.isBig,
         previousTime: newGame ? undefined : this.attempt.timerDigits,
         timerReloadRequested: !fromEntrance || this.attempt.timerReloadPending,
         runStandingEntrance: true,
