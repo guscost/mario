@@ -1174,6 +1174,7 @@ class FirebarEnemy {
   readonly counterClockwise: boolean
   readonly boundBoxControl = 3
   spinState = 0
+  lastVisibleBalls = 0
 
   constructor(readonly id: number, x: number, y: number, readonly frontSlot: number,
     readonly duplicateSlot?: number, readonly tail?: NormalEnemy | NoRunEnemy,
@@ -1204,12 +1205,14 @@ class FirebarEnemy {
     const pivotOamOffset = spriteOffsets?.[this.frontSlot]
     const duplicateOamOffset = tailSlot === undefined ? undefined : spriteOffsets?.[tailSlot]
     const segmentCount = this.id === LongFirebar ? 11 : 5
+    let visibleBalls = 0
     for (let segment = 0; segment < segmentCount; segment++) {
       const offsets = firebarOffsets[segment]
       const dx = offsets[Math.min(horizontal, 16 - horizontal)]
       const dy = offsets[Math.min(vertical, 16 - vertical)]
       const segmentX = (x + ((mirror & 1) !== 0 ? dx : -dx)) & 0xff
       const hidden = Math.abs(segmentX - x) >= 0x59
+      if (!hidden) visibleBalls++
       if (hidden && this.id !== LongFirebar) continue
       const y = hidden ? 0xf8 : (this.y + ((mirror & 2) !== 0 ? dy : -dy)) & 0xff
       const part: FirebarSegment = { x: segmentX, y }
@@ -1217,6 +1220,7 @@ class FirebarEnemy {
       if (base !== undefined) part.oamOffset = base + 4 * (segment < 5 ? segment + 1 : segment - 5)
       segments.push(part)
     }
+    this.lastVisibleBalls = visibleBalls
     const firebar = { alternate: (frame & 4) !== 0, segments, ...(pivotOamOffset === undefined ? {} : { pivotOamOffset }) }
     return { x, y: this.y, flipH: (frame & 8) !== 0, firebar }
   }
@@ -3265,6 +3269,7 @@ export class EnemySystem {
           this.enemyGraphicsScratch = enemy.spinState >> 8
           const tailSlot = enemy.id === LongFirebar ? this.sharedDuplicate?.slot ?? enemy.duplicateSlot : undefined
           const sprite = enemy.sprite(x, phase, spriteOffsets, tailSlot)
+          counts.firebarBalls += enemy.lastVisibleBalls
           const { pivotOamOffset, segments } = sprite.firebar
           if (pivotOamOffset !== undefined) this.stagedLinkedTileOwners.set(pivotOamOffset, sprite)
           for (const { oamOffset } of segments) {
@@ -3718,6 +3723,7 @@ export class EnemySystem {
       if (enemy.frameTimer === 0) counts.bowserJump++
       return charge(enemy.disguise !== undefined ? 'bowserDisguise' : evenContactFrame ? 'bowserEven' : 'bowserOdd')
     }
+    if (enemy instanceof BowserFlameEnemy) return charge('bowserFlame')
     if (enemy instanceof FirebarEnemy) {
       if (slot === enemy.duplicateSlot) return charge('emptyNoLoad')
       const x = enemy.x - screenLeftX
@@ -5063,8 +5069,9 @@ function emptyCannonCounts(): CannonEstimateCounts {
 function emptyEnemyCounts(): EnemyEstimateCounts {
   return {
     slots: 0, empty: 0, emptySpecial: 0, emptyNoLoad: 0, bowserDisguise: 0, bowserEven: 0,
-    bowserOdd: 0, bowserJump: 0, firebarOffscreen: 0, firebarLong: 0, firebarShort: 0,
-    pipePlant: 0, podobooHigh: 0, podobooLow: 0, hammerBro: 0, bulletBillCannon: 0,
+    bowserOdd: 0, bowserJump: 0, bowserFlame: 0, firebarOffscreen: 0, firebarLong: 0,
+    firebarShort: 0, firebarBalls: 0, pipePlant: 0, podobooHigh: 0, podobooLow: 0, hammerBro: 0,
+    bulletBillCannon: 0,
     bulletBill: 0, lakitu: 0, spiny: 0, blooberCheep: 0, paratroopaOffscreen: 0,
     paratroopa: 0, balanceLift: 0, smallLiftOnscreen: 0, smallLiftOffscreen: 0,
     platformOnscreen: 0, platformOffscreen: 0, jumpspring: 0, vineSpecial: 0, vine: 0,

@@ -3731,6 +3731,45 @@ test('hammer contact sees the shared offscreen bits from a coin or the preceding
   }
 })
 
+test('reused misc slots inherit fractional vertical force and fraction from retired hammers and coins', () => {
+  const reused = new MiscObjects()
+  assert.ok(reused.spawnHammer({ x: 4, y: 120, movingDirection: Left_Dir }, 8, () => false))
+  // Step 15 charging frames + airborne frames until the hammer crosses the left screen edge with non-zero yMoveForce.
+  let phase = 1
+  while (reused['slots'][8] !== undefined) reused.step(phase++, 0, 0)
+
+  const fresh = new MiscObjects()
+  assert.ok(reused.spawnHammer({ x: 200, y: 105, movingDirection: Left_Dir }, 8, () => false))
+  assert.ok(fresh.spawnHammer({ x: 200, y: 105, movingDirection: Left_Dir }, 8, () => false))
+  for (let i = 0; i < 40; i++) {
+    reused.step(phase + i, 0, 0)
+    fresh.step(phase + i, 0, 0)
+  }
+  assert.ok((reused.hammers[0]?.y ?? 0) > (fresh.hammers[0]?.y ?? 0),
+    'retained Misc_Y_MoveForce/Misc_YMF_Dummy pulls the respawned hammer lower')
+})
+
+test('GetMiscBoundBox X=slot+9 offset bug clamps right-screen hammer hitboxes using block or prior misc X', () => {
+  for (const [blockX, shouldHit] of [[0, false], [260, true]] as const) {
+    const misc = new MiscObjects(undefined, [0, blockX, 0, 0])
+    assert.ok(misc.spawnHammer({ x: 310, y: 100, movingDirection: Right_Dir }, 1, () => false))
+    for (let phase = 1; phase <= 16; phase++) misc.step(phase, 0, 100)
+    const player = new MarioPlayer(312, 70)
+    misc.step(17, 0, 100, player)
+    assert.equal(player.isDying, shouldHit, `slot 1 with blockSlotX[1]=${blockX}`)
+  }
+
+  for (const [slot0X, shouldHit] of [[120, false], [260, true]] as const) {
+    const misc = new MiscObjects()
+    assert.ok(misc.spawnHammer({ x: slot0X, y: 200, movingDirection: Right_Dir }, 0, () => false))
+    assert.ok(misc.spawnHammer({ x: 310, y: 100, movingDirection: Right_Dir }, 4, () => false))
+    for (let phase = 1; phase <= 16; phase++) misc.step(phase, 0, 100)
+    const player = new MarioPlayer(312, 70)
+    misc.step(17, 0, 100, player)
+    assert.equal(player.isDying, shouldHit, `slot 4 with misc slot 0 at x=${slot0X}`)
+  }
+})
+
 test('a staged hammer spins on the initialized phase and reverses on odd saved-box contact', () => {
   const game = stagedStandingRetry()
   const { attempt } = game

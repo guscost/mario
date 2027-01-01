@@ -8,7 +8,7 @@ import {
 
 function emptyFireball(): FireballEstimateCounts {
   return {
-    nonFiery: false, spawned: 0, explosionActive: 0, explosionDone: 0, active: 0, erased: 0,
+    nonFiery: false, spawned: 0, explosionActive: 0, explosionDone: 0, active: 0, bounced: 0, erased: 0,
     spawnedActive: 0, hit: 0, hitCheckRuns: 0, hitCheckPlatform: 0, hitCheckFlattened: 0,
     hitCheckMasked: 0, hitCheckLeft: 0, hitCheckRight: 0, hitCheckOverlap: 0, hitCheckFallback: 0,
   }
@@ -28,8 +28,9 @@ function emptyCannon(): CannonEstimateCounts {
 function emptyEnemy(): EnemyEstimateCounts {
   return {
     slots: 0, empty: 0, emptySpecial: 0, emptyNoLoad: 0, bowserDisguise: 0, bowserEven: 0,
-    bowserOdd: 0, bowserJump: 0, firebarOffscreen: 0, firebarLong: 0, firebarShort: 0,
-    pipePlant: 0, podobooHigh: 0, podobooLow: 0, hammerBro: 0, bulletBillCannon: 0,
+    bowserOdd: 0, bowserJump: 0, bowserFlame: 0, firebarOffscreen: 0, firebarLong: 0,
+    firebarShort: 0, firebarBalls: 0, pipePlant: 0, podobooHigh: 0, podobooLow: 0, hammerBro: 0,
+    bulletBillCannon: 0,
     bulletBill: 0, lakitu: 0, spiny: 0, blooberCheep: 0, paratroopaOffscreen: 0,
     paratroopa: 0, balanceLift: 0, smallLiftOnscreen: 0, smallLiftOffscreen: 0,
     platformOnscreen: 0, platformOffscreen: 0, jumpspring: 0, vineSpecial: 0, vine: 0,
@@ -75,12 +76,12 @@ describe('computeNmiEstimateBreakdown', () => {
 
   test('fireball: base + per-iteration counts, hit check priced once per run', () => {
     const fireball: FireballEstimateCounts = {
-      ...emptyFireball(), spawned: 1, explosionActive: 1, explosionDone: 1, active: 1, erased: 1,
+      ...emptyFireball(), spawned: 1, explosionActive: 1, explosionDone: 1, active: 1, bounced: 1, erased: 1,
       spawnedActive: 1, hit: 1, hitCheckRuns: 1, hitCheckPlatform: 1, hitCheckFlattened: 1,
       hitCheckMasked: 1, hitCheckLeft: 1, hitCheckRight: 1, hitCheckOverlap: 1, hitCheckFallback: 1,
     }
     const expected = params.fireballBase + params.fireballSpawn + params.fireballExplosionActive
-      + params.fireballExplosionDone + params.fireballActive + params.fireballErased
+      + params.fireballExplosionDone + params.fireballActive + params.fireballBounced + params.fireballErased
       + params.fireballSpawnedExtra + params.fireballHitExtra + params.fireballHitCheckFallback
       + params.fireballHitCheckBase + params.fireballHitCheckPlatform + params.fireballHitCheckFlattened
       + params.fireballHitCheckMasked + params.fireballHitCheckLeft + params.fireballHitCheckRight
@@ -214,14 +215,15 @@ describe('computeNmiEstimateBreakdown', () => {
     const probe = baseInput({
       isCrouching: true, scrolledThisStep: false, hitThisStep: 'shattered', throwingRows: 3,
       fireball: {
-        ...emptyFireball(), spawned: 1, explosionActive: 1, explosionDone: 1, active: 1, erased: 1,
+        ...emptyFireball(), spawned: 1, explosionActive: 1, explosionDone: 1, active: 1, bounced: 1, erased: 1,
         spawnedActive: 1, hit: 1, hitCheckRuns: 1, hitCheckPlatform: 1, hitCheckFlattened: 1,
         hitCheckMasked: 1, hitCheckLeft: 1, hitCheckRight: 1, hitCheckOverlap: 1, hitCheckFallback: 1,
       },
       airBubbleSlots: 3,
       enemy: {
         ...emptyEnemy(), empty: 1, emptySpecial: 1, emptyNoLoad: 1, bowserDisguise: 1, bowserEven: 1,
-        bowserOdd: 1, bowserJump: 1, firebarOffscreen: 1, firebarLong: 1, firebarShort: 1, pipePlant: 1,
+        bowserOdd: 1, bowserJump: 1, bowserFlame: 1, firebarOffscreen: 1, firebarLong: 1, firebarShort: 1,
+        firebarBalls: 1, pipePlant: 1,
         podobooHigh: 1, podobooLow: 1, hammerBro: 1, bulletBillCannon: 1, bulletBill: 1, lakitu: 1,
         spiny: 1, blooberCheep: 1, paratroopaOffscreen: 1, paratroopa: 1, balanceLift: 1,
         smallLiftOnscreen: 1, smallLiftOffscreen: 1, platformOnscreen: 1, platformOffscreen: 1,

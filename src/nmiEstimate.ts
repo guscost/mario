@@ -33,6 +33,7 @@ export interface NmiEstimateParams {
   fireballExplosionActive: number
   fireballExplosionDone: number
   fireballActive: number
+  fireballBounced: number
   fireballErased: number
   fireballSpawnedExtra: number
   fireballHitExtra: number
@@ -56,9 +57,11 @@ export interface NmiEstimateParams {
   enemyBowserEven: number
   enemyBowserOdd: number
   enemyBowserJump: number
+  enemyBowserFlame: number
   enemyFirebarOffscreen: number
   enemyFirebarLong: number
   enemyFirebarShort: number
+  enemyFirebarBall: number
   enemyPipePlant: number
   enemyPodobooHigh: number
   enemyPodobooLow: number
@@ -156,121 +159,124 @@ export interface NmiEstimateParams {
 }
 
 export const DEFAULT_NMI_ESTIMATE_PARAMS: NmiEstimateParams = {
-  budget: 23718,
-  playerCrouchNoScroll: 3251,
-  playerNoScrollLockedOrStill: 3484,
-  playerGrounded: 3092,
-  playerAirborne: 2737,
-  hitShattered: 2320,
+  budget: 23717,
+  playerCrouchNoScroll: 3213,
+  playerNoScrollLockedOrStill: 3260,
+  playerGrounded: 3093,
+  playerAirborne: 2909,
+  hitShattered: 2076,
   hitBumped: 895,
   fireballNonFiery: 100,
-  fireballBase: 310,
-  fireballSpawn: 124,
-  fireballExplosionActive: 234,
+  fireballBase: 307,
+  fireballSpawn: 138,
+  fireballExplosionActive: 148,
   fireballExplosionDone: 67,
-  fireballActive: 1177,
-  fireballErased: 550,
-  fireballSpawnedExtra: 93,
-  fireballHitExtra: 419,
+  fireballActive: 1352,
+  fireballBounced: 134,
+  fireballErased: 570,
+  fireballSpawnedExtra: 107,
+  fireballHitExtra: 311,
   fireballHitCheckFallback: 432,
-  fireballHitCheckBase: 240,
-  fireballHitCheckPlatform: 12,
+  fireballHitCheckBase: 111,
+  fireballHitCheckPlatform: 48,
   fireballHitCheckFlattened: 19,
-  fireballHitCheckMasked: 18,
-  fireballHitCheckLeft: 70,
-  fireballHitCheckRight: 95,
-  fireballHitCheckOverlap: 216,
-  airBubble: 701,
-  enemyBase: 720,
-  enemyEmptySlot: 252,
-  enemyEmptySlotSpecial: 99,
-  enemyEmptySlotNoLoad: 41,
+  fireballHitCheckMasked: 72,
+  fireballHitCheckLeft: 18,
+  fireballHitCheckRight: 25,
+  fireballHitCheckOverlap: 113,
+  airBubble: 690,
+  enemyBase: 717,
+  enemyEmptySlot: 400,
+  enemyEmptySlotSpecial: 191,
+  enemyEmptySlotNoLoad: 112,
   enemyBowserDisguise: 1930,
-  enemyBowserEven: 3845,
-  enemyBowserOdd: 1751,
-  enemyBowserJump: 117,
-  enemyFirebarOffscreen: 547,
-  enemyFirebarLong: 5000,
-  enemyFirebarShort: 2927,
+  enemyBowserEven: 3700,
+  enemyBowserOdd: 1924,
+  enemyBowserJump: 346,
+  enemyBowserFlame: 1399,
+  enemyFirebarOffscreen: 599,
+  enemyFirebarLong: 4285,
+  enemyFirebarShort: 2638,
+  enemyFirebarBall: 98,
   enemyPipePlant: 1960,
-  enemyPodobooHigh: 2433,
-  enemyPodobooLow: 2600,
-  enemyHammerBro: 2803,
-  enemyBulletBillCannon: 117,
+  enemyPodobooHigh: 2319,
+  enemyPodobooLow: 2346,
+  enemyHammerBro: 2679,
+  enemyBulletBillCannon: 150,
   enemyBulletBill: 1983,
-  enemyLakitu: 3414,
-  enemySpiny: 2700,
-  enemyBlooberCheep: 2179,
-  enemyParatroopaOffscreen: 2366,
-  enemyParatroopa: 2730,
+  enemyLakitu: 3337,
+  enemySpiny: 2556,
+  enemyBlooberCheep: 2162,
+  enemyParatroopaOffscreen: 2223,
+  enemyParatroopa: 2587,
   enemyBalanceLift: 1950,
   enemySmallLiftOnscreen: 1400,
   enemySmallLiftOffscreen: 1100,
-  enemyPlatformOnscreen: 1850,
+  enemyPlatformOnscreen: 2114,
   enemyPlatformOffscreen: 974,
   enemyJumpspring: 1191,
   enemyVineSpecial: 1506,
   enemyVine: 125,
   enemyRetainer: 1000,
-  enemyNoRun: 106,
+  enemyNoRun: 105,
   enemyCastleFlag: 566,
   enemyOrdinaryPowerUp: 1500,
   enemyNormalDefeatedOffscreen: 2640,
-  enemyNormalDefeated: 1785,
-  enemyNormalSliding: 3074,
-  enemyNormalStunned: 2200,
+  enemyNormalDefeated: 1918,
+  enemyNormalSliding: 3098,
+  enemyNormalStunned: 2137,
   enemyNormalOffscreenFar: 1800,
-  enemyNormalOffscreen: 1535,
-  enemyNormalBase: 2616,
-  enemyNormalPairOdd: 140,
-  enemyNormalPairEven: 97,
+  enemyNormalOffscreen: 1808,
+  enemyNormalBase: 2540,
+  enemyNormalPairOdd: 125,
+  enemyNormalPairEven: 43,
   enemyFallback: 200,
-  enemyScorePopup: 123,
+  enemyScorePopup: 67,
   enemySpawned: 280,
   enemySpawnedPipePlant: 215,
   enemyPipePlantErased: 1080,
-  enemyPipePlantDefeatedVisible: 1785,
-  enemyPipePlantDefeatedHidden: 1320,
-  enemyPipePlantVisibleOnscreen: 1525,
-  enemyPipePlantVisibleOffscreen: 1850,
+  enemyPipePlantDefeatedVisible: 1775,
+  enemyPipePlantDefeatedHidden: 1302,
+  enemyPipePlantVisibleOnscreen: 1619,
+  enemyPipePlantVisibleOffscreen: 1871,
   enemyPipePlantHiddenOnscreen: 2280,
   enemyPipePlantHiddenOffscreen: 1800,
-  enemyPipePlantEvenExtra: 100,
+  enemyPipePlantEvenExtra: 334,
   enemyVineShort: 160,
-  cannonBase: 141,
-  cannonWater: 21,
-  cannonBillLaunched: 2050,
+  cannonBase: 139,
+  cannonWater: 20,
+  cannonBillLaunched: 2083,
   cannonBillUnlaunched: 2104,
   cannonBillErased: 246,
   cannonSpawn: 120,
-  playerGfxThrowing: 1800,
-  playerGfxNormal: 1295,
-  blockBase: 112,
-  blockActive: 1053,
-  blockActiveHas: 152,
-  blockShattered: 1350,
+  playerGfxThrowing: 1707,
+  playerGfxNormal: 1347,
+  blockBase: 109,
+  blockActive: 904,
+  blockActiveHas: 43,
+  blockShattered: 1128,
   blockWroteTile: 290,
-  miscBase: 143,
+  miscBase: 140,
   miscHammerUnpositioned: 150,
   miscHammerOffscreen: 250,
-  miscHammerAirborneHit: 950,
-  miscHammerAirborne: 918,
-  miscHammerCharging: 300,
+  miscHammerAirborneHit: 1087,
+  miscHammerAirborne: 873,
+  miscHammerCharging: 724,
   miscCoinExpired: 215,
-  miscCoin: 450,
-  timerBase: 111,
-  timerWrote: 302,
-  colorWrote: 200,
-  parserTask73: 2600,
-  parserTask6215: 2444,
+  miscCoin: 567,
+  timerBase: 108,
+  timerWrote: 513,
+  colorWrote: 187,
+  parserTask73: 2578,
+  parserTask6215: 2230,
   parserTask4: 141,
-  parserTask0: 662,
+  parserTask0: 898,
   parserPendingRemoval: 15,
-  parserIdle: 32,
-  slotFiveIdle: 155,
-  slotFiveActiveBase: 1547,
+  parserIdle: 57,
+  slotFiveIdle: 61,
+  slotFiveActiveBase: 1630,
   slotFiveActivePhase: 180,
-  slotFiveFlower: 1908,
+  slotFiveFlower: 1901,
   slotFiveOther: 2220,
 }
 
@@ -297,6 +303,8 @@ export interface FireballEstimateCounts {
   explosionDone: number
   /** Slots that were active (state 1) and survived this step. */
   active: number
+  /** Active slots that bounced off solid terrain this step. */
+  bounced: number
   /** Slots that were active (state 1) and were erased this step. */
   erased: number
   /** Active slots that were spawned this step. */
@@ -368,12 +376,16 @@ export interface EnemyEstimateCounts {
   bowserOdd: number
   /** Bowser / Bowser-rear slots with frameTimer 0 (jump). */
   bowserJump: number
+  /** Bowser flame projectiles. */
+  bowserFlame: number
   /** Firebars offscreen. */
   firebarOffscreen: number
   /** Long firebars onscreen. */
   firebarLong: number
   /** Short firebars onscreen. */
   firebarShort: number
+  /** Unclipped outer firebar segments onscreen (`|sprX - relX| < $59`). */
+  firebarBalls: number
   /** Pipe plants (pre-step state). */
   pipePlant: number
   /** Podoboo with y >= 240. */
@@ -531,7 +543,7 @@ export function computeNmiEstimateBreakdown(
   const fireball = f.nonFiery ? params.fireballNonFiery
     : params.fireballBase + f.spawned * params.fireballSpawn
       + f.explosionActive * params.fireballExplosionActive + f.explosionDone * params.fireballExplosionDone
-      + f.active * params.fireballActive + f.erased * params.fireballErased
+      + f.active * params.fireballActive + f.bounced * params.fireballBounced + f.erased * params.fireballErased
       + f.spawnedActive * params.fireballSpawnedExtra + f.hit * params.fireballHitExtra
       + f.hitCheckFallback * params.fireballHitCheckFallback
       + f.hitCheckRuns * params.fireballHitCheckBase
@@ -547,8 +559,9 @@ export function computeNmiEstimateBreakdown(
     + e.emptyNoLoad * params.enemyEmptySlotNoLoad
     + e.bowserDisguise * params.enemyBowserDisguise + e.bowserEven * params.enemyBowserEven
     + e.bowserOdd * params.enemyBowserOdd + e.bowserJump * params.enemyBowserJump
+    + e.bowserFlame * params.enemyBowserFlame
     + e.firebarOffscreen * params.enemyFirebarOffscreen + e.firebarLong * params.enemyFirebarLong
-    + e.firebarShort * params.enemyFirebarShort + e.pipePlant * params.enemyPipePlant
+    + e.firebarShort * params.enemyFirebarShort + e.firebarBalls * params.enemyFirebarBall + e.pipePlant * params.enemyPipePlant
     + e.podobooHigh * params.enemyPodobooHigh + e.podobooLow * params.enemyPodobooLow
     + e.hammerBro * params.enemyHammerBro + e.bulletBillCannon * params.enemyBulletBillCannon
     + e.bulletBill * params.enemyBulletBill + e.lakitu * params.enemyLakitu

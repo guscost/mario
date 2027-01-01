@@ -29,6 +29,7 @@ class Fireball {
   xPositionFraction = 0
   yPositionFraction = 0
   yMoveForce = 0
+  bouncedOnLastStep = false
   private bouncing = false
 
   launch(player: MarioPlayer): void {
@@ -43,6 +44,7 @@ class Fireball {
   }
 
   step(blocks: BlockBuffer, scrollX: number, frame: number, player: MarioPlayer): FireballSprite | undefined {
+    this.bouncedOnLastStep = false
     if (this.state === 0) return
     if (this.state >= 0x80) {
       const explosionFrame = (this.state++ & 0x07) >> 1
@@ -64,6 +66,7 @@ class Fireball {
         this.ySpeed = -3
         this.y &= ~7
         this.bouncing = true
+        this.bouncedOnLastStep = true
       }
     } else {
       this.bouncing = false
@@ -196,6 +199,7 @@ export class FireballSystem {
       } else if (prevState === 1) {
         if (fireball.state === 0) counts.erased++
         else counts.active++
+        if (fireball.bouncedOnLastStep) counts.bounced++
         if (index === spawnedSlot) counts.spawnedActive++
         if (hit) counts.hit++
       }
@@ -209,7 +213,7 @@ export class FireballSystem {
 
 function emptyFireballCounts(): FireballEstimateCounts {
   return {
-    nonFiery: false, spawned: 0, explosionActive: 0, explosionDone: 0, active: 0, erased: 0,
+    nonFiery: false, spawned: 0, explosionActive: 0, explosionDone: 0, active: 0, bounced: 0, erased: 0,
     spawnedActive: 0, hit: 0, hitCheckRuns: 0, hitCheckPlatform: 0, hitCheckFlattened: 0,
     hitCheckMasked: 0, hitCheckLeft: 0, hitCheckRight: 0, hitCheckOverlap: 0, hitCheckFallback: 0,
   }
