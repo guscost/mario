@@ -85,7 +85,7 @@ test('ROM loader rejects invalid or non-SMB1 ROM files without corrupting loaded
 })
 
 test('parseBk2File extracts and parses Super_Mario_Bros_crash_1105f.bk2 and runs on WorldOneGame', async () => {
-  const bk2Path = path.resolve(__dirname, '../../Super_Mario_Bros_crash_1105f.bk2')
+  const bk2Path = path.resolve(__dirname, '../../movies/Super_Mario_Bros_crash_1105f.bk2')
   const bytes = new Uint8Array(fs.readFileSync(bk2Path))
   const movie = await parseBk2File(bytes)
 
@@ -215,7 +215,7 @@ test('FM2 parser decodes text, binary, fourscore, zapper ports, length caps, and
 })
 
 test('parseMovieFile dispatches BK2 and FM2 files and FM2 replays identically to BK2 on WorldOneGame', async () => {
-  const bk2Path = path.resolve(__dirname, '../../Super_Mario_Bros_crash_1105f.bk2')
+  const bk2Path = path.resolve(__dirname, '../../movies/Super_Mario_Bros_crash_1105f.bk2')
   const bk2Bytes = new Uint8Array(fs.readFileSync(bk2Path))
   const bk2Movie = await parseMovieFile(bk2Bytes, 'Super_Mario_Bros_crash_1105f.bk2')
 
