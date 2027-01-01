@@ -2471,7 +2471,7 @@ export class EnemySystem {
       } else if (enemy instanceof CheepCheepEnemy) {
         if (enemy.defeated) continue
         enemy.screenX = enemy.x - screenLeftX
-        this.defeatFish(enemy, false)
+        this.defeatFish(enemy, false, playerX)
       } else if (enemy instanceof BlooberEnemy) {
         if (enemy.defeated) continue
         enemy.screenX = enemy.x - screenLeftX
@@ -3092,11 +3092,11 @@ export class EnemySystem {
           if (!player.overlapsBox(box)) {
             enemy.playerContact = false
           } else if (player.isStarInvincible) {
-            this.defeatFish(enemy, false)
+            this.defeatFish(enemy, false, player.x)
           } else if (!enemy.playerContact) {
             enemy.playerContact = true
             if (this.areaType !== AreaType.Water && (player.ySpeed > 0 || player.y + 12 < enemy.y || this.stompTimer !== 0)) {
-              this.defeatFish(enemy, true)
+              this.defeatFish(enemy, true, player.x)
               player.bounceFromStomp(-3)
             } else {
               player.takeEnemyHit()
@@ -4763,10 +4763,19 @@ export class EnemySystem {
     }
   }
 
-  private defeatFish(enemy: CheepCheepEnemy, stomped: boolean): void {
-    if (stomped) this.queuePoints(enemy, 2)
-    enemy.defeat(stomped ? 0 : this.areaType === AreaType.Water ? -1 : -3)
-    if (!stomped) {
+  private defeatFish(enemy: CheepCheepEnemy, stomped: boolean, playerX: number): void {
+    if (stomped) {
+      this.queuePoints(enemy, 2)
+      if (enemy instanceof FlyingCheepCheepEnemy && enemy.retainedDirection === undefined) {
+        enemy.retainedDirection = enemy.xSpeed < 0 ? Left_Dir : Right_Dir
+      }
+      enemy.xSpeed = 0
+      enemy.defeat(0)
+    } else {
+      const movingRight = enemy.x >= playerX
+      if (enemy instanceof FlyingCheepCheepEnemy) enemy.retainedDirection = movingRight ? Right_Dir : Left_Dir
+      enemy.xSpeed = movingRight ? 0x10 : -0x10
+      enemy.defeat(this.areaType === AreaType.Water ? -1 : -3)
       this.queuePoints(enemy, 2)
       this.queueSquareOneCue?.(Sfx_EnemySmack)
     }
