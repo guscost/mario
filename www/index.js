@@ -8181,6 +8181,11 @@
     get areaFrenzyQueueByte() {
       return this.queuedAreaFrenzy ?? 0;
     }
+    get activeFrenzyByte() {
+      if (this.fireworkRequested) return Fireworks;
+      if (this.pendingFlame) return BowserFlame;
+      return this.areaFrenzy ?? 0;
+    }
     get duplicateSlotByte() {
       const latest = this.latestLinkedEnemy;
       return (latest instanceof BowserEnemy ? latest.rearSlot : latest?.duplicateSlot) ?? 0;
@@ -9722,7 +9727,7 @@
       return this.primaryHardMode ? 12 : 8;
     }
     get hasFrenzyRequest() {
-      return this.fireworkRequested || this.areaFrenzy !== void 0 || this.pendingFlame;
+      return this.activeFrenzyByte !== 0;
     }
     clearFrenzyBuffer() {
       this.fireworkRequested = false;
@@ -12154,6 +12159,8 @@
           switch (address) {
             case 1724:
               return this.blockObjects.brickCoinTimerFlag;
+            case 1739:
+              return this.enemies.activeFrenzyByte;
             case 1740:
               return Number(this.secondaryHardMode);
             case 1741:

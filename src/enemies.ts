@@ -768,6 +768,12 @@ export class EnemySystem {
     return this.queuedAreaFrenzy ?? 0
   }
 
+  get activeFrenzyByte(): number {
+    if (this.fireworkRequested) return Fireworks
+    if (this.pendingFlame) return BowserFlame
+    return this.areaFrenzy ?? 0
+  }
+
   get duplicateSlotByte(): number {
     const latest = this.latestLinkedEnemy
     return (latest instanceof BowserEnemy ? latest.rearSlot : latest?.duplicateSlot) ?? 0
@@ -2367,7 +2373,7 @@ export class EnemySystem {
   }
 
   private get hasFrenzyRequest(): boolean {
-    return this.fireworkRequested || this.areaFrenzy !== undefined || this.pendingFlame
+    return this.activeFrenzyByte !== 0
   }
 
   private clearFrenzyBuffer(): void {

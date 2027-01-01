@@ -364,6 +364,7 @@ export class AreaAttempt {
       readProbeSpillByte: address => {
         switch (address) {
           case 0x06bc: return this.blockObjects.brickCoinTimerFlag
+          case 0x06cb: return this.enemies.activeFrenzyByte
           case 0x06cc: return Number(this.secondaryHardMode)
           case 0x06cd: return this.enemies.areaFrenzyQueueByte
           case 0x06ce: return this.fireballs.counterByte

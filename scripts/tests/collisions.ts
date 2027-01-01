@@ -9,7 +9,7 @@ import { Sfx_BrickShatter, Sfx_Bump, Sfx_CoinGrab, Sfx_EnemySmack, Sfx_EnemyStom
 import { DeathMusic, GroundMusic, Silence, StarPowerMusic } from '../../src/constants/bitmasks'
 import { Sfx_GrowVine } from '../../src/constants/bitmasks'
 import { A_Button, B_Button, Left_Dir, Right_Dir } from '../../src/constants/gameConstants'
-import { Bloober, BuzzyBeetle, FlyCheepCheepFrenzy, Goomba, GreenKoopa, HammerBro, RedKoopa } from '../../src/constants/enemyIds'
+import { Bloober, BuzzyBeetle, FlyCheepCheepFrenzy, Goomba, GreenKoopa, HammerBro, RedKoopa, Stop_Frenzy } from '../../src/constants/enemyIds'
 import { NTSC_FRAME_RATE } from '../../src/constants/gameTimers'
 import { GROUND_BRICK_COINS } from '../../src/constants/metatiles'
 import { EnemySystem } from '../../src/enemies'
@@ -1425,6 +1425,27 @@ test('a bottom-edge Star turns around on the last jumping-coin slot after a coin
   assert.equal(move(), 0x10)
   miscObjects.spawnCoin(80, 144)
   assert.equal(move(), -0x10)
+})
+
+test('a wrapped Star probe bounces on a running frenzy, not a queued start request', () => {
+  const area = { ...resolveAreaData(0, 0), enemyData: Uint8Array.of(0xff) }
+  const attempt = new AreaAttempt(area, 0, false, 0, 0, createRandomRegister())
+  const slot = attempt.blockObjects.powerUp
+  slot.spawn(424, 14, 'star')
+  const star = slot['item']
+  assert.ok(star)
+  const drop = () => {
+    Object.assign(star, { x: 424, y: 6, state: 0x80, xSpeed: 0, ySpeed: 1, yMoveForce: 0, yPositionFraction: 0 })
+    slot.step(2, 256, false)
+    return star.ySpeed
+  }
+  attempt.enemies.queueAreaFrenzy(FlyCheepCheepFrenzy)
+  assert.equal(drop(), 1)
+  attempt.enemies.step(256, 0)
+  assert.equal(drop(), -3)
+  attempt.enemies.queueAreaFrenzy(Stop_Frenzy)
+  attempt.enemies.step(256, 0)
+  assert.equal(drop(), 1)
 })
 
 test('wrapped terrain probes see hammer ownership and contact latches, including after a failed spawn', () => {
