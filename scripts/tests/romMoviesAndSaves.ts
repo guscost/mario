@@ -13,7 +13,7 @@ import {
   type RomCacheStorage,
 } from '../../src/romLoader'
 import { findAreaPointer, getAreaDataAddrs, hasAreaData, resolveAreaData } from '../../src/areaPointer'
-import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
+import { A_Button, B_Button, Down_Dir, Left_Dir, MinusWorld, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
 import { Bowser } from '../../src/constants/enemyIds'
 import { BG_TILE_BANK_OFFSET, decodeTile } from '../../src/chrDecoder'
 import { evaluateSpriteScanlines } from '../../src/spriteEvaluation'
@@ -39,10 +39,11 @@ import { Sfx_GrowVine } from '../../src/constants/bitmasks'
 import { Goomba } from '../../src/constants/enemyIds'
 import { EnemySystem } from '../../src/enemies'
 import { FrameRenderer, paletteKeyFor, resolvePlayfieldPalettes } from '../../src/frameRenderer'
-import { SPACE_TILE } from '../../src/gameText'
+import { DASH_TILE, SPACE_TILE } from '../../src/gameText'
 import { Nametable } from '../../src/nametableModel'
 import { NES_PALETTE_RGBA32 } from '../../src/paletteModel'
-import { SMALL_PLAYER_SPRITE_Y_OFFSET } from '../../src/player'
+import { PlayerState, SMALL_PLAYER_SPRITE_Y_OFFSET } from '../../src/player'
+import { renderLifeScreen, renderStatusBar } from '../../src/statusBarRenderer'
 import { finishIntermission, TEST_ROM_BYTES } from './helpers'
 
 test('all 34 extracted area and enemy streams resolve for every world area', () => {
@@ -576,6 +577,49 @@ test('MoviePlayer replays lag-heavy smb1 playaround2.fm2 and 4-2 playaround.fm2 
     [fourTwoGame.attempt.player.x, fourTwoGame.attempt.player.y, fourTwoGame.lives, fourTwoGame.coins, fourTwoGame.score],
     [3175, 160, 3, 53, 58350],
   )
+})
+
+test('the early 1-2 warp pipe enters Minus World and its water exit loops without resetting the clock', async () => {
+  const file = '4-2 playaround.fm2'
+  const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))
+  const movie = new MoviePlayer(await parseMovieFile(bytes, file))
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.preparePowerOnTitle()
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (movie.frameIndex < 3654) movie.step(game, audio)
+  const step = (buttons: number, count: number) => {
+    for (let i = 0; i < count; i++) game.stepWithAudio(buttons, audio)
+  }
+  step(Left_Dir | B_Button, 16)
+  step(Right_Dir, 13)
+  step(Down_Dir, 55)
+  const water = game.attempt
+  assert.deepEqual([game.worldNumber, game.levelNumber, water.area.areaPointer], [MinusWorld, 0, 0x01])
+  assert.deepEqual(water.area, resolveAreaData(1, 2))
+  const hud = new Nametable()
+  renderLifeScreen(hud, game.lives, false, game.levelNumber, game.worldNumber)
+  assert.deepEqual([17, 18, 19].map(x => hud.getTile(x, 10)), [0x100 + SPACE_TILE, 0x100 + DASH_TILE, 0x101])
+  renderStatusBar(hud, game.displayHud)
+  assert.deepEqual([19, 20, 21].map(x => hud.getTile(x, 3)), [0x100 + SPACE_TILE, 0x100 + DASH_TILE, 0x101])
+
+  for (let i = 0; i < 320 && (game.screen !== 'playing' || water.entranceActive); i++) step(0, 1)
+  assert.equal(water.entranceActive, false)
+  const parser = water['parser']
+  const stream = water['columnStream']
+  for (let i = 0; i < 128 && parser.currentPageLoc * 16 + parser.currentColumnPos < 194; i++) {
+    stream.step(32)
+    for (let tick = 0; tick < 7; tick++) stream.step(0)
+    stream.upload()
+  }
+  water.scrollX = 2880
+  Object.assign(water.player, { x: 3012, y: 112, state: PlayerState.Grounded, ySpeed: 0, yMoveForce: 0, yPositionFraction: 0 })
+  step(Right_Dir, 1)
+  assert.equal(water.sideExitPhase, 'entering')
+  assert.equal(water.enemies.entrance, undefined)
+  for (let i = 0; i < 60 && game.attempt === water; i++) step(Right_Dir, 1)
+  assert.notEqual(game.attempt, water)
+  assert.deepEqual([game.worldNumber, game.levelNumber, game.attempt.area.areaPointer], [MinusWorld, 0, 0x01])
+  assert.deepEqual([game.screen, game.attempt.player.y, game.attempt.timerDigits], ['areaTransition', 0xf0, water.timerDigits])
 })
 
 test('browserInput maps P1 keyboard and P2 numpad keys and clamps numeric parameters', () => {

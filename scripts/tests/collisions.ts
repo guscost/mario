@@ -3523,6 +3523,28 @@ test('fireballs bounce on a struck block without consuming it, but pass through 
   }
 })
 
+test('a bottom-edge fireball can bounce on the live parser column byte beyond the second collision bank', () => {
+  const area = resolveAreaData(0, 0)
+  const parser = createAreaColumnParser(area.objectData, area.header, area.areaType, 0)
+  const blocks = parser.blockBuffer
+  const fireAtBottom = () => {
+    const shots = new FireballSystem(blocks)
+    shots.step(1, 128, B_Button, new MarioPlayer(244, 228, 'fire'))
+    return shots.estimateCounts.bounced
+  }
+  assert.equal(fireAtBottom(), 0)
+  for (let i = 0; i < 16; i++) parser.incrementColumn()
+  assert.equal(fireAtBottom(), 1)
+
+  parser.parseColumn()
+  assert.equal(blocks.readProbeByteAtPixel(448, 0xf0), parser.metatileBuffer[11])
+  parser.metatileBuffer[0] = STRUCK_BLOCK_METATILE
+  assert.equal(blocks.readProbeByteAtPixel(272, 0xf0), STRUCK_BLOCK_METATILE)
+  blocks.clearProbeByteAtPixel(272, 0xf0)
+  assert.equal(parser.metatileBuffer[0], 0)
+  assert.equal(blocks.readProbeByteAtPixel(480, 0xf0), undefined)
+})
+
 test('fireball erasure uses the packed offscreen mask at all four edges', () => {
   const blocks = flatGround()
   const player = makeFireMario(blocks, 40)
