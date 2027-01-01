@@ -94,6 +94,26 @@ export function parseBk2Header(text: string): Record<string, string> {
   return header
 }
 
+function isTruthyHeaderFlag(header: Record<string, string>, key: string): boolean {
+  const target = key.toLowerCase()
+  for (const [k, v] of Object.entries(header)) {
+    if (k.toLowerCase() === target) {
+      const normalized = v.trim().toLowerCase()
+      return normalized === 'true' || normalized === '1'
+    }
+  }
+  return false
+}
+
+function assertSupportedBk2Header(header: Record<string, string>): void {
+  if (isTruthyHeaderFlag(header, 'StartsFromSavestate')) {
+    throw new Error('BK2 movies that start from a savestate are not supported.')
+  }
+  if (isTruthyHeaderFlag(header, 'StartsFromSaveRam')) {
+    throw new Error('BK2 movies that start from save RAM are not supported.')
+  }
+}
+
 export function parseBk2InputLog(text: string): Bk2Frame[] {
   let groups: KeyAction[][] = DEFAULT_LOG_GROUPS
   const frames: Bk2Frame[] = []
@@ -267,9 +287,11 @@ export async function parseBk2File(bytes: Uint8Array): Promise<Bk2Movie> {
       throw new Error('Invalid BK2 archive: missing "Input Log.txt".')
     }
     const headerBytes = entries.get('header.txt')
+    const header = headerBytes ? parseBk2Header(decoder.decode(headerBytes)) : {}
+    assertSupportedBk2Header(header)
     return {
       frames: parseBk2InputLog(decoder.decode(inputLogBytes)),
-      header: headerBytes ? parseBk2Header(decoder.decode(headerBytes)) : {},
+      header,
     }
   }
 

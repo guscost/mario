@@ -25,6 +25,7 @@ export interface SerializedPowerOnBootOptions {
   frameCounter?: number
   prngSeedHex?: string
   prngInitialShifts?: number
+  titleSetupTicks?: number
   worldSelectUnlocked?: boolean
 }
 
@@ -46,6 +47,7 @@ function serializeBootOptions(options?: PowerOnBootOptions): SerializedPowerOnBo
   if (options.frameCounter !== undefined) out.frameCounter = options.frameCounter
   if (options.prngSeed !== undefined) out.prngSeedHex = formatRandomRegisterHex(options.prngSeed)
   if (options.prngInitialShifts !== undefined) out.prngInitialShifts = options.prngInitialShifts
+  if (options.titleSetupTicks !== undefined) out.titleSetupTicks = options.titleSetupTicks
   if (options.worldSelectUnlocked !== undefined) out.worldSelectUnlocked = options.worldSelectUnlocked
   return Object.keys(out).length > 0 ? out : undefined
 }
@@ -60,6 +62,7 @@ function deserializeBootOptions(serialized?: SerializedPowerOnBootOptions): Powe
     if (parsed) out.prngSeed = parsed
   }
   if (serialized.prngInitialShifts !== undefined) out.prngInitialShifts = serialized.prngInitialShifts
+  if (serialized.titleSetupTicks !== undefined) out.titleSetupTicks = serialized.titleSetupTicks
   if (serialized.worldSelectUnlocked !== undefined) out.worldSelectUnlocked = serialized.worldSelectUnlocked
   return out
 }
@@ -79,6 +82,9 @@ function parseSerializedBootOptions(raw: unknown): SerializedPowerOnBootOptions 
   }
   if (typeof record.prngInitialShifts === 'number' && Number.isFinite(record.prngInitialShifts)) {
     out.prngInitialShifts = Math.floor(record.prngInitialShifts)
+  }
+  if (typeof record.titleSetupTicks === 'number' && Number.isFinite(record.titleSetupTicks)) {
+    out.titleSetupTicks = Math.floor(record.titleSetupTicks)
   }
   if (typeof record.worldSelectUnlocked === 'boolean') {
     out.worldSelectUnlocked = record.worldSelectUnlocked

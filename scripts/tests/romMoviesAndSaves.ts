@@ -127,6 +127,9 @@ test('BK2 parser handles custom LogKey layouts, P2 inputs, Power/Reset, plain te
   const plainMovie = await parseBk2File(new TextEncoder().encode(log))
   assert.equal(plainMovie.frames.length, 3)
 
+  const savestateBk2Path = path.resolve(__dirname, '../../movies/SMB_walljump_Bizhawk.bk2')
+  const savestateBk2Bytes = new Uint8Array(fs.readFileSync(savestateBk2Path))
+  await assert.rejects(() => parseMovieFile(savestateBk2Bytes, 'SMB_walljump_Bizhawk.bk2'), /savestate/)
   await assert.rejects(() => parseBk2File(new Uint8Array([1, 2, 3, 4])), /Invalid BK2 file/)
   assert.throws(() => parseBk2InputLog('[Input]\nLogKey:#Power|Reset|\n[/Input]'), /no input frames/)
 })
@@ -257,7 +260,8 @@ test('parseMovieFile dispatches BK2 and FM2 files and FM2 replays identically to
   await assert.rejects(() => parseMovieFile(new Uint8Array([1, 2, 3, 4])), /Unsupported movie file/)
 })
 
-test('MoviePlayer replays SMB1-45403-updated.fm2 to Bowser axe and handles boot/area-init timing', async () => {
+test('MoviePlayer replays SMB1-45403-updated.fm2 and QuickNES BK2 to Bowser axe and handles boot/area-init timing', async () => {
+  assert.equal(movieBootFrames({ Core: 'QuickNes', MovieVersion: 'BizHawk v2.0.0' }), 6)
   assert.equal(movieBootFrames({ Core: 'NesHawk', MovieVersion: 'BizHawk v2.0.0' }), 7)
   assert.equal(movieBootFrames({ version: '3', NewPPU: '1' }), 7)
   assert.equal(movieBootFrames({ version: '3', NewPPU: '0' }), 8)
@@ -281,6 +285,27 @@ test('MoviePlayer replays SMB1-45403-updated.fm2 to Bowser axe and handles boot/
   assert.equal(game.attempt.castleEndTask, 'bridgeCollapse')
   assert.equal(axeFrame, 17867)
   assert.deepEqual([game.attempt.player.x, game.attempt.player.y], [4804, 110])
+
+  // QuickNES BK2 movie with early Start presses during the 24 title-setup NMIs.
+  const bk2Path = path.resolve(__dirname, '../../movies/smb1 tas.bk2')
+  const bk2Movie = await parseMovieFile(new Uint8Array(fs.readFileSync(bk2Path)), 'smb1 tas.bk2')
+  const bk2Game = new WorldOneGame(resolveAreaData(0, 0))
+  bk2Game.preparePowerOnTitle()
+  const bk2Audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const bk2Player = new MoviePlayer(bk2Movie)
+  assert.equal(bk2Player.resolvedBootFrames, 6)
+  let bk2AxeFrame = -1
+  while (!bk2Player.finished) {
+    bk2Player.step(bk2Game, bk2Audio)
+    if (bk2AxeFrame < 0 && bk2Game.attempt.castleEndTask === 'bridgeCollapse') {
+      bk2AxeFrame = bk2Player.frameIndex
+    }
+  }
+  assert.equal(bk2Game.worldNumber, 7)
+  assert.equal(bk2Game.levelNumber, 3)
+  assert.equal(bk2Game.attempt.castleEndTask, 'bridgeCollapse')
+  assert.equal(bk2AxeFrame, 18169)
+  assert.deepEqual([bk2Game.attempt.player.x, bk2Game.attempt.player.y], [4804, 110])
 
   // Custom MoviePlayer timing overrides and power-on hardware state hooks.
   const customBoot = new WorldOneGame(resolveAreaData(0, 0))

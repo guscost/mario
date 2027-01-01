@@ -50,6 +50,7 @@ const PAUSE_DEBOUNCE_TICKS = 0x2b
 const SPRITE_SHUFFLE_AMOUNTS = [0x58, 0x48, 0x38]
 const WORLD_SELECT_DEBOUNCE_TICKS = 0x10
 const DEMO_TIMER_RELOAD = 0x18
+const TITLE_SETUP_TICKS = 24
 const GAME_OVER_SCREEN_TICKS = 0x12
 const INTERMEDIATE_SCREEN_TICKS = 0x07
 const GAME_TIMER_TICKS = 0x18
@@ -1397,6 +1398,8 @@ export interface PowerOnBootOptions {
   prngSeed?: Uint8Array
   /** Number of LFSR advances run during boot before the first ScreenRoutines NMI. Hardware default: 1. */
   prngInitialShifts?: number
+  /** TitleScreenMode ScreenRoutines + PrimaryGameSetup NMIs before GameMenuRoutine accepts input. Hardware default: 24. */
+  titleSetupTicks?: number
   /** Whether World Select (Hard Mode / B-button world select) starts unlocked. Default: false. */
   worldSelectUnlocked?: boolean
 }
@@ -1459,6 +1462,7 @@ export class WorldOneGame {
   private demoTimer = DEMO_TIMER_RELOAD
   private demoEngine?: DemoEngine
   private demoActive = false
+  private titleSetupTicks = 0
   private gameOverScreenTimer = 0
   private intermediateScreenTimer = 0
   private continueWorld = World1
@@ -1506,6 +1510,7 @@ export class WorldOneGame {
     this.demoTimer = DEMO_TIMER_RELOAD
     this.demoEngine = undefined
     this.demoActive = false
+    this.titleSetupTicks = 0
     this.gameOverScreenTimer = 0
     this.intermediateScreenTimer = 0
     this.continueWorld = World1
@@ -1727,6 +1732,14 @@ export class WorldOneGame {
     for (let i = 0; i < shifts; i++) {
       advanceRandomRegister(this.randomRegister)
     }
+    this.titleSetupTicks = Math.max(0, Math.floor(options.titleSetupTicks ?? TITLE_SETUP_TICKS))
+    this.joypadMenuMask = 0
+    this.demoTimer = DEMO_TIMER_RELOAD
+    this.demoEngine = undefined
+    this.demoActive = false
+    this.worldSelectTimer = 0
+    this.titleColorRotationIndex = 0
+    this._titlePalette3Color = ColorRotatePalette[0]
     this._worldSelectUnlocked = options.worldSelectUnlocked === true
     this.areaInitializedSinceStep = false
     this.nmiOverranSinceStep = false
@@ -1833,11 +1846,16 @@ export class WorldOneGame {
         return this.initializeAreaTiming()
       }
     } else if (this.screen === 'title') {
+      if (this.worldSelectTimer > 0) this.worldSelectTimer--
+      if (this.titleSetupTicks > 0) {
+        // ScreenRoutines (23 NMIs) and PrimaryGameSetup (1 NMI) precede GameMenuRoutine on boot.
+        this.titleSetupTicks--
+        return undefined
+      }
       if ((this.frameCounter & 7) === 0) {
         this._titlePalette3Color = ColorRotatePalette[this.titleColorRotationIndex]
         this.titleColorRotationIndex = (this.titleColorRotationIndex + 1) % ColorRotatePalette.length
       }
-      if (this.worldSelectTimer > 0) this.worldSelectTimer--
       if (this.demoActive) {
         if ((buttons & (Start_Button | Select_Button | B_Button)) !== 0) {
           this.resetTitle()
@@ -2074,6 +2092,7 @@ export class WorldOneGame {
     this.demoTimer = DEMO_TIMER_RELOAD
     this.demoEngine = undefined
     this.demoActive = false
+    this.titleSetupTicks = 0
     this.swappedForRetry = false
     this._numberOfPlayers = OnePlayerGame
     this._currentPlayer = 0

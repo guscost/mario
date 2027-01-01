@@ -1432,6 +1432,24 @@
     }
     return header;
   }
+  function isTruthyHeaderFlag(header, key) {
+    const target = key.toLowerCase();
+    for (const [k, v] of Object.entries(header)) {
+      if (k.toLowerCase() === target) {
+        const normalized = v.trim().toLowerCase();
+        return normalized === "true" || normalized === "1";
+      }
+    }
+    return false;
+  }
+  function assertSupportedBk2Header(header) {
+    if (isTruthyHeaderFlag(header, "StartsFromSavestate")) {
+      throw new Error("BK2 movies that start from a savestate are not supported.");
+    }
+    if (isTruthyHeaderFlag(header, "StartsFromSaveRam")) {
+      throw new Error("BK2 movies that start from save RAM are not supported.");
+    }
+  }
   function parseBk2InputLog(text) {
     let groups = DEFAULT_LOG_GROUPS;
     const frames = [];
@@ -1583,9 +1601,11 @@
         throw new Error('Invalid BK2 archive: missing "Input Log.txt".');
       }
       const headerBytes = entries.get("header.txt");
+      const header = headerBytes ? parseBk2Header(decoder.decode(headerBytes)) : {};
+      assertSupportedBk2Header(header);
       return {
         frames: parseBk2InputLog(decoder.decode(inputLogBytes)),
-        header: headerBytes ? parseBk2Header(decoder.decode(headerBytes)) : {}
+        header
       };
     }
     const text = decoder.decode(bytes);
@@ -1791,14 +1811,19 @@
   // src/movie.ts
   var POWER_ON_BOOT_FRAMES = 7;
   function movieBootFrames(header) {
+    let core;
     let newPpu;
     let hasVersion = false;
     let hasMovieVersion = false;
     for (const [key, value] of Object.entries(header)) {
       const lower = key.toLowerCase();
-      if (lower === "newppu") newPpu = value.trim();
+      if (lower === "core") core = value.trim().toLowerCase();
+      else if (lower === "newppu") newPpu = value.trim();
       else if (lower === "version") hasVersion = true;
       else if (lower === "movieversion") hasMovieVersion = true;
+    }
+    if (core === "quicknes") {
+      return POWER_ON_BOOT_FRAMES - 1;
     }
     if (newPpu === "0" || hasVersion && !hasMovieVersion && newPpu !== "1") {
       return POWER_ON_BOOT_FRAMES + 1;
@@ -10074,6 +10099,7 @@
   var SPRITE_SHUFFLE_AMOUNTS = [88, 72, 56];
   var WORLD_SELECT_DEBOUNCE_TICKS = 16;
   var DEMO_TIMER_RELOAD = 24;
+  var TITLE_SETUP_TICKS = 24;
   var GAME_OVER_SCREEN_TICKS = 18;
   var INTERMEDIATE_SCREEN_TICKS = 7;
   var GAME_TIMER_TICKS = 24;
@@ -11344,6 +11370,7 @@
       this.topScoreStore = new TopScoreStore();
       this.demoTimer = DEMO_TIMER_RELOAD;
       this.demoActive = false;
+      this.titleSetupTicks = 0;
       this.gameOverScreenTimer = 0;
       this.intermediateScreenTimer = 0;
       this.continueWorld = World1;
@@ -11391,6 +11418,7 @@
       this.demoTimer = DEMO_TIMER_RELOAD;
       this.demoEngine = void 0;
       this.demoActive = false;
+      this.titleSetupTicks = 0;
       this.gameOverScreenTimer = 0;
       this.intermediateScreenTimer = 0;
       this.continueWorld = World1;
@@ -11580,6 +11608,14 @@
       for (let i = 0; i < shifts; i++) {
         advanceRandomRegister(this.randomRegister);
       }
+      this.titleSetupTicks = Math.max(0, Math.floor(options.titleSetupTicks ?? TITLE_SETUP_TICKS));
+      this.joypadMenuMask = 0;
+      this.demoTimer = DEMO_TIMER_RELOAD;
+      this.demoEngine = void 0;
+      this.demoActive = false;
+      this.worldSelectTimer = 0;
+      this.titleColorRotationIndex = 0;
+      this._titlePalette3Color = ColorRotatePalette[0];
       this._worldSelectUnlocked = options.worldSelectUnlocked === true;
       this.areaInitializedSinceStep = false;
       this.nmiOverranSinceStep = false;
@@ -11668,11 +11704,15 @@
           return this.initializeAreaTiming();
         }
       } else if (this.screen === "title") {
+        if (this.worldSelectTimer > 0) this.worldSelectTimer--;
+        if (this.titleSetupTicks > 0) {
+          this.titleSetupTicks--;
+          return void 0;
+        }
         if ((this.frameCounter & 7) === 0) {
           this._titlePalette3Color = ColorRotatePalette[this.titleColorRotationIndex];
           this.titleColorRotationIndex = (this.titleColorRotationIndex + 1) % ColorRotatePalette.length;
         }
-        if (this.worldSelectTimer > 0) this.worldSelectTimer--;
         if (this.demoActive) {
           if ((buttons & (Start_Button | Select_Button | B_Button)) !== 0) {
             this.resetTitle();
@@ -11897,6 +11937,7 @@
       this.demoTimer = DEMO_TIMER_RELOAD;
       this.demoEngine = void 0;
       this.demoActive = false;
+      this.titleSetupTicks = 0;
       this.swappedForRetry = false;
       this._numberOfPlayers = OnePlayerGame;
       this._currentPlayer = 0;
@@ -12123,6 +12164,7 @@
     if (options.frameCounter !== void 0) out.frameCounter = options.frameCounter;
     if (options.prngSeed !== void 0) out.prngSeedHex = formatRandomRegisterHex(options.prngSeed);
     if (options.prngInitialShifts !== void 0) out.prngInitialShifts = options.prngInitialShifts;
+    if (options.titleSetupTicks !== void 0) out.titleSetupTicks = options.titleSetupTicks;
     if (options.worldSelectUnlocked !== void 0) out.worldSelectUnlocked = options.worldSelectUnlocked;
     return Object.keys(out).length > 0 ? out : void 0;
   }
@@ -12136,6 +12178,7 @@
       if (parsed) out.prngSeed = parsed;
     }
     if (serialized.prngInitialShifts !== void 0) out.prngInitialShifts = serialized.prngInitialShifts;
+    if (serialized.titleSetupTicks !== void 0) out.titleSetupTicks = serialized.titleSetupTicks;
     if (serialized.worldSelectUnlocked !== void 0) out.worldSelectUnlocked = serialized.worldSelectUnlocked;
     return out;
   }
@@ -12154,6 +12197,9 @@
     }
     if (typeof record.prngInitialShifts === "number" && Number.isFinite(record.prngInitialShifts)) {
       out.prngInitialShifts = Math.floor(record.prngInitialShifts);
+    }
+    if (typeof record.titleSetupTicks === "number" && Number.isFinite(record.titleSetupTicks)) {
+      out.titleSetupTicks = Math.floor(record.titleSetupTicks);
     }
     if (typeof record.worldSelectUnlocked === "boolean") {
       out.worldSelectUnlocked = record.worldSelectUnlocked;

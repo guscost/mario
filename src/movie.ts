@@ -17,17 +17,23 @@ const POWER_ON_BOOT_FRAMES = 7
  * Number of PPU frames before the first ScreenRoutines NMI after NES power-on.
  * Real NES / Mesen / BizHawk NesHawk / FCEUX NewPPU run 7 frames (VBlank1, VBlank2,
  * InitializeMemory, RNG seed, initial NMI + 2 InitializeGame/InitializeArea lag frames).
- * FCEUX Old PPU (FM2 NewPPU 0 or legacy FM2 without NewPPU) adds 1 extra boot frame.
+ * BizHawk QuickNES completes its power-on VBlank wait 1 frame earlier (6 frames), while
+ * FCEUX Old PPU (FM2 NewPPU 0 or legacy FM2 without NewPPU) adds 1 extra boot frame (8).
  */
 export function movieBootFrames(header: Record<string, string>): number {
+  let core: string | undefined
   let newPpu: string | undefined
   let hasVersion = false
   let hasMovieVersion = false
   for (const [key, value] of Object.entries(header)) {
     const lower = key.toLowerCase()
-    if (lower === 'newppu') newPpu = value.trim()
+    if (lower === 'core') core = value.trim().toLowerCase()
+    else if (lower === 'newppu') newPpu = value.trim()
     else if (lower === 'version') hasVersion = true
     else if (lower === 'movieversion') hasMovieVersion = true
+  }
+  if (core === 'quicknes') {
+    return POWER_ON_BOOT_FRAMES - 1
   }
   if (newPpu === '0' || (hasVersion && !hasMovieVersion && newPpu !== '1')) {
     return POWER_ON_BOOT_FRAMES + 1
@@ -36,7 +42,7 @@ export function movieBootFrames(header: Record<string, string>): number {
 }
 
 export interface MoviePlaybackOptions {
-  /** Explicit power-on boot frame count; omit for header auto-detection (7 NesHawk/NewPPU, 8 FCEUX Old PPU). */
+  /** Explicit power-on boot frame count; omit for header auto-detection (6 QuickNES, 7 NesHawk/NewPPU, 8 FCEUX Old PPU). */
   bootFrames?: number
   /** Dropped NMI lag frames after each InitializeArea RAM clear. Hardware default: 1. */
   areaInitLagFrames?: number

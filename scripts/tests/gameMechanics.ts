@@ -2868,6 +2868,7 @@ test('World Select cycles Worlds 1-8 with B debounce and starts selected worlds 
   const game = new WorldOneGame(resolveAreaData(0, 0))
   game.preparePowerOnTitle({ worldSelectUnlocked: true })
   assert.equal(game.worldSelectUnlocked, true)
+  for (let setup = 0; setup < 24; setup++) game.step(0)
   for (let step = 0; step < 5; step++) {
     game.step(B_Button)
     for (let wait = 0; wait < 18; wait++) game.step(0)

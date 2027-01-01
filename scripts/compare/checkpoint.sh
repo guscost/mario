@@ -1,6 +1,6 @@
-mkdir -p /tmp/mesen_run_smb97
+mkdir -p /tmp/mesen_run_smbnowrongwarp
 cat << 'EOF' > /tmp/trace_chunk.lua
-local fm2_path = "SMB97.fm2"
+local fm2_path = "movies/SMB1_no_wrong_warp_DJ,NTA.fm2"
 local frames = {}
 for line in io.lines(fm2_path) do
   if line:sub(1,1) == "|" then
@@ -25,7 +25,7 @@ local read = emu.read
 local getState = emu.getState
 local setInput = emu.setInput
 
-local out = assert(io.open("/tmp/mesen_run_smb97/mesen_run.tsv", "a"))
+local out = assert(io.open("/tmp/mesen_run_smbnowrongwarp/mesen_run.tsv", "a"))
 
 -- Write the TSV header once, when the file is fresh. The shell removes the
 -- file before the first chunk; later chunks append to the same file, so a
@@ -94,11 +94,11 @@ emu.addEventCallback(function()
   out:close()
 end, emu.eventType.scriptEnded)
 EOF
-rm -f /tmp/mesen_run_smb97/mesen_run.tsv
+rm -f /tmp/mesen_run_smbnowrongwarp/mesen_run.tsv
 prev=""
-for endf in 5000 10000 15000 20000 25000 28100; do
-  if [ "$endf" = "28100" ]; then chunk=3100; else chunk=5000; fi
-  outstate="/tmp/mesen_run_smb97/f_${endf}.mss"
+for endf in 5000 10000 15000 18200; do
+  if [ "$endf" = "18200" ]; then chunk=3200; else chunk=5000; fi
+  outstate="/tmp/mesen_run_smbnowrongwarp/f_${endf}.mss"
   if [ -z "$prev" ]; then
     mesen-agent www/smb.nes --lua /tmp/trace_chunk.lua --lua-allow-io --frames "$chunk" --save-state "$outstate" --timeout 180 || exit 1
   else
