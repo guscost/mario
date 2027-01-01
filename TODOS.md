@@ -56,4 +56,4 @@ Gaps identified while splitting `scripts/test.ts` into categorized modules under
 - [x] **`bk2.ts` helpers**: Direct tests for `parseBk2Header` and `isZipArchive` (corrupt ZIP headers, stored vs deflated entries, missing `Header.txt`).
 - [x] **`fm2.ts` helpers**: Direct tests for `parseFm2Header` and `isFm2Content` (CRLF vs LF, comments, missing version, multi-port commands).
 - [ ] **`quicksave.ts` edge cases**: Storage quota/write errors, mid-movie quicksave/restore, and power-on vs warm-boot quicksave serialization (`quicksaveStorageKey` is now covered).
-- [ ] **Browser entrypoint (`src/index.ts`)**: Extract and test keyboard/numpad mapping, parameter clamping (`clampInt`/`clampFloat`), ROM upload error handling, and palette cache invalidation (`paletteKeyFor`) across area transitions, retries, and Bowser Axe palette loads.
+- [x] **Browser entrypoint (`src/index.ts`)**: Extract and test keyboard/numpad mapping, parameter clamping (`clampInt`/`clampFloat`), ROM upload error handling, and palette cache invalidation (`paletteKeyFor`) across area transitions, retries, and Bowser Axe palette loads.
