@@ -98,6 +98,8 @@ export class BlockObjects {
   private readonly shatteredBricks: (ShatteredBrick | undefined)[] = [undefined, undefined]
   // SprObject_YMF_Dummy: bounce/upper pairs at slot, lower pairs at slot + 2.
   private readonly yPositionFractions = [0, 0, 0, 0]
+  // Block_PageLoc/Block_X_Position: bounce/upper pairs at slot, lower pairs at slot + 2.
+  private readonly blockSlotX = [0, 0, 0, 0]
   private nextSlot = 0
   private nextChunks: BrickChunkSprite[] = []
   private visibleChunks: BrickChunkSprite[] = []
@@ -123,7 +125,7 @@ export class BlockObjects {
     claimPowerUpSlot?: () => RetainedSlotKoopa | undefined,
     estimateParams: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
   ) {
-    this.miscObjects = new MiscObjects(estimateParams)
+    this.miscObjects = new MiscObjects(estimateParams, this.blockSlotX)
     this.powerUp = new PowerUpSlot(blocks, areaType === AreaType.Water, claimPowerUpSlot)
   }
 
@@ -211,6 +213,7 @@ export class BlockObjects {
     this.cooldown = 0x10
     const x = column * 16
     const y = row * 16 + 32
+    this.blockSlotX[slot] = x
     if (row > 0 && this.blocks.getMetatile(column, row - 1) === 0xc2 && this.tryCollectCoin(column, row - 1)) {
       this.miscObjects.spawnCoin(x, y)
     }
@@ -230,6 +233,7 @@ export class BlockObjects {
     }
     this.replacements[slot] = replacement
     if (shattered) {
+      this.blockSlotX[slot + 2] = x
       this.shatteredBricks[slot] = new ShatteredBrick(x, y, this.yPositionFractions[slot], this.yPositionFractions[slot + 2])
       this.noiseCue = Sfx_BrickShatter
       this._score += 50
@@ -369,6 +373,8 @@ export class BlockObjects {
       if (base !== undefined) this.stagedOamGroups.push(base)
       brick.top.step()
       brick.bottom.step()
+      this.blockSlotX[slot] = brick.top.x
+      this.blockSlotX[slot + 2] = brick.bottom.x
       this.yPositionFractions[slot] = brick.top.yPositionFraction
       this.yPositionFractions[slot + 2] = brick.bottom.yPositionFraction
       const origin = (brick.x - scrollX) & 0xff

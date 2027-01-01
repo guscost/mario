@@ -15,13 +15,24 @@ export interface JumpingCoinSprite {
   oamOffset?: number
 }
 
+interface MiscSlotResidue {
+  x: number
+  xPositionFraction: number
+  yPositionFraction: number
+  yMoveForce: number
+  collisionFlag: boolean
+}
+
 class JumpingCoin {
   ySpeed = -5
-  yPositionFraction = 0
-  yMoveForce = 0
+  yPositionFraction: number
+  yMoveForce: number
   state = 1
 
-  constructor(public x: number, public y: number) {}
+  constructor(public x: number, public y: number, residue: MiscSlotResidue) {
+    this.yPositionFraction = residue.yPositionFraction
+    this.yMoveForce = residue.yMoveForce
+  }
 
   tick(frame: number, scrollAmount: number): boolean {
     if (this.state === 1) {
@@ -54,23 +65,51 @@ function hasOffscreenBits(x: number, y: number, rightLimit: number): boolean {
   return x <= 0 || x >= rightLimit || y < -7 || y >= 0xe0
 }
 
+/**
+ * GetMiscBoundBox adds 9 (SprObj_BoundBoxCtrl offset) instead of 13
+ * (SprObject_PageLoc/X_Pos offset) before CheckRightScreenBBox, so slots 0-3
+ * test Block_PageLoc/X_Pos[0..3] and slots 4-8 test Misc_PageLoc/X_Pos[slot-4]
+ * against the screen midpoint when clamping horizontal bounding-box edges.
+ */
+function buildMiscCollisionBox(hammerX: number, hammerY: number, screenLeftX: number, refX: number): CollisionBox {
+  let ulX = (hammerX - screenLeftX) & 0xff
+  let drX = (ulX + 8) & 0xff
+  const midX = (screenLeftX + 0x80) & 0xffff
+  if ((refX & 0xffff) < midX) {
+    if (ulX >= 0xa0) {
+      if (drX >= 0x80) drX = 0
+      ulX = 0
+    }
+  } else if (drX < 0x80) {
+    if (ulX < 0x80) ulX = 0xff
+    drX = 0xff
+  }
+  return { left: screenLeftX + ulX, right: screenLeftX + drX, top: hammerY, bottom: hammerY + 8 }
+}
+
 class Hammer {
   state = 0x10
   private collisionBox?: CollisionBox
   private boxScreenLeftX = 0
-  private playerContact = false
   private positioned = false
-  x = 0
+  x: number
   y = 0
   xSpeed = 0
   ySpeed = 0
-  xPositionFraction = 0
-  yPositionFraction = 0
-  yMoveForce = 0
+  xPositionFraction: number
+  yPositionFraction: number
+  yMoveForce: number
 
-  constructor(private readonly readOwner: () => HammerOwner) {}
+  constructor(private readonly readOwner: () => HammerOwner, private readonly residue: MiscSlotResidue) {
+    this.x = residue.x
+    this.xPositionFraction = residue.xPositionFraction
+    this.yPositionFraction = residue.yPositionFraction
+    this.yMoveForce = residue.yMoveForce
+  }
 
-  step(frame: number, screenLeftX: number, offscreenBitsSet: boolean, player?: MarioPlayer): HammerSprite | false | undefined {
+  step(
+    frame: number, screenLeftX: number, offscreenBitsSet: boolean, refX: number, player?: MarioPlayer,
+  ): HammerSprite | false | undefined {
     if (!player?.isFrozen) {
       if (this.state === 1) {
         imposeGravity(this, 0x10, 4)
@@ -80,11 +119,15 @@ class Hammer {
           const scroll = screenLeftX - this.boxScreenLeftX
           const overlap = boxesOverlap({ ...box, left: box.left + scroll, right: box.right + scroll },
             player.collisionBoxForLateContact(screenLeftX), true)
-          if (overlap && !this.playerContact) {
-            this.xSpeed = -this.xSpeed
-            player.takeEnemyHit()
+          if (overlap) {
+            if (!this.residue.collisionFlag) {
+              this.residue.collisionFlag = true
+              this.xSpeed = -this.xSpeed
+              player.takeEnemyHit()
+            }
+          } else {
+            this.residue.collisionFlag = false
           }
-          this.playerContact = overlap
         }
       } else {
         const owner = this.readOwner()
@@ -98,19 +141,26 @@ class Hammer {
         this.y = (owner.y - 10) & 0xff
         this.positioned = true
       }
+      this.residue.x = this.x
+      this.residue.xPositionFraction = this.xPositionFraction
+      this.residue.yPositionFraction = this.yPositionFraction
+      this.residue.yMoveForce = this.yMoveForce
     }
     const x = this.x - screenLeftX
     if (!this.positioned) return
     // DrawHammer's $fc mask allows the last seven pixels of the page above the screen.
     if (hasOffscreenBits(x, this.y, 0xf8)) return false
     this.boxScreenLeftX = screenLeftX
-    this.collisionBox = { left: this.x, right: this.x + 8, top: this.y, bottom: this.y + 8 }
+    this.collisionBox = buildMiscCollisionBox(this.x, this.y, screenLeftX, refX)
     return { x: this.x, y: this.y, pose: this.state === 1 && !player?.isFrozen ? (frame >> 2) & 3 : 0 }
   }
 }
 
 export class MiscObjects {
   private readonly slots = new Array<JumpingCoin | Hammer | undefined>(9).fill(undefined)
+  private readonly slotResidue: MiscSlotResidue[] = Array.from({ length: 9 }, () => ({
+    x: 0, xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0, collisionFlag: false,
+  }))
   private offscreenBitsSet = false
   private readonly visible: JumpingCoinSprite[] = []
   private readonly visibleHammers: HammerSprite[] = []
@@ -120,6 +170,7 @@ export class MiscObjects {
   constructor(
     // Retained for API compatibility; the engine prices `estimateCounts`.
     private readonly params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+    private readonly blockSlotX: readonly number[] = [0, 0, 0, 0],
   ) {
     void params
   }
@@ -144,13 +195,16 @@ export class MiscObjects {
   spawnCoin(blockX: number, blockY: number): void {
     // FindEmptyMiscSlot scans slots 8 through 6, overwriting 8 only if all are occupied.
     const free = this.slots.lastIndexOf(undefined)
-    this.slots[free >= 6 ? free : 8] = new JumpingCoin(blockX + 5, blockY - 16)
+    const slot = free >= 6 ? free : 8
+    const residue = this.slotResidue[slot]
+    residue.x = blockX + 5
+    this.slots[slot] = new JumpingCoin(residue.x, blockY - 16, residue)
   }
 
   spawnHammer(owner: HammerOwner | (() => HammerOwner), random: number, enemySlotOccupied: (slot: number) => boolean): boolean {
     const slot = (random & 7) || (random & 8)
     if (this.slots[slot] !== undefined || enemySlotOccupied(4 + Math.floor(slot / 3))) return false
-    this.slots[slot] = new Hammer(typeof owner === 'function' ? owner : () => owner)
+    this.slots[slot] = new Hammer(typeof owner === 'function' ? owner : () => owner, this.slotResidue[slot])
     return true
   }
 
@@ -168,7 +222,8 @@ export class MiscObjects {
       if (object instanceof Hammer) {
         const airborne = object.state === 1
         const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen
-        const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player)
+        const refX = i < 4 ? (this.blockSlotX[i] ?? 0) : this.slotResidue[i - 4].x
+        const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, refX, player)
         if (sprite === undefined) counts.hammerUnpositioned++
         else if (sprite === false) counts.hammerOffscreen++
         else if (airborne) {
@@ -184,15 +239,22 @@ export class MiscObjects {
           if (oamOffset !== undefined) sprite.oamOffset = oamOffset
           this.visibleHammers.push(sprite)
         }
-      } else if (!object.tick(frame, scrollAmount)) {
-        this.slots[i] = undefined
-        counts.coinExpired++
       } else {
-        this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
-        const sprite: JumpingCoinSprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? (frame >> 1) & 3 : undefined }
-        if (oamOffset !== undefined) sprite.oamOffset = oamOffset
-        this.visible.push(sprite)
-        counts.coin++
+        const alive = object.tick(frame, scrollAmount)
+        const residue = this.slotResidue[i]
+        residue.x = object.x
+        residue.yPositionFraction = object.yPositionFraction
+        residue.yMoveForce = object.yMoveForce
+        if (!alive) {
+          this.slots[i] = undefined
+          counts.coinExpired++
+        } else {
+          this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 0xe8)
+          const sprite: JumpingCoinSprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? (frame >> 1) & 3 : undefined }
+          if (oamOffset !== undefined) sprite.oamOffset = oamOffset
+          this.visible.push(sprite)
+          counts.coin++
+        }
       }
     }
   }

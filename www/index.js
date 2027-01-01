@@ -4059,13 +4059,13 @@
 
   // src/miscObjects.ts
   var JumpingCoin = class {
-    constructor(x, y) {
+    constructor(x, y, residue) {
       this.x = x;
       this.y = y;
       this.ySpeed = -5;
-      this.yPositionFraction = 0;
-      this.yMoveForce = 0;
       this.state = 1;
+      this.yPositionFraction = residue.yPositionFraction;
+      this.yMoveForce = residue.yMoveForce;
     }
     tick(frame, scrollAmount) {
       if (this.state === 1) {
@@ -4082,22 +4082,37 @@
   function hasOffscreenBits(x, y, rightLimit) {
     return x <= 0 || x >= rightLimit || y < -7 || y >= 224;
   }
+  function buildMiscCollisionBox(hammerX, hammerY, screenLeftX, refX) {
+    let ulX = hammerX - screenLeftX & 255;
+    let drX = ulX + 8 & 255;
+    const midX = screenLeftX + 128 & 65535;
+    if ((refX & 65535) < midX) {
+      if (ulX >= 160) {
+        if (drX >= 128) drX = 0;
+        ulX = 0;
+      }
+    } else if (drX < 128) {
+      if (ulX < 128) ulX = 255;
+      drX = 255;
+    }
+    return { left: screenLeftX + ulX, right: screenLeftX + drX, top: hammerY, bottom: hammerY + 8 };
+  }
   var Hammer = class {
-    constructor(readOwner) {
+    constructor(readOwner, residue) {
       this.readOwner = readOwner;
+      this.residue = residue;
       this.state = 16;
       this.boxScreenLeftX = 0;
-      this.playerContact = false;
       this.positioned = false;
-      this.x = 0;
       this.y = 0;
       this.xSpeed = 0;
       this.ySpeed = 0;
-      this.xPositionFraction = 0;
-      this.yPositionFraction = 0;
-      this.yMoveForce = 0;
+      this.x = residue.x;
+      this.xPositionFraction = residue.xPositionFraction;
+      this.yPositionFraction = residue.yPositionFraction;
+      this.yMoveForce = residue.yMoveForce;
     }
-    step(frame, screenLeftX, offscreenBitsSet, player) {
+    step(frame, screenLeftX, offscreenBitsSet, refX, player) {
       if (!player?.isFrozen) {
         if (this.state === 1) {
           imposeGravity(this, 16, 4);
@@ -4110,11 +4125,15 @@
               player.collisionBoxForLateContact(screenLeftX),
               true
             );
-            if (overlap && !this.playerContact) {
-              this.xSpeed = -this.xSpeed;
-              player.takeEnemyHit();
+            if (overlap) {
+              if (!this.residue.collisionFlag) {
+                this.residue.collisionFlag = true;
+                this.xSpeed = -this.xSpeed;
+                player.takeEnemyHit();
+              }
+            } else {
+              this.residue.collisionFlag = false;
             }
-            this.playerContact = overlap;
           }
         } else {
           const owner = this.readOwner();
@@ -4128,19 +4147,31 @@
           this.y = owner.y - 10 & 255;
           this.positioned = true;
         }
+        this.residue.x = this.x;
+        this.residue.xPositionFraction = this.xPositionFraction;
+        this.residue.yPositionFraction = this.yPositionFraction;
+        this.residue.yMoveForce = this.yMoveForce;
       }
       const x = this.x - screenLeftX;
       if (!this.positioned) return;
       if (hasOffscreenBits(x, this.y, 248)) return false;
       this.boxScreenLeftX = screenLeftX;
-      this.collisionBox = { left: this.x, right: this.x + 8, top: this.y, bottom: this.y + 8 };
+      this.collisionBox = buildMiscCollisionBox(this.x, this.y, screenLeftX, refX);
       return { x: this.x, y: this.y, pose: this.state === 1 && !player?.isFrozen ? frame >> 2 & 3 : 0 };
     }
   };
   var MiscObjects = class {
-    constructor(params = DEFAULT_NMI_ESTIMATE_PARAMS) {
+    constructor(params = DEFAULT_NMI_ESTIMATE_PARAMS, blockSlotX = [0, 0, 0, 0]) {
       this.params = params;
+      this.blockSlotX = blockSlotX;
       this.slots = new Array(9).fill(void 0);
+      this.slotResidue = Array.from({ length: 9 }, () => ({
+        x: 0,
+        xPositionFraction: 0,
+        yPositionFraction: 0,
+        yMoveForce: 0,
+        collisionFlag: false
+      }));
       this.offscreenBitsSet = false;
       this.visible = [];
       this.visibleHammers = [];
@@ -4163,12 +4194,15 @@
     }
     spawnCoin(blockX, blockY) {
       const free = this.slots.lastIndexOf(void 0);
-      this.slots[free >= 6 ? free : 8] = new JumpingCoin(blockX + 5, blockY - 16);
+      const slot = free >= 6 ? free : 8;
+      const residue = this.slotResidue[slot];
+      residue.x = blockX + 5;
+      this.slots[slot] = new JumpingCoin(residue.x, blockY - 16, residue);
     }
     spawnHammer(owner, random, enemySlotOccupied) {
       const slot = random & 7 || random & 8;
       if (this.slots[slot] !== void 0 || enemySlotOccupied(4 + Math.floor(slot / 3))) return false;
-      this.slots[slot] = new Hammer(typeof owner === "function" ? owner : () => owner);
+      this.slots[slot] = new Hammer(typeof owner === "function" ? owner : () => owner, this.slotResidue[slot]);
       return true;
     }
     step(frame, scrollAmount, screenLeftX = 0, player, spriteBases) {
@@ -4185,7 +4219,8 @@
         if (object instanceof Hammer) {
           const airborne = object.state === 1;
           const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen;
-          const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, player);
+          const refX = i < 4 ? this.blockSlotX[i] ?? 0 : this.slotResidue[i - 4].x;
+          const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, refX, player);
           if (sprite === void 0) counts.hammerUnpositioned++;
           else if (sprite === false) counts.hammerOffscreen++;
           else if (airborne) {
@@ -4199,15 +4234,22 @@
             if (oamOffset !== void 0) sprite.oamOffset = oamOffset;
             this.visibleHammers.push(sprite);
           }
-        } else if (!object.tick(frame, scrollAmount)) {
-          this.slots[i] = void 0;
-          counts.coinExpired++;
         } else {
-          this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
-          const sprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? frame >> 1 & 3 : void 0 };
-          if (oamOffset !== void 0) sprite.oamOffset = oamOffset;
-          this.visible.push(sprite);
-          counts.coin++;
+          const alive = object.tick(frame, scrollAmount);
+          const residue = this.slotResidue[i];
+          residue.x = object.x;
+          residue.yPositionFraction = object.yPositionFraction;
+          residue.yMoveForce = object.yMoveForce;
+          if (!alive) {
+            this.slots[i] = void 0;
+            counts.coinExpired++;
+          } else {
+            this.offscreenBitsSet = hasOffscreenBits(object.x - screenLeftX, object.y, 232);
+            const sprite = { x: object.x, y: object.y, spinFrame: object.state === 1 ? frame >> 1 & 3 : void 0 };
+            if (oamOffset !== void 0) sprite.oamOffset = oamOffset;
+            this.visible.push(sprite);
+            counts.coin++;
+          }
         }
       }
     }
@@ -9238,6 +9280,8 @@
       this.shatteredBricks = [void 0, void 0];
       // SprObject_YMF_Dummy: bounce/upper pairs at slot, lower pairs at slot + 2.
       this.yPositionFractions = [0, 0, 0, 0];
+      // Block_PageLoc/Block_X_Position: bounce/upper pairs at slot, lower pairs at slot + 2.
+      this.blockSlotX = [0, 0, 0, 0];
       this.nextSlot = 0;
       this.nextChunks = [];
       this.visibleChunks = [];
@@ -9251,7 +9295,7 @@
       this._wroteBlockTileThisStep = false;
       this._steppedActiveBlock = false;
       this._steppedShatteredCount = 0;
-      this.miscObjects = new MiscObjects(estimateParams);
+      this.miscObjects = new MiscObjects(estimateParams, this.blockSlotX);
       this.powerUp = new PowerUpSlot(blocks, areaType === AreaType.Water, claimPowerUpSlot);
     }
     get coins() {
@@ -9322,6 +9366,7 @@
       this.cooldown = 16;
       const x = column * 16;
       const y = row * 16 + 32;
+      this.blockSlotX[slot] = x;
       if (row > 0 && this.blocks.getMetatile(column, row - 1) === 194 && this.tryCollectCoin(column, row - 1)) {
         this.miscObjects.spawnCoin(x, y);
       }
@@ -9340,6 +9385,7 @@
       };
       this.replacements[slot] = replacement;
       if (shattered) {
+        this.blockSlotX[slot + 2] = x;
         this.shatteredBricks[slot] = new ShatteredBrick(x, y, this.yPositionFractions[slot], this.yPositionFractions[slot + 2]);
         this.noiseCue = Sfx_BrickShatter;
         this._score += 50;
@@ -9474,6 +9520,8 @@
         if (base !== void 0) this.stagedOamGroups.push(base);
         brick.top.step();
         brick.bottom.step();
+        this.blockSlotX[slot] = brick.top.x;
+        this.blockSlotX[slot + 2] = brick.bottom.x;
         this.yPositionFractions[slot] = brick.top.yPositionFraction;
         this.yPositionFractions[slot + 2] = brick.bottom.yPositionFraction;
         const origin = brick.x - scrollX & 255;
