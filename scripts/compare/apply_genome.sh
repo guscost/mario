@@ -1,6 +1,6 @@
 python3 - <<'PY'
 import json, re
-d = json.load(open('/tmp/evolve_best3.json'))
+d = json.load(open('/tmp/evolve_11.json'))
 genome = d['best']['genome']
 print('winner fitness (checkpoint):', d['best']['fitness'])
 p = 'src/nmiEstimate.ts'
