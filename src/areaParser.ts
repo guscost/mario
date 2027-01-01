@@ -108,7 +108,8 @@ class AreaParserState {
   areaObjectLength: Int16Array = new Int16Array(3).fill(-1)
   areaObjOffsetBuffer: Int32Array = new Int32Array(3)
   loopCommand = false
-  metatileBuffer = new Uint8Array(13)
+  readonly collisionProbeTail = new Uint8Array(14)
+  readonly metatileBuffer = this.collisionProbeTail.subarray(1)
 
   areaType: number
   readonly areaStyle: number
@@ -805,6 +806,7 @@ export function createAreaColumnParser(
   function incrementColumn(): void {
     state.currentColumnPos = (state.currentColumnPos + 1) & 0x0f
     if (state.currentColumnPos === 0) state.currentPageLoc++
+    state.collisionProbeTail[0] = (state.collisionProbeTail[0] + 1) & 0x1f
   }
 
   // Replay prior columns to reconstruct object/terrain state before a halfway entrance.
@@ -825,7 +827,7 @@ export function createAreaColumnParser(
   state.onFrenzyParsed = options.onFrenzyParsed
   state.onScrollLockParsed = options.onScrollLockParsed
 
-  const blockBuffer = new BlockBuffer()
+  const blockBuffer = new BlockBuffer(state.collisionProbeTail)
   return {
     blockBuffer,
     get currentColumnPos() {

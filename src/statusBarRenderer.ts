@@ -75,7 +75,7 @@ export function renderStatusBar(nametable: Nametable, values: StatusBarValues, c
     nametable.setPalette(tileX, tileY, 3)
   }
 
-  writeDigits(nametable, 0x73, values.worldNumber + 1, 1, colOffset)
+  writeTile(nametable, 0x73, values.worldNumber + 1, colOffset)
   writeTile(nametable, 0x74, DASH_TILE, colOffset)
   writeDigits(nametable, 0x75, values.levelNumber + 1, 1, colOffset)
 
@@ -101,7 +101,7 @@ export function renderLifeScreen(
     writeText(nametable, 0x249, 'PRESS ENTER', 0)
   } else {
     writeText(nametable, 0x14b, 'WORLD', 0)
-    writeDigits(nametable, 0x151, worldNumber + 1, 1, 0)
+    writeTile(nametable, 0x151, worldNumber + 1, 0)
     writeTile(nametable, 0x152, DASH_TILE, 0)
     writeDigits(nametable, 0x153, levelNumber + 1, 1, 0)
     writeTile(nametable, 0x1cf, COIN_X_TILE, 0)

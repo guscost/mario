@@ -21,6 +21,7 @@ import {
   B_Button,
   Down_Dir,
   Left_Dir,
+  MinusWorld,
   Right_Dir,
   Up_Dir,
 } from './constants/gameConstants'
@@ -368,7 +369,8 @@ function startGame(activateAudio = false): void {
     const moviePart = activeMovie
       ? `Movie: ${activeMovie.player.frameIndex}/${activeMovie.player.movie.frames.length} (boot=${activeMovie.player.resolvedBootFrames}, lag=${activeMovie.player.resolvedAreaInitLagFrames})`
       : 'Movie: idle'
-    const text = `World ${game.worldNumber + 1}-${game.levelNumber + 1} · Screen: ${game.screen} · FC($09): ${game.frameCounterValue} · IC($077f): ${game.intervalControlValue} · PRNG: ${game.randomRegisterHex} · ${moviePart}`
+    const worldLabel = game.worldNumber === MinusWorld ? '' : game.worldNumber + 1
+    const text = `World ${worldLabel}-${game.levelNumber + 1} · Screen: ${game.screen} · FC($09): ${game.frameCounterValue} · IC($077f): ${game.intervalControlValue} · PRNG: ${game.randomRegisterHex} · ${moviePart}`
     if (text !== lastRegisterText) {
       liveRegistersEl.textContent = text
       lastRegisterText = text

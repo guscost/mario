@@ -156,7 +156,8 @@
     return (column >> 4 & 1) * PAGE_SIZE + (column & 15);
   }
   var BlockBuffer = class {
-    constructor() {
+    constructor(parserBytes) {
+      this.parserBytes = parserBytes;
       this.metatiles = new Uint8Array(2 * PAGE_SIZE);
     }
     writeColumn(column, metatiles) {
@@ -177,12 +178,19 @@
     }
     readProbeByteAtPixel(worldX, screenY) {
       const address = this.probeAddress(worldX, screenY);
-      return address < this.metatiles.length ? this.metatiles[address] : void 0;
+      return address < this.metatiles.length ? this.metatiles[address] : this.parserBytes?.[address - this.metatiles.length];
     }
     clearProbeByteAtPixel(worldX, screenY) {
       const address = this.probeAddress(worldX, screenY);
-      if (address >= this.metatiles.length) throw new RangeError("Probe address outside the block buffer");
-      this.metatiles[address] = 0;
+      if (address < this.metatiles.length) {
+        this.metatiles[address] = 0;
+        return;
+      }
+      const parserIndex = address - this.metatiles.length;
+      if (!this.parserBytes || parserIndex >= this.parserBytes.length) {
+        throw new RangeError("Probe address outside the block buffer");
+      }
+      this.parserBytes[parserIndex] = 0;
     }
     probeAddress(worldX, screenY) {
       const yOffset = (screenY & 240) - 32 & 255;
@@ -303,7 +311,8 @@
       this.areaObjectLength = new Int16Array(3).fill(-1);
       this.areaObjOffsetBuffer = new Int32Array(3);
       this.loopCommand = false;
-      this.metatileBuffer = new Uint8Array(13);
+      this.collisionProbeTail = new Uint8Array(14);
+      this.metatileBuffer = this.collisionProbeTail.subarray(1);
       this.bowserPaletteLoaded = false;
       this.staircaseControl = 0;
       this.areaData = areaData;
@@ -865,6 +874,7 @@
     function incrementColumn() {
       state.currentColumnPos = state.currentColumnPos + 1 & 15;
       if (state.currentColumnPos === 0) state.currentPageLoc++;
+      state.collisionProbeTail[0] = state.collisionProbeTail[0] + 1 & 31;
     }
     while (state.currentPageLoc < startPage) {
       renderSceneryTerrain(state);
@@ -881,7 +891,7 @@
     state.onWhirlpoolParsed = options.onWhirlpoolParsed;
     state.onFrenzyParsed = options.onFrenzyParsed;
     state.onScrollLockParsed = options.onScrollLockParsed;
-    const blockBuffer = new BlockBuffer();
+    const blockBuffer = new BlockBuffer(state.collisionProbeTail);
     return {
       blockBuffer,
       get currentColumnPos() {
@@ -935,14 +945,61 @@
     };
   }
 
+  // src/constants/gameConstants.ts
+  var World1 = 0;
+  var World2 = 1;
+  var World3 = 2;
+  var World4 = 3;
+  var World5 = 4;
+  var World6 = 5;
+  var World7 = 6;
+  var World8 = 7;
+  var MinusWorld = 35;
+  var WarpZoneDestinations = {
+    4: [World4, World3, World2],
+    5: [void 0, World5, void 0],
+    6: [World8, World7, World6]
+  };
+  var Level1 = 0;
+  var Level3 = 2;
+  var Hidden1UpCoinAmts = new Uint8Array(8);
+  var HalfwayPageNybbles = new Uint8Array(16);
+  var minusWorldHalfwayPageNybbles = 0;
+  function getHalfwayPage(world, level) {
+    const pages = world === MinusWorld ? minusWorldHalfwayPageNybbles : HalfwayPageNybbles[world * 2 + ((level & 2) >> 1)];
+    return pages >> ((level & 1) === 0 ? 4 : 0) & 15;
+  }
+  function loadGameConstantsData(prgRom) {
+    Hidden1UpCoinAmts.set(prgRom.subarray(12994, 13002));
+    const halfwayTableStart = 4541;
+    HalfwayPageNybbles.set(prgRom.subarray(halfwayTableStart, halfwayTableStart + HalfwayPageNybbles.length));
+    minusWorldHalfwayPageNybbles = prgRom[halfwayTableStart + MinusWorld * 2];
+  }
+  var WarmBootOffset = 2006 & 255;
+  var ColdBootOffset = 2046 & 255;
+  var A_Button = 128;
+  var B_Button = 64;
+  var Select_Button = 32;
+  var Start_Button = 16;
+  var Up_Dir = 8;
+  var Down_Dir = 4;
+  var Left_Dir = 2;
+  var Right_Dir = 1;
+  var OnePlayerGame = 0;
+  var TwoPlayerGame = 1;
+
   // src/constants/areaPointers.ts
   var WorldAddrOffsets = new Uint8Array(8);
   var AreaAddrOffsets = new Uint8Array(36);
   var EnemyAddrHOffsets = new Uint8Array(4);
   var AreaDataHOffsets = new Uint8Array(4);
+  var minusWorldAreaPointer;
   function loadAreaPointerData(prgRom) {
-    WorldAddrOffsets.set(prgRom.subarray(7348, 7356));
-    AreaAddrOffsets.set(prgRom.subarray(7356, 7392));
+    const worldTableStart = 7348;
+    const areaTableStart = 7356;
+    WorldAddrOffsets.set(prgRom.subarray(worldTableStart, areaTableStart));
+    AreaAddrOffsets.set(prgRom.subarray(areaTableStart, 7392));
+    minusWorldAreaPointer = prgRom[areaTableStart + prgRom[worldTableStart + MinusWorld]];
     EnemyAddrHOffsets.set(prgRom.subarray(7392, 7396));
     AreaDataHOffsets.set(prgRom.subarray(7464, 7468));
   }
@@ -1011,6 +1068,7 @@
     return (areaPointer & 96) >> 5;
   }
   function findAreaPointer(worldNumber, areaNumber) {
+    if (worldNumber === MinusWorld && areaNumber === 0 && minusWorldAreaPointer !== void 0) return minusWorldAreaPointer;
     const worldOffset = WorldAddrOffsets[worldNumber];
     if (worldOffset === void 0) {
       throw new RangeError(`Invalid world number: ${worldNumber}`);
@@ -1060,41 +1118,6 @@
   function resolveAreaData(worldNumber, areaNumber) {
     return getAreaDataAddrs(findAreaPointer(worldNumber, areaNumber));
   }
-
-  // src/constants/gameConstants.ts
-  var World1 = 0;
-  var World2 = 1;
-  var World3 = 2;
-  var World4 = 3;
-  var World5 = 4;
-  var World6 = 5;
-  var World7 = 6;
-  var World8 = 7;
-  var WarpZoneDestinations = {
-    4: [World4, World3, World2],
-    5: [void 0, World5, void 0],
-    6: [World8, World7, World6]
-  };
-  var Level1 = 0;
-  var Level3 = 2;
-  var Hidden1UpCoinAmts = new Uint8Array(8);
-  var HalfwayPageNybbles = new Uint8Array(16);
-  function loadGameConstantsData(prgRom) {
-    Hidden1UpCoinAmts.set(prgRom.subarray(12994, 13002));
-    HalfwayPageNybbles.set(prgRom.subarray(4541, 4557));
-  }
-  var WarmBootOffset = 2006 & 255;
-  var ColdBootOffset = 2046 & 255;
-  var A_Button = 128;
-  var B_Button = 64;
-  var Select_Button = 32;
-  var Start_Button = 16;
-  var Up_Dir = 8;
-  var Down_Dir = 4;
-  var Left_Dir = 2;
-  var Right_Dir = 1;
-  var OnePlayerGame = 0;
-  var TwoPlayerGame = 1;
 
   // src/browserInput.ts
   var PAL_FRAME_RATE = 50.007;
@@ -3589,7 +3612,7 @@
       const { tileX, tileY } = offsetToTileXY(107, colOffset);
       nametable.setPalette(tileX, tileY, 3);
     }
-    writeDigits(nametable, 115, values.worldNumber + 1, 1, colOffset);
+    writeTile(nametable, 115, values.worldNumber + 1, colOffset);
     writeTile(nametable, 116, DASH_TILE, colOffset);
     writeDigits(nametable, 117, values.levelNumber + 1, 1, colOffset);
     if (values.time === void 0) {
@@ -3610,7 +3633,7 @@
       writeText(nametable, 585, "PRESS ENTER", 0);
     } else {
       writeText(nametable, 331, "WORLD", 0);
-      writeDigits(nametable, 337, worldNumber + 1, 1, 0);
+      writeTile(nametable, 337, worldNumber + 1, 0);
       writeTile(nametable, 338, DASH_TILE, 0);
       writeDigits(nametable, 339, levelNumber + 1, 1, 0);
       writeTile(nametable, 463, COIN_X_TILE, 0);
@@ -12637,9 +12660,10 @@
         if (!entranceMotion && !walkingToCastle && this.player.verticalPipeContact && (warpGroup === 0 || warpGroup === 4 || warpGroup === 5 || warpGroup === 6)) {
           const x = this.player.x & 255;
           const world = warpGroup === 0 ? void 0 : WarpZoneDestinations[warpGroup][x < 96 ? 0 : x < 160 ? 1 : 2];
-          if (warpGroup === 0 || world !== void 0) {
-            this.warpDestinationWorld = world;
-            if (world !== void 0) eventMusic = Silence;
+          const isEarlyBlankWarp = warpGroup === 5 && this.warpZoneControl === 1 && this.worldNumber === World1;
+          if (warpGroup === 0 || world !== void 0 || isEarlyBlankWarp) {
+            this.warpDestinationWorld = world ?? (isEarlyBlankWarp ? MinusWorld : void 0);
+            if (this.warpDestinationWorld !== void 0) eventMusic = Silence;
             this.verticalPipeTicks = VERTICAL_PIPE_TICKS;
             this.stageTransitionContact(transitionContactDraw);
             this.queuedStarPalette = 0;
@@ -13657,8 +13681,7 @@
         this.outgoingPlayfieldDisplay = { attempt: this.attempt, hud: this.displayHud, uploadPending: false };
         this.lives--;
         if (this.lives > 0) {
-          const pages = HalfwayPageNybbles[this.worldNumber * 2 + ((this.levelNumber & 2) >> 1)];
-          const halfwayPage = pages >> ((this.levelNumber & 1) === 0 ? 4 : 0) & 15;
+          const halfwayPage = getHalfwayPage(this.worldNumber, this.levelNumber);
           this.retryPage = this.attempt.scrollX >= halfwayPage * 256 ? halfwayPage : 0;
           this.areaInitializationSilencePending = true;
           this.syncSave(this.onscreenSave);
@@ -13963,7 +13986,7 @@
     }
     requestEntranceDestination(kind) {
       if (this.pendingArea) return this.pendingArea;
-      const entrance = this.attempt.enemies.entrance;
+      const entrance = this.attempt.enemies.entrance ?? (kind === "pipeExit" && this.worldNumber === MinusWorld ? { world: MinusWorld, areaPointer: this.attempt.area.areaPointer, page: 0 } : void 0);
       if (!entrance) {
         const transition = kind === "vine" ? "Vine" : kind === "cloudReturn" ? "Cloud return" : "Pipe";
         throw new RangeError(`${transition} transition has no active destination in the enemy stream`);
@@ -14575,7 +14598,8 @@
     function updateRegisterReadout() {
       if (!liveRegistersEl) return;
       const moviePart = activeMovie ? `Movie: ${activeMovie.player.frameIndex}/${activeMovie.player.movie.frames.length} (boot=${activeMovie.player.resolvedBootFrames}, lag=${activeMovie.player.resolvedAreaInitLagFrames})` : "Movie: idle";
-      const text = `World ${game.worldNumber + 1}-${game.levelNumber + 1} \xB7 Screen: ${game.screen} \xB7 FC($09): ${game.frameCounterValue} \xB7 IC($077f): ${game.intervalControlValue} \xB7 PRNG: ${game.randomRegisterHex} \xB7 ${moviePart}`;
+      const worldLabel = game.worldNumber === MinusWorld ? "" : game.worldNumber + 1;
+      const text = `World ${worldLabel}-${game.levelNumber + 1} \xB7 Screen: ${game.screen} \xB7 FC($09): ${game.frameCounterValue} \xB7 IC($077f): ${game.intervalControlValue} \xB7 PRNG: ${game.randomRegisterHex} \xB7 ${moviePart}`;
       if (text !== lastRegisterText) {
         liveRegistersEl.textContent = text;
         lastRegisterText = text;

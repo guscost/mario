@@ -24,7 +24,7 @@ import { AreaType } from './areaParser'
 import { availableAreaData, findAreaPointer, getAreaDataAddrs, hasAreaData, type AreaDataSources, type ResolvedAreaData } from './areaPointer'
 import { GameOverMusic, Sfx_ExtraLife, Silence, type GameSoundCues } from './constants/bitmasks'
 import {
-  A_Button, B_Button, HalfwayPageNybbles, Hidden1UpCoinAmts, Level1, Level3,
+  A_Button, B_Button, getHalfwayPage, Hidden1UpCoinAmts, Level1, Level3, MinusWorld,
   OnePlayerGame, Select_Button, Start_Button, TwoPlayerGame, World1, World8,
   type PlayerCount, type PlayerName,
 } from './constants/gameConstants'
@@ -644,8 +644,7 @@ export class WorldOneGame {
       this.outgoingPlayfieldDisplay = { attempt: this.attempt, hud: this.displayHud, uploadPending: false }
       this.lives--
       if (this.lives > 0) {
-        const pages = HalfwayPageNybbles[this.worldNumber * 2 + ((this.levelNumber & 2) >> 1)]
-        const halfwayPage = (pages >> ((this.levelNumber & 1) === 0 ? 4 : 0)) & 0x0f
+        const halfwayPage = getHalfwayPage(this.worldNumber, this.levelNumber)
         this.retryPage = this.attempt.scrollX >= halfwayPage * 0x100 ? halfwayPage : 0
         this.areaInitializationSilencePending = true
         this.syncSave(this.onscreenSave)
@@ -951,7 +950,10 @@ export class WorldOneGame {
 
   private requestEntranceDestination(kind: 'pipe' | 'pipeExit' | 'vine' | 'cloudReturn'): AreaHandoff {
     if (this.pendingArea) return this.pendingArea
-    const entrance = this.attempt.enemies.entrance
+    // None of the water area's entrance records match world $23, so the NES retains AreaPointer.
+    const entrance = this.attempt.enemies.entrance ?? (kind === 'pipeExit' && this.worldNumber === MinusWorld
+      ? { world: MinusWorld, areaPointer: this.attempt.area.areaPointer, page: 0 }
+      : undefined)
     if (!entrance) {
       const transition = kind === 'vine' ? 'Vine' : kind === 'cloudReturn' ? 'Cloud return' : 'Pipe'
       throw new RangeError(`${transition} transition has no active destination in the enemy stream`)

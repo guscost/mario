@@ -2,7 +2,8 @@
  * Rolling two-page collision block buffer (`BlockBuffer_1` / `BlockBuffer_2`,
  * `$0500-$069f` in `docs/SMBDIS_ASM.txt`): two 16x13 metatile banks aliased
  * every 32 world columns, including byte-offset wraparound for enemy/fireball
- * terrain probes (`BlockBufferChk_Enemy` / `BlockBufferChk_FBall`).
+ * terrain probes (`BlockBufferChk_Enemy` / `BlockBufferChk_FBall`). The live
+ * area parser supplies the column byte and raw metatiles at `$06a0-$06ad`.
  */
 import {
   AXE_METATILE,
@@ -31,6 +32,8 @@ function columnOffset(column: number): number {
 export class BlockBuffer {
   private readonly metatiles = new Uint8Array(2 * PAGE_SIZE)
 
+  constructor(private readonly parserBytes?: Uint8Array) {}
+
   writeColumn(column: number, metatiles: Uint8Array): void {
     if (metatiles.length !== PLAYFIELD_ROWS) throw new RangeError('A block buffer column must contain 13 metatiles')
 
@@ -54,13 +57,20 @@ export class BlockBuffer {
 
   readProbeByteAtPixel(worldX: number, screenY: number): number | undefined {
     const address = this.probeAddress(worldX, screenY)
-    return address < this.metatiles.length ? this.metatiles[address] : undefined
+    return address < this.metatiles.length ? this.metatiles[address] : this.parserBytes?.[address - this.metatiles.length]
   }
 
   clearProbeByteAtPixel(worldX: number, screenY: number): void {
     const address = this.probeAddress(worldX, screenY)
-    if (address >= this.metatiles.length) throw new RangeError('Probe address outside the block buffer')
-    this.metatiles[address] = 0
+    if (address < this.metatiles.length) {
+      this.metatiles[address] = 0
+      return
+    }
+    const parserIndex = address - this.metatiles.length
+    if (!this.parserBytes || parserIndex >= this.parserBytes.length) {
+      throw new RangeError('Probe address outside the block buffer')
+    }
+    this.parserBytes[parserIndex] = 0
   }
 
   private probeAddress(worldX: number, screenY: number): number {

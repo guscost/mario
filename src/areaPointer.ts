@@ -8,8 +8,10 @@ import {
   AreaAddrOffsets,
   AreaDataHOffsets,
   EnemyAddrHOffsets,
+  minusWorldAreaPointer,
   WorldAddrOffsets,
 } from './constants/areaPointers'
+import { MinusWorld } from './constants/gameConstants'
 import { areaDataStreams, enemyDataStreams } from './constants/levelData'
 
 export interface AreaDataSources {
@@ -46,6 +48,7 @@ export function getAreaType(areaPointer: number): number {
 
 /** FindAreaPointer: resolve WorldNumber and AreaNumber through the two offset tables. */
 export function findAreaPointer(worldNumber: number, areaNumber: number): number {
+  if (worldNumber === MinusWorld && areaNumber === 0 && minusWorldAreaPointer !== undefined) return minusWorldAreaPointer
   const worldOffset = WorldAddrOffsets[worldNumber]
   if (worldOffset === undefined) {
     throw new RangeError(`Invalid world number: ${worldNumber}`)

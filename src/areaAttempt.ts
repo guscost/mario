@@ -22,7 +22,7 @@ import {
   Silence, StarPowerMusic, TimeRunningOutMusic, VictoryMusic, type AreaMusicTrack, type EventMusicTrack, type GameSoundCues,
 } from './constants/bitmasks'
 import {
-  B_Button, Level1, Level3, Right_Dir, Up_Dir, WarpZoneDestinations,
+  B_Button, Level1, Level3, MinusWorld, Right_Dir, Up_Dir, WarpZoneDestinations,
   World1, World4, World5, World7, World8, type WarpZoneGroup,
 } from './constants/gameConstants'
 import { GameTimerData, INTERVAL_TIMER_RELOAD } from './constants/gameTimers'
@@ -974,9 +974,10 @@ export class AreaAttempt {
         && (warpGroup === 0 || warpGroup === 4 || warpGroup === 5 || warpGroup === 6)) {
         const x = this.player.x & 0xff
         const world = warpGroup === 0 ? undefined : WarpZoneDestinations[warpGroup][x < 0x60 ? 0 : x < 0xa0 ? 1 : 2]
-        if (warpGroup === 0 || world !== undefined) {
-          this.warpDestinationWorld = world
-          if (world !== undefined) eventMusic = Silence
+        const isEarlyBlankWarp = warpGroup === 5 && this.warpZoneControl === 1 && this.worldNumber === World1
+        if (warpGroup === 0 || world !== undefined || isEarlyBlankWarp) {
+          this.warpDestinationWorld = world ?? (isEarlyBlankWarp ? MinusWorld : undefined)
+          if (this.warpDestinationWorld !== undefined) eventMusic = Silence
           this.verticalPipeTicks = VERTICAL_PIPE_TICKS
           this.stageTransitionContact(transitionContactDraw)
           this.queuedStarPalette = 0

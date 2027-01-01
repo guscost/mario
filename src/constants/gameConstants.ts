@@ -11,6 +11,7 @@ export const World5 = 4
 export const World6 = 5
 export const World7 = 6
 export const World8 = 7
+export const MinusWorld = 0x23
 export const WarpZoneDestinations = {
   4: [World4, World3, World2],
   5: [undefined, World5, undefined],
@@ -23,10 +24,18 @@ export const Level3 = 2
 export const Level4 = 3
 export const Hidden1UpCoinAmts = new Uint8Array(8)
 export const HalfwayPageNybbles = new Uint8Array(16)
+let minusWorldHalfwayPageNybbles = 0
+
+export function getHalfwayPage(world: number, level: number): number {
+  const pages = world === MinusWorld ? minusWorldHalfwayPageNybbles : HalfwayPageNybbles[world * 2 + ((level & 2) >> 1)]
+  return (pages >> ((level & 1) === 0 ? 4 : 0)) & 0x0f
+}
 
 export function loadGameConstantsData(prgRom: Uint8Array): void {
   Hidden1UpCoinAmts.set(prgRom.subarray(0x32c2, 0x32ca))
-  HalfwayPageNybbles.set(prgRom.subarray(0x11bd, 0x11cd))
+  const halfwayTableStart = 0x11bd
+  HalfwayPageNybbles.set(prgRom.subarray(halfwayTableStart, halfwayTableStart + HalfwayPageNybbles.length))
+  minusWorldHalfwayPageNybbles = prgRom[halfwayTableStart + MinusWorld * 2]
 }
 export const WarmBootOffset = (0x07D6 & 0xFF)
 export const ColdBootOffset = (0x07FE & 0xFF)
