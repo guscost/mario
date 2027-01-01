@@ -112,6 +112,8 @@ export class BlockObjects {
   private _score = 0
   private _wroteBlockTileThisStep = false
   private _hitThisStep: 'bumped' | 'shattered' | undefined
+  private _shatteredWithCoinAbove = false
+  private _collectedCoinsThisStep = 0
   private _steppedActiveBlock = false
   private _steppedShatteredCount = 0
   private squareTwoCue?: SquareTwoCue
@@ -151,6 +153,14 @@ export class BlockObjects {
 
   get hitThisStep(): 'bumped' | 'shattered' | undefined {
     return this._hitThisStep
+  }
+
+  get shatteredWithCoinAbove(): boolean {
+    return this._shatteredWithCoinAbove
+  }
+
+  get collectedCoinsThisStep(): number {
+    return this._collectedCoinsThisStep
   }
 
   get steppedActiveBlock(): boolean {
@@ -214,7 +224,8 @@ export class BlockObjects {
     const x = column * 16
     const y = row * 16 + 32
     this.blockSlotX[slot] = x
-    if (row > 0 && this.blocks.getMetatile(column, row - 1) === 0xc2 && this.tryCollectCoin(column, row - 1)) {
+    const collectedCoinAbove = row > 0 && this.blocks.getMetatile(column, row - 1) === 0xc2 && this.tryCollectCoin(column, row - 1)
+    if (collectedCoinAbove) {
       this.miscObjects.spawnCoin(x, y)
     }
 
@@ -238,6 +249,10 @@ export class BlockObjects {
       this.noiseCue = Sfx_BrickShatter
       this._score += 50
       this.vramBuffer1?.addScoreAndCoinWrite()
+      if (collectedCoinAbove) {
+        this._shatteredWithCoinAbove = true
+        this._collectedCoinsThisStep--
+      }
       return (this._hitThisStep = 'shattered')
     }
 
@@ -260,6 +275,7 @@ export class BlockObjects {
     if (!isCoinMetatile(this.blocks.getMetatile(column, row))) return false
     this.clearMetatile(column, row)
     this.awardCoin()
+    this._collectedCoinsThisStep++
     return true
   }
 
@@ -312,6 +328,8 @@ export class BlockObjects {
   tickTimers(frozen: boolean, sharedIntervalTick?: boolean): boolean {
     this._wroteBlockTileThisStep = false
     this._hitThisStep = undefined
+    this._shatteredWithCoinAbove = false
+    this._collectedCoinsThisStep = 0
     if (frozen) return false
     if (this.cooldown > 0) this.cooldown--
     if (sharedIntervalTick === undefined) {

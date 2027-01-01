@@ -492,6 +492,8 @@ class AreaAttempt {
       playerXSpeed: this.player.xSpeed,
       playerState: this.player.state,
       hitThisStep: this.blockObjects.hitThisStep,
+      shatteredWithCoinAbove: this.blockObjects.shatteredWithCoinAbove,
+      collectedCoins: this.blockObjects.collectedCoinsThisStep,
       throwingRows: this.player.throwingRows,
       fireball: this.fireballs.estimateCounts,
       airBubbleSlots: this.airBubbles ? 3 : 0,

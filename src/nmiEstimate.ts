@@ -18,13 +18,15 @@ export interface NmiEstimateParams {
   /** Post-sprite-0 NMI budget in CPU cycles; overrun when total >= budget. */
   budget: number
   // PlayerControl (PlayerMovementSubs / ScrollHandler path): one base cost
-  // selected by posture/scroll state, plus a per-hit add-on.
+  // selected by posture/scroll state, plus block-hit and coin-pickup add-ons.
   playerCrouchNoScroll: number
   playerNoScrollLockedOrStill: number
   playerGrounded: number
   playerAirborne: number
   hitShattered: number
+  hitShatteredWithCoin: number
   hitBumped: number
+  coinCollected: number
   // ProcFireball_Bubble: base is the fixed dispatch (button checks + two
   // FireballObjCore calls); per-iteration costs are charged per slot state.
   fireballNonFiery: number
@@ -165,7 +167,9 @@ export const DEFAULT_NMI_ESTIMATE_PARAMS: NmiEstimateParams = {
   playerGrounded: 3093,
   playerAirborne: 2909,
   hitShattered: 2076,
+  hitShatteredWithCoin: 2926,
   hitBumped: 895,
+  coinCollected: 820,
   fireballNonFiery: 100,
   fireballBase: 307,
   fireballSpawn: 138,
@@ -488,6 +492,10 @@ export interface NmiEstimateInput {
   /** `PlayerState` value; 0 is grounded. */
   playerState: number
   hitThisStep: 'bumped' | 'shattered' | undefined
+  /** Brick shattered this step also collected a `0xc2` coin directly above it. */
+  shatteredWithCoinAbove?: boolean
+  /** Coin metatiles collected this step (excluding `shatteredWithCoinAbove`). */
+  collectedCoins?: number
   throwingRows: number
   fireball: FireballEstimateCounts
   /** Air-bubble slots stepped this step (0 when not in a water area). */
@@ -535,10 +543,13 @@ export function computeNmiEstimateBreakdown(
       playerControl: 0, fireball: 0, enemy: 0, playerGfx: 0, block: 0, misc: 0, cannon: 0, timer: 0, parser: 0,
     }
   }
+  const hitCost = input.hitThisStep === 'shattered'
+    ? (input.shatteredWithCoinAbove ? params.hitShatteredWithCoin : params.hitShattered)
+    : input.hitThisStep === 'bumped' ? params.hitBumped : 0
   const playerControl = (input.isCrouching && !input.scrolledThisStep ? params.playerCrouchNoScroll
     : !input.scrolledThisStep && (input.scrollLocked || input.playerXSpeed === 0) ? params.playerNoScrollLockedOrStill
     : input.playerState === 0 ? params.playerGrounded : params.playerAirborne)
-    + (input.hitThisStep === 'shattered' ? params.hitShattered : input.hitThisStep === 'bumped' ? params.hitBumped : 0)
+    + hitCost + (input.collectedCoins ?? 0) * params.coinCollected
   const f = input.fireball
   const fireball = f.nonFiery ? params.fireballNonFiery
     : params.fireballBase + f.spawned * params.fireballSpawn

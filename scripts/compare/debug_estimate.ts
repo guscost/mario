@@ -33,7 +33,7 @@ async function main(): Promise<void> {
       const a: any = game.attempt
       console.log('frame', player.frameIndex, 'ranNmi', result.ranNmi, 'nmiOverranOnLastStep', game.nmiOverranOnLastStep)
       console.log('estimatedNmiOverran (recomputed)', a.estimatedNmiOverran)
-      console.log('playerControl: crouching', a.player.isCrouching, 'scrolled', a.scrolledThisStep, 'scrollLocked', a.scrollLocked, 'xSpeed', a.player.xSpeed, 'state', a.player.state, 'hit', a.blockObjects.hitThisStep)
+      console.log('playerControl: crouching', a.player.isCrouching, 'scrolled', a.scrolledThisStep, 'scrollLocked', a.scrollLocked, 'xSpeed', a.player.xSpeed, 'state', a.player.state, 'hit', a.blockObjects.hitThisStep, 'shatteredWithCoinAbove', a.blockObjects.shatteredWithCoinAbove, 'collectedCoins', a.blockObjects.collectedCoinsThisStep)
       console.log('fireballCounts', a.fireballs.estimateCounts, 'airBubbles', a.airBubbles !== undefined)
       console.log('enemyCounts', a.enemies.enemyCounts, 'slotFiveState', a.slotFiveState, 'slotFiveIsFlower', a.slotFiveIsFlower)
       console.log('playerGfx', a.player.throwingRows)
@@ -57,6 +57,8 @@ async function main(): Promise<void> {
         playerXSpeed: a.player.xSpeed,
         playerState: a.player.state,
         hitThisStep: a.blockObjects.hitThisStep,
+        shatteredWithCoinAbove: a.blockObjects.shatteredWithCoinAbove,
+        collectedCoins: a.blockObjects.collectedCoinsThisStep,
         throwingRows: a.player.throwingRows,
         fireball: a.fireballs.estimateCounts,
         airBubbleSlots: a.airBubbles ? 3 : 0,

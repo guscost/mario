@@ -186,7 +186,13 @@ export class FireballSystem {
         const result = this.enemies?.checkFireballHit?.(sprite.x, sprite.y, scrollX, player.x)
         if (result !== undefined) {
           hit = result.hit
-          Object.assign(counts, result.counts)
+          counts.hitCheckRuns += result.counts.hitCheckRuns
+          counts.hitCheckPlatform += result.counts.hitCheckPlatform
+          counts.hitCheckFlattened += result.counts.hitCheckFlattened
+          counts.hitCheckMasked += result.counts.hitCheckMasked
+          counts.hitCheckLeft += result.counts.hitCheckLeft
+          counts.hitCheckRight += result.counts.hitCheckRight
+          counts.hitCheckOverlap += result.counts.hitCheckOverlap
         } else if (this.enemies?.hitByFireball(sprite.x, sprite.y, scrollX, player.x)) {
           hit = true
           counts.hitCheckFallback++

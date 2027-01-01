@@ -7,7 +7,7 @@
 #   scripts/compare/checkpoint_bk2.sh [movie.bk2] [out_dir] [chunk_frames]
 set -euo pipefail
 
-BK2_PATH="${1:-movies/smb1 tas.bk2}"
+BK2_PATH="${1:-movies/sullyrox-quicknes.bk2}"
 if [ ! -f "$BK2_PATH" ]; then
   echo "Error: BK2 file not found: $BK2_PATH" >&2
   exit 1

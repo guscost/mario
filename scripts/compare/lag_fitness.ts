@@ -44,6 +44,8 @@ export const MOVIES: MovieSpec[] = [
   { file: 'movies/smb_all items, rta rule_NTA2008.fm2', trace: '/tmp/mesen_run_allitems/mesen_run.tsv' },
   { file: 'movies/4-2 playaround.fm2', trace: '/tmp/mesen_run_42playaround/mesen_run.tsv' },
   { file: 'movies/SMB_NoLeft_TAS_HappyLee, Kriller37, Mars608 & KFCMario.fm2', trace: '/tmp/mesen_run_noleft/mesen_run.tsv' },
+  { file: 'movies/SMB1_no_wrong_warp_DJ,NTA.fm2', trace: '/tmp/mesen_run_smbnowrongwarp/mesen_run.tsv' },
+  { file: 'movies/smbwarpedbysullyrox.fm2', trace: '/tmp/mesen_run_sullyrox/mesen_run.tsv' },
 ]
 
 export function deriveMesenLagSet(tracePath: string): Set<number> {
