@@ -2578,7 +2578,7 @@
     }
     clampToViewport(minX, maxX, directions) {
       if (this.x > minX && this.x <= maxX) return;
-      const leavingLeft = this.x <= minX;
+      const leavingLeft = this.x <= minX || this.x > minX + 255;
       this.x = leavingLeft ? minX : maxX;
       if (directions !== (leavingLeft ? Right_Dir : Left_Dir)) this.xSpeed = 0;
     }
@@ -10816,7 +10816,7 @@
           this.spriteX = this.player.x - this.scrollX;
           return;
         }
-        const warpGroup = this.warpZoneControl;
+        const warpGroup = this.warpZoneControl === 0 ? 0 : (this.warpZoneControl & 3) + 4;
         if (!entranceMotion && !walkingToCastle && this.player.verticalPipeContact && (warpGroup === 0 || warpGroup === 4 || warpGroup === 5 || warpGroup === 6)) {
           const x = this.player.x & 255;
           const world = warpGroup === 0 ? void 0 : WarpZoneDestinations[warpGroup][x < 96 ? 0 : x < 160 ? 1 : 2];
@@ -11062,7 +11062,7 @@
       this.savedScrollDisplacement = combinedDisplacement;
       this.platformDisplacement = 0;
       if (this.scrollLocked) return 0;
-      const amount = getScrollAmount(this.spriteX, combinedDisplacement, this.player.sideCollisionTimer);
+      const amount = getScrollAmount(this.spriteX & 255, combinedDisplacement, this.player.sideCollisionTimer);
       this.scrollX += amount;
       return amount;
     }

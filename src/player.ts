@@ -745,7 +745,8 @@ export class MarioPlayer {
 
   clampToViewport(minX: number, maxX: number, directions: number): void {
     if (this.x > minX && this.x <= maxX) return
-    const leavingLeft = this.x <= minX
+    // Beyond ScreenRight (minX + $ff), GetXOffscreenBits returns $ff (d7 set), clamping to ScreenLeft.
+    const leavingLeft = this.x <= minX || this.x > minX + 0xff
     this.x = leavingLeft ? minX : maxX
     if (directions !== (leavingLeft ? Right_Dir : Left_Dir)) this.xSpeed = 0
   }

@@ -883,7 +883,7 @@ class AreaAttempt {
         this.spriteX = this.player.x - this.scrollX
         return
       }
-      const warpGroup = this.warpZoneControl
+      const warpGroup = this.warpZoneControl === 0 ? 0 : ((this.warpZoneControl & 3) + 4)
       if (!entranceMotion && !walkingToCastle && this.player.verticalPipeContact
         && (warpGroup === 0 || warpGroup === 4 || warpGroup === 5 || warpGroup === 6)) {
         const x = this.player.x & 0xff
@@ -1131,7 +1131,7 @@ class AreaAttempt {
     this.savedScrollDisplacement = combinedDisplacement
     this.platformDisplacement = 0
     if (this.scrollLocked) return 0
-    const amount = getScrollAmount(this.spriteX, combinedDisplacement, this.player.sideCollisionTimer)
+    const amount = getScrollAmount(this.spriteX & 0xff, combinedDisplacement, this.player.sideCollisionTimer)
     this.scrollX += amount
     return amount
   }
