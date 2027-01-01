@@ -169,6 +169,18 @@ describe('computeNmiEstimateBreakdown', () => {
       computeNmiEstimateBreakdown(baseInput({ playerState: 1 }), params).playerControl,
       params.playerAirborne,
     )
+    assert.equal(
+      computeNmiEstimateBreakdown(baseInput({ hitThisStep: 'shattered', shatteredWithCoinAbove: true }), params).playerControl,
+      params.playerGrounded + params.hitShatteredWithCoin,
+    )
+    assert.equal(
+      computeNmiEstimateBreakdown(baseInput({ hitThisStep: 'shattered', shatteredWithCoinAbove: true, collectedCoins: 2 }), params).playerControl,
+      params.playerGrounded + params.hitShatteredWithCoin + 2 * params.coinCollected,
+    )
+    assert.equal(
+      computeNmiEstimateBreakdown(baseInput({ collectedCoins: 1 }), params).playerControl,
+      params.playerGrounded + params.coinCollected,
+    )
   })
 
   test('playerGfx, block, timer, parser: base + per-iteration counts', () => {
@@ -252,6 +264,8 @@ describe('computeNmiEstimateBreakdown', () => {
       { ...probe, isCrouching: false, scrolledThisStep: true, playerState: 0 },
       { ...probe, isCrouching: false, scrolledThisStep: true, playerState: 1 },
       { ...probe, hitThisStep: 'bumped' },
+      { ...probe, shatteredWithCoinAbove: true },
+      { ...probe, collectedCoins: 1 },
       { ...probe, throwingRows: 0 },
       { ...probe, hitThisStep: undefined },
       { ...probe, slotFiveState: 3 },
