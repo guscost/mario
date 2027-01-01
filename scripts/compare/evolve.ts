@@ -4,7 +4,7 @@
  *
  * Design notes:
  * - Fitness is `combinedFitness` from `lag_fitness.ts`: mean per-movie F1
- *   over the six movies in `MOVIES`, plus a small bonus for movies with
+ *   over the eleven movies in `MOVIES`, plus a small bonus for movies with
  *   a perfect lag set. Lag sets are derived from Mesen `mesen_run.tsv`
  *   traces (stall detection on `frameCounter`/`prng`); see `lag_fitness.ts`.
  * - The search space is the full parameter vector, but mutations are
@@ -15,7 +15,7 @@
  *   globally.
  * - Evaluation is parallel: each candidate runs in a worker process
  *   (`evolve_worker.ts`) so the 8-core machine evaluates ~8 candidates at
- *   once. A full six-movie evaluation takes ~15s single-threaded.
+ *   once. A full eleven-movie evaluation takes ~30s single-threaded.
  * - Checkpointing: the best genome and full population are written to
  *   `--out` after every generation, so an interrupted run can resume.
  * - Held-out validation: `--holdout` excludes one movie from fitness
