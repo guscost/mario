@@ -69,7 +69,44 @@ const touchDpadEl = document.getElementById('touch-dpad')
 const touchAbEl = document.getElementById('touch-ab')
 const touchBEl = document.getElementById('touch-b')
 const touchAEl = document.getElementById('touch-a')
+const hapticTriggerEl = document.getElementById('haptic-trigger') as HTMLLabelElement | null
 const stageEl = document.querySelector<HTMLElement>('.stage')
+
+const supportsVibration = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
+let lastHapticTime = 0
+let pendingTouchStartHaptic = false
+
+function triggerHaptic(durationMs = 10): void {
+  const now = performance.now()
+  if (now - lastHapticTime < 24) return
+  lastHapticTime = now
+  if (supportsVibration) {
+    try { navigator.vibrate(durationMs) } catch {}
+    return
+  }
+  hapticTriggerEl?.click()
+}
+
+let activeAudio = new GameAudio()
+
+function unlockAudioOnGesture(event: Event): void {
+  if (!event.isTrusted) return
+  if (!activeAudio.isRunning) {
+    void activeAudio.activate().catch(() => {})
+  }
+}
+
+for (const type of ['touchstart', 'touchend', 'pointerdown', 'mousedown', 'click', 'keydown'] as const) {
+  window.addEventListener(type, unlockAudioOnGesture, { capture: true, passive: true })
+}
+
+document.addEventListener('click', event => {
+  if (!event.isTrusted || !(event.target instanceof Element)) return
+  const button = event.target.closest('button')
+  if (button && !button.disabled && !touchControlsEl?.contains(button)) {
+    triggerHaptic(10)
+  }
+})
 
 // Prevent selection, context menus, callouts, and pinch/double-tap zoom jank during play.
 for (const type of ['gesturestart', 'gesturechange', 'gestureend'] as const) {
@@ -80,9 +117,14 @@ stageEl?.addEventListener('dragstart', event => event.preventDefault())
 gameContainer?.addEventListener('contextmenu', event => event.preventDefault())
 if (touchControlsEl) {
   touchControlsEl.addEventListener('contextmenu', event => event.preventDefault())
-  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
-    touchControlsEl.addEventListener(type, event => event.preventDefault(), { passive: false })
-  }
+  touchControlsEl.addEventListener('touchstart', event => {
+    event.preventDefault()
+    if (pendingTouchStartHaptic) {
+      pendingTouchStartHaptic = false
+      triggerHaptic(10)
+    }
+  }, { passive: false })
+  touchControlsEl.addEventListener('touchmove', event => event.preventDefault(), { passive: false })
 }
 
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
@@ -101,6 +143,8 @@ function startGame(activateAudio = false): void {
   const renderer = new FrameRenderer(titleArea, game)
   game.screen = 'title'
   let gameAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  gameAudio.transferAudioContextFrom(activeAudio)
+  activeAudio = gameAudio
   if (activateAudio) void gameAudio.activate().catch(() => {})
 
   const inputHistory = new InputHistory()
@@ -207,6 +251,7 @@ function startGame(activateAudio = false): void {
     nextAudio.transferAudioContextFrom(gameAudio)
     game = nextGame
     gameAudio = nextAudio
+    activeAudio = gameAudio
     inputHistory.clear(true, bootOptions)
     syncRendererState()
   }
@@ -266,6 +311,7 @@ function startGame(activateAudio = false): void {
       replayed.audio.transferAudioContextFrom(gameAudio)
       game = replayed.game
       gameAudio = replayed.audio
+      activeAudio = gameAudio
       inputHistory.restore(saved.entries, saved.powerOnBoot === true, saved.bootOptions)
       syncRendererState()
       elapsed = 0
@@ -380,10 +426,19 @@ function startGame(activateAudio = false): void {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   }
 
-  function syncTouchState(): void {
+  function syncTouchState(deferTouchHaptic = false): void {
     let nextMask = 0
     for (const entry of activeTouchPointers.values()) nextMask |= entry.mask
+    const prevMask = touchButtons
     touchButtons = nextMask
+    const newlyPressed = nextMask & ~prevMask
+    if (newlyPressed !== 0) {
+      if (deferTouchHaptic && !supportsVibration) {
+        pendingTouchStartHaptic = true
+      } else {
+        triggerHaptic(prevMask === 0 ? 10 : 8)
+      }
+    }
     for (const { el, bit } of dpadIndicators) {
       el?.classList.toggle('active', (nextMask & bit) !== 0)
     }
@@ -400,23 +455,23 @@ function startGame(activateAudio = false): void {
   }
 
   function activateAudioFromGesture(isTrusted: boolean): void {
-    if (isTrusted) {
+    if (isTrusted && !gameAudio.isRunning) {
       void gameAudio.activate().catch(error => console.error('Could not activate game audio', error))
     }
   }
 
   if (touchDpadEl) {
-    const updateDpad = (event: PointerEvent): void => {
+    const updateDpad = (event: PointerEvent, isInitial = false): void => {
       const center = elementCenter(touchDpadEl)
       const mask = resolveDpadTouch(event.clientX - center.x, event.clientY - center.y)
       activeTouchPointers.set(event.pointerId, { zone: 'dpad', mask })
-      syncTouchState()
+      syncTouchState(isInitial && event.pointerType === 'touch')
     }
     touchDpadEl.addEventListener('pointerdown', event => {
       event.preventDefault()
       activateAudioFromGesture(event.isTrusted)
       try { touchDpadEl.setPointerCapture(event.pointerId) } catch {}
-      updateDpad(event)
+      updateDpad(event, true)
     })
     touchDpadEl.addEventListener('pointermove', event => {
       if (activeTouchPointers.get(event.pointerId)?.zone === 'dpad') updateDpad(event)
@@ -427,20 +482,20 @@ function startGame(activateAudio = false): void {
   }
 
   if (touchAbEl && touchBEl && touchAEl) {
-    const updateAb = (event: PointerEvent): void => {
+    const updateAb = (event: PointerEvent, isInitial = false): void => {
       const mask = resolveActionClusterTouch(
         { x: event.clientX, y: event.clientY },
         elementCenter(touchBEl),
         elementCenter(touchAEl),
       )
       activeTouchPointers.set(event.pointerId, { zone: 'ab', mask })
-      syncTouchState()
+      syncTouchState(isInitial && event.pointerType === 'touch')
     }
     touchAbEl.addEventListener('pointerdown', event => {
       event.preventDefault()
       activateAudioFromGesture(event.isTrusted)
       try { touchAbEl.setPointerCapture(event.pointerId) } catch {}
-      updateAb(event)
+      updateAb(event, true)
     })
     touchAbEl.addEventListener('pointermove', event => {
       if (activeTouchPointers.get(event.pointerId)?.zone === 'ab') updateAb(event)
@@ -458,7 +513,7 @@ function startGame(activateAudio = false): void {
       activateAudioFromGesture(event.isTrusted)
       try { btn.setPointerCapture(event.pointerId) } catch {}
       activeTouchPointers.set(event.pointerId, { zone: 'meta', mask: bit })
-      syncTouchState()
+      syncTouchState(event.pointerType === 'touch')
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       btn.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))

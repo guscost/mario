@@ -363,6 +363,23 @@ interface MusicArea {
   readonly awaitingEntranceSetup?: boolean
 }
 
+type AudioContextConstructor = typeof AudioContext
+
+function getAudioContextConstructor(): AudioContextConstructor | undefined {
+  const g = globalThis as typeof globalThis & { webkitAudioContext?: AudioContextConstructor }
+  return g.AudioContext ?? g.webkitAudioContext
+}
+
+function configureMobileAudioSession(): void {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as Navigator & { audioSession?: { type: string } }
+  if (nav.audioSession && nav.audioSession.type !== 'playback') {
+    try {
+      nav.audioSession.type = 'playback'
+    } catch {}
+  }
+}
+
 export class GameAudio {
   private context?: AudioContext
   private musicArea?: MusicArea
@@ -400,6 +417,10 @@ export class GameAudio {
     return this.eventMusic !== undefined
   }
 
+  get isRunning(): boolean {
+    return (this.context?.state as string | undefined) === 'running'
+  }
+
   setPlaybackSpeed(speed: number): void {
     if (!Number.isFinite(speed) || speed <= 0) return
     if (speed === this.playbackSpeed) return
@@ -411,9 +432,25 @@ export class GameAudio {
     if (this.nextAudioTick <= (this.context?.currentTime ?? 0)) this.nextAudioTick = 0
   }
 
-  async activate(): Promise<void> {
-    const context = this.context ??= new AudioContext()
-    if (context.state !== 'running') await context.resume()
+  activate(): Promise<void> {
+    configureMobileAudioSession()
+    const AudioContextCtor = getAudioContextConstructor()
+    if (!AudioContextCtor) return Promise.resolve()
+    const context = this.context ??= new AudioContextCtor()
+    if ((context.state as string) === 'running') return Promise.resolve()
+    // Play a 1-sample silent buffer synchronously inside the user-gesture stack
+    // so Mobile Safari wakes its hardware audio output pipeline immediately.
+    try {
+      const silent = context.createBuffer(1, 1, context.sampleRate || 22050)
+      const source = context.createBufferSource()
+      source.buffer = silent
+      source.connect(context.destination)
+      source.start(0)
+    } catch {}
+    if (typeof context.resume === 'function') {
+      return context.resume().catch(() => {})
+    }
+    return Promise.resolve()
   }
 
   transferAudioContextFrom(previous: GameAudio): void {
@@ -443,7 +480,8 @@ export class GameAudio {
     this.queuedPause = gamePaused
     const pauseChanged = this.paused !== paused
     const pauseAudio = paused || pauseChanged || this.resumeTicks > 0
-    const context = this.context
+    const context = (this.context?.state as string | undefined) === 'running' ? this.context : undefined
+    if (!context) this.nextAudioTick = 0
     const now = context?.currentTime ?? 0
     // Catch-up gameplay ticks occupy separate audio frames, even when they queue no sound.
     // At playback speed > 1 each frame is proportionally shorter, so the
@@ -634,10 +672,12 @@ export class GameAudio {
 
   private renderSquareOneRemainder(context: AudioContext, start: number, playback: PulsePlayback): void {
     const waveform = synthesizePulse(playback.program, context.sampleRate, 1, playback.controlWrites, this.pitchFactor)
-    const buffer = context.createBuffer(1, waveform.length, context.sampleRate)
+    const buffer = context.createBuffer(1, Math.max(1, waveform.length), context.sampleRate)
     buffer.getChannelData(0).set(waveform)
     // The offset is in buffer seconds, so wall time must be scaled back by speed.
-    this.startVoice(context, start, this.squareOne, buffer, (start - playback.start) * this.playbackSpeed)
+    const offset = Math.max(0, (start - playback.start) * this.playbackSpeed)
+    if (offset >= buffer.duration) return
+    this.startVoice(context, start, this.squareOne, buffer, offset)
   }
 
   private playMusicNote(
@@ -667,7 +707,7 @@ export class GameAudio {
     let buffer = voice.buffers.get(key)
     if (!buffer) {
       const waveform = synthesize(cue, context.sampleRate)
-      buffer = context.createBuffer(1, waveform.length, context.sampleRate)
+      buffer = context.createBuffer(1, Math.max(1, waveform.length), context.sampleRate)
       buffer.getChannelData(0).set(waveform)
       voice.buffers.set(key, buffer)
     }
@@ -678,7 +718,7 @@ export class GameAudio {
   private startVoice(
     context: AudioContext, start: number, voice: AudioVoice<unknown>, buffer: AudioBuffer, offset = 0,
   ): void {
-    voice.source?.stop(start)
+    try { voice.source?.stop(start) } catch {}
     const source = context.createBufferSource()
     source.buffer = buffer
     // Buffers are synthesized at pitchFactor = 1/speed, so resampling them at

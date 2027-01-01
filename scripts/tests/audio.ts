@@ -1209,6 +1209,82 @@ test('area music selects the area type unless cloud or pipe-intro takes preceden
   }
 })
 
+test('Mobile Safari unlock sets playback audioSession, plays silent unlock buffer, and avoids suspended tick drift', async t => {
+  let state: 'suspended' | 'interrupted' | 'running' = 'suspended'
+  let resumeCalls = 0
+  const startedSources: { startedAt: number; length: number }[] = []
+  const audioSession = { type: 'ambient' }
+  const origContext = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext')
+  const origWebkit = Object.getOwnPropertyDescriptor(globalThis, 'webkitAudioContext')
+  const origNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+
+  Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: undefined })
+  Object.defineProperty(globalThis, 'webkitAudioContext', {
+    configurable: true,
+    value: class {
+      readonly sampleRate = 48000
+      readonly destination = {}
+      get currentTime(): number { return 0 }
+      get state(): string { return state }
+      createBuffer(_channels: number, samples: number, rate: number) {
+        const pcm = new Float32Array(samples)
+        return { length: samples, duration: samples / rate, getChannelData: () => pcm }
+      }
+      createBufferSource() {
+        let buf: { length: number } | undefined
+        return {
+          set buffer(value: { length: number } | undefined) { buf = value },
+          get buffer() { return buf },
+          playbackRate: { value: 1 },
+          connect(): void {},
+          disconnect(): void {},
+          start(when: number): void {
+            startedSources.push({ startedAt: when, length: buf?.length ?? 0 })
+          },
+          stop(): void {},
+        }
+      }
+      async resume(): Promise<void> {
+        resumeCalls++
+      }
+    },
+  })
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { audioSession },
+  })
+  t.after(() => {
+    if (origContext) Object.defineProperty(globalThis, 'AudioContext', origContext)
+    else Reflect.deleteProperty(globalThis, 'AudioContext')
+    if (origWebkit) Object.defineProperty(globalThis, 'webkitAudioContext', origWebkit)
+    else Reflect.deleteProperty(globalThis, 'webkitAudioContext')
+    if (origNavigator) Object.defineProperty(globalThis, 'navigator', origNavigator)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+  })
+
+  const audio = new GameAudio()
+  await audio.activate()
+  assert.equal(audioSession.type, 'playback')
+  assert.equal(resumeCalls, 1)
+  // Exactly one 1-sample silent unlock buffer started synchronously at t=0.
+  assert.deepEqual(startedSources, [{ startedAt: 0, length: 1 }])
+  assert.equal(audio.isRunning, false)
+
+  // Stepping 120 frames while suspended/interrupted must not advance nextAudioTick or queue sources.
+  for (let i = 0; i < 60; i++) audio.step({ squareOne: Sfx_SmallJump })
+  state = 'interrupted'
+  for (let i = 0; i < 60; i++) audio.step({ squareOne: Sfx_SmallJump })
+  assert.equal(startedSources.length, 1)
+
+  // Re-activating transitions to running; the very next effect schedules at 1 frame, not 121 frames out.
+  state = 'running'
+  await audio.activate()
+  assert.equal(audio.isRunning, true)
+  audio.step({ squareOne: Sfx_SmallJump })
+  assert.equal(startedSources.length, 2)
+  assert.equal(Math.round(startedSources[1].startedAt * NTSC_FRAME_RATE), 1)
+})
+
 test('the stomp cue has two audible parts separated by its silent envelope gap', () => {
   const sampleRate = 48000
   const samples = synthesizeSquareOneCue(Sfx_EnemyStomp, sampleRate)
