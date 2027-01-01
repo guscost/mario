@@ -13949,31 +13949,26 @@
   stageEl?.addEventListener("dragstart", (event) => event.preventDefault());
   gameContainer?.addEventListener("contextmenu", (event) => event.preventDefault());
   if (touchControlsEl) {
-    let touchStartPoint;
-    let touchMovedOrHeld = false;
     touchControlsEl.addEventListener("contextmenu", (event) => event.preventDefault());
+    let touchStartPoint;
     touchControlsEl.addEventListener("touchstart", (event) => {
       const t = event.changedTouches[0];
       if (t && event.touches.length === 1) {
-        touchStartPoint = { x: t.clientX, y: t.clientY, time: performance.now() };
-        touchMovedOrHeld = false;
+        touchStartPoint = { x: t.clientX, y: t.clientY };
       }
     }, { passive: true });
     touchControlsEl.addEventListener("touchmove", (event) => {
       const t = event.touches[0];
       if (t && touchStartPoint && Math.hypot(t.clientX - touchStartPoint.x, t.clientY - touchStartPoint.y) > 8) {
-        touchMovedOrHeld = true;
         event.preventDefault();
       }
     }, { passive: false });
     touchControlsEl.addEventListener("touchend", (event) => {
-      if (!event.isTrusted || event.touches.length > 0) return;
-      const heldLong = touchStartPoint !== void 0 && performance.now() - touchStartPoint.time > 350;
-      if (touchMovedOrHeld || heldLong) {
+      if (!event.isTrusted) return;
+      if (event.touches.length === 0) {
+        touchStartPoint = void 0;
         triggerIosSwitchHaptic();
       }
-      touchStartPoint = void 0;
-      touchMovedOrHeld = false;
     }, { passive: true });
   }
   var scriptSrc = document.currentScript?.src;
