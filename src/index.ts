@@ -69,8 +69,21 @@ const touchDpadEl = document.getElementById('touch-dpad')
 const touchAbEl = document.getElementById('touch-ab')
 const touchBEl = document.getElementById('touch-b')
 const touchAEl = document.getElementById('touch-a')
+const stageEl = document.querySelector<HTMLElement>('.stage')
 
-touchControlsEl?.addEventListener('contextmenu', event => event.preventDefault())
+// Prevent selection, context menus, callouts, and pinch/double-tap zoom jank during play.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend'] as const) {
+  document.addEventListener(type, event => event.preventDefault(), { passive: false })
+}
+stageEl?.addEventListener('selectstart', event => event.preventDefault())
+stageEl?.addEventListener('dragstart', event => event.preventDefault())
+gameContainer?.addEventListener('contextmenu', event => event.preventDefault())
+if (touchControlsEl) {
+  touchControlsEl.addEventListener('contextmenu', event => event.preventDefault())
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
+    touchControlsEl.addEventListener(type, event => event.preventDefault(), { passive: false })
+  }
+}
 
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
 const defaultRomUrl = new URL('smb.nes', scriptSrc || window.location.href).href
