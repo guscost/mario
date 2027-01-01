@@ -39,7 +39,7 @@ interface TraceRow {
 
 async function main(): Promise<void> {
   const movie = await parseMovieFile(
-    new Uint8Array(fs.readFileSync(path.join(root, 'smb1 playaround2.fm2'))),
+    new Uint8Array(fs.readFileSync(path.join(root, 'movies/smb1 playaround2.fm2'))),
     'smb1 playaround2.fm2',
   )
   console.log('movie frames:', movie.frames.length, 'header:', movie.header)

@@ -38,12 +38,12 @@ export interface MovieSpec {
 }
 
 export const MOVIES: MovieSpec[] = [
-  { file: 'smb1 playaround2.fm2', trace: '/tmp/mesen_run_playaround/mesen_run.tsv' },
-  { file: 'SMB1-45403-updated.fm2', trace: '/tmp/mesen_run_43405/mesen_run.tsv' },
-  { file: 'Super Mario Bros. Warpless.fm2', trace: '/tmp/mesen_run_warpless/mesen_run.tsv' },
-  { file: 'smb_all items, rta rule_NTA2008.fm2', trace: '/tmp/mesen_run_allitems/mesen_run.tsv' },
-  { file: '4-2 playaround.fm2', trace: '/tmp/mesen_run_42playaround/mesen_run.tsv' },
-  { file: 'SMB_NoLeft_TAS_HappyLee, Kriller37, Mars608 & KFCMario.fm2', trace: '/tmp/mesen_run_noleft/mesen_run.tsv' },
+  { file: 'movies/smb1 playaround2.fm2', trace: '/tmp/mesen_run_playaround/mesen_run.tsv' },
+  { file: 'movies/SMB1-45403-updated.fm2', trace: '/tmp/mesen_run_43405/mesen_run.tsv' },
+  { file: 'movies/Super Mario Bros. Warpless.fm2', trace: '/tmp/mesen_run_warpless/mesen_run.tsv' },
+  { file: 'movies/smb_all items, rta rule_NTA2008.fm2', trace: '/tmp/mesen_run_allitems/mesen_run.tsv' },
+  { file: 'movies/4-2 playaround.fm2', trace: '/tmp/mesen_run_42playaround/mesen_run.tsv' },
+  { file: 'movies/SMB_NoLeft_TAS_HappyLee, Kriller37, Mars608 & KFCMario.fm2', trace: '/tmp/mesen_run_noleft/mesen_run.tsv' },
 ]
 
 export function deriveMesenLagSet(tracePath: string): Set<number> {

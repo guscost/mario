@@ -1,5 +1,5 @@
 cat << 'EOF' > /tmp/profile_subs.lua
-local fm2_path = "smb1 playaround2.fm2"
+local fm2_path = "movies/smb1 playaround2.fm2"
 local frames = {}
 for line in io.lines(fm2_path) do
 if line:sub(1,1) == "|" then

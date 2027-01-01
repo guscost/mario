@@ -263,7 +263,7 @@ test('MoviePlayer replays SMB1-45403-updated.fm2 to Bowser axe and handles boot/
   assert.equal(movieBootFrames({ version: '3', NewPPU: '0' }), 8)
   assert.equal(movieBootFrames({ version: '3' }), 8)
 
-  const fm2Path = path.resolve(__dirname, '../../SMB1-45403-updated.fm2')
+  const fm2Path = path.resolve(__dirname, '../../movies/SMB1-45403-updated.fm2')
   const fm2Movie = await parseMovieFile(new Uint8Array(fs.readFileSync(fm2Path)), 'SMB1-45403-updated.fm2')
   const game = new WorldOneGame(resolveAreaData(0, 0))
   game.preparePowerOnTitle()
