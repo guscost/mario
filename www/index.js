@@ -8165,6 +8165,9 @@
     get spinies() {
       return this.slots.filter((enemy) => enemy instanceof SpinyEnemy);
     }
+    get areaFrenzyQueueByte() {
+      return this.queuedAreaFrenzy ?? 0;
+    }
     queueAreaFrenzy(id) {
       for (let slot = ORDINARY_ENEMY_SLOTS - 1; slot >= 0; slot--) {
         if (this.frenzyIdAtSlot(slot) === id) {
@@ -11320,7 +11323,7 @@
       this.cooldown = 0;
       this.intervalControl = 0;
       this.brickCoinTimer = 0;
-      this._brickCoinTimerStarted = false;
+      this.brickCoinTimerStarted = false;
       this._coins = 0;
       this._score = 0;
       this._wroteBlockTileThisStep = false;
@@ -11404,11 +11407,11 @@
     get alternateOamSlot() {
       return this.nextSlot;
     }
-    get brickCoinTimerStarted() {
-      return this._brickCoinTimerStarted;
+    get brickCoinTimerFlag() {
+      return Number(this.brickCoinTimerStarted);
     }
     resetBrickCoinTimerFlag() {
-      this._brickCoinTimerStarted = false;
+      this.brickCoinTimerStarted = false;
     }
     tryHit(column, row, metatile, big = false) {
       if (this.cooldown !== 0 || this.active !== void 0) return;
@@ -11434,9 +11437,9 @@
       if (collectedCoinAbove) {
         this.miscObjects.spawnCoin(x, y);
       }
-      if (coinBrick && !this._brickCoinTimerStarted) {
+      if (coinBrick && !this.brickCoinTimerStarted) {
         this.brickCoinTimer = 11;
-        this._brickCoinTimerStarted = true;
+        this.brickCoinTimerStarted = true;
       }
       const shattered = big && breakableBrick;
       const used = growthBlock || starBlock || vineBlock || extraLifeBlock || coinBlock && (!coinBrick || this.brickCoinTimer === 0);
@@ -12119,8 +12122,14 @@
         areaNumber,
         hidden1UpAvailable,
         readProbeSpillByte: (address) => {
-          if (address === 1724) return Number(this.blockObjects.brickCoinTimerStarted);
-          if (address === 1740) return Number(this.secondaryHardMode);
+          switch (address) {
+            case 1724:
+              return this.blockObjects.brickCoinTimerFlag;
+            case 1740:
+              return Number(this.secondaryHardMode);
+            case 1741:
+              return this.enemies.areaFrenzyQueueByte;
+          }
         },
         onCoinBrickParsed: () => this.blockObjects.resetBrickCoinTimerFlag(),
         onPiranhaPlantParsed: (spawn) => this.enemies.spawnPiranhaPlant(spawn),

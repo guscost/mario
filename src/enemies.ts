@@ -764,6 +764,10 @@ export class EnemySystem {
     return this.slots.filter((enemy): enemy is SpinyEnemy => enemy instanceof SpinyEnemy)
   }
 
+  get areaFrenzyQueueByte(): number {
+    return this.queuedAreaFrenzy ?? 0
+  }
+
   queueAreaFrenzy(id: number): void {
     // AreaFrenzy compares ID bytes in ordinary slots, not active flags.
     for (let slot = ORDINARY_ENEMY_SLOTS - 1; slot >= 0; slot--) {

@@ -9,7 +9,7 @@ import { Sfx_BrickShatter, Sfx_Bump, Sfx_CoinGrab, Sfx_EnemySmack, Sfx_EnemyStom
 import { DeathMusic, GroundMusic, Silence, StarPowerMusic } from '../../src/constants/bitmasks'
 import { Sfx_GrowVine } from '../../src/constants/bitmasks'
 import { A_Button, B_Button, Left_Dir, Right_Dir } from '../../src/constants/gameConstants'
-import { Bloober, BuzzyBeetle, Goomba, GreenKoopa, HammerBro, RedKoopa } from '../../src/constants/enemyIds'
+import { Bloober, BuzzyBeetle, FlyCheepCheepFrenzy, Goomba, GreenKoopa, HammerBro, RedKoopa } from '../../src/constants/enemyIds'
 import { NTSC_FRAME_RATE } from '../../src/constants/gameTimers'
 import { GROUND_BRICK_COINS } from '../../src/constants/metatiles'
 import { EnemySystem } from '../../src/enemies'
@@ -1346,7 +1346,7 @@ test('a star uses the wrapped floor probe after moving without consuming the str
   }
 })
 
-test('wrapped star probes see the hard-mode and coin-brick flags as solid tiles only while set', () => {
+test('wrapped star probes see the hard-mode flag, frenzy queue, and coin-brick flag only while set', () => {
   const area = resolveAreaData(0, 0)
   for (const flagSet of [false, true]) {
     const attempt = new AreaAttempt(area, 0, false, 0, 0, createRandomRegister(), { primaryHardMode: flagSet })
@@ -1358,6 +1358,11 @@ test('wrapped star probes see the hard-mode and coin-brick flags as solid tiles 
     assert.ok(star)
     Object.assign(star, { x: 440, y: 6, state: 0x80, xSpeed: 0, ySpeed: 1 })
     slot.step(2, 256, false)
+    assert.equal(star.ySpeed, flagSet ? -3 : 1)
+
+    if (flagSet) attempt.enemies.queueAreaFrenzy(FlyCheepCheepFrenzy)
+    Object.assign(star, { x: 456, y: 6, ySpeed: 1, yMoveForce: 0, yPositionFraction: 0 })
+    slot.step(3, 256, false)
     assert.equal(star.ySpeed, flagSet ? -3 : 1)
 
     Object.assign(star, { x: 432, y: 236, xSpeed: 0x10, ySpeed: 0, xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 })

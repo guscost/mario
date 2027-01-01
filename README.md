@@ -358,7 +358,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Player Physics & Collision** | `PlayerCtrlRoutine`, `PlayerBGCollision` | Sub-pixel 8.8 fixed-point speed/force accumulators ([`physics.ts`](./src/constants/physics.ts)), speed-tiered jump/fall gravity curves, skidding, crouch-sliding, climbable vine/flagpole snapping, and head/foot/side probes in [`MarioPlayer`](./src/player.ts#L100). |
 | **Streaming Level Parser** | `AreaParserCore`, `AreaParserTasks` | Decodes 2-byte headers ([`decodeAreaHeader`](./src/areaParser.ts#L52)), background/foreground scenery, terrain bitmasks, and 47 object handlers ([`createAreaColumnParser`](./src/areaParser.ts#L795)) across an 8-task cycle ([`AreaParserTaskHandler`](./src/areaParserTasks.ts#L11)) triggered every 32 scrolled pixels ([`AreaColumnStream`](./src/areaScroll.ts#L15)). |
-| **Rolling Collision Buffer** | `BlockBuffer_1` / `BlockBuffer_2` (`$0500–$069f`) | Two 16×13 metatile pages aliased every 32 world columns, including authentic 8-bit Y-offset bank-crossing wraparound in [`readProbeByteAtPixel`](./src/blockBuffer.ts#L55). |
+| **Rolling Collision Buffer** | `BlockBuffer_1` / `BlockBuffer_2` (`$0500–$069f`) | Two 16×13 metatile pages aliased every 32 world columns. Byte-offset probes can cross banks and reach the live column index and raw metatiles at `$06a0–$06ad`. |
 | **Interactive Blocks** | `BlockObjectsCore`, `BlockObjMT_Updater` | Two-slot bumped `?`/brick blocks, multi-coin brick timers, 4-piece reflected brick-shatter arcs, coin-above collection, and slot-1-first deferred metatile restoration in [`BlockObjects`](./src/blockObjects.ts#L143). |
 | **Slot-5 Power-Ups & Aliasing** | `PowerUpObjHandler`, `SetupPowerUp` | Rising/walking mushrooms, blinking Fire Flowers, bouncing Super Stars, 1-UPs, and full state/motion/popup aliasing when ordinary slots or special objects share slot 5 in [`PowerUpSlot`](./src/powerUps.ts#L177). |
 | **NMI Lag-Frame Estimator** | Post-Sprite-0 NMI Cycle Budget | Subsystem steps emit hardware work counts (`FireballEstimateCounts`, `EnemyEstimateCounts`, `MiscEstimateCounts`, `CannonEstimateCounts`), priced against a ~23,810-cycle budget in [`computeNmiEstimateBreakdown`](./src/nmiEstimate.ts#L537) to drop lag NMIs identically to real hardware. |
@@ -369,13 +369,15 @@ flowchart LR
 
 ## Glitches & NES Compatibility
 
-This port reimplements the game engine rather than running the original program on an emulated 6502. Glitches that follow from the modeled collision, scrolling, and object rules can still work. The port also reproduces specific memory quirks, such as collision probes [wrapping into the next block-buffer bank](./src/blockBuffer.ts#L55) and power-ups sharing enemy slot 5. It does not emulate a general NES address space, so an out-of-range lookup cannot read unrelated RAM or ROM bytes unless that behavior is explicitly modeled.
+This port reimplements the game engine rather than running the original program on an emulated 6502. Glitches that follow from the modeled collision, scrolling, and object rules can still work. The port reproduces specific memory quirks, but it does not emulate a general NES address space: out-of-range lookups see neighboring bytes only where that behavior is explicitly modeled.
+
+**Collision probe spillover:** Byte-offset probes can cross the two collision banks into the live level parser's column index and raw metatile staging buffer. The port also exposes the nearby coin-brick timer flag, secondary hard-mode flag, and enemy frenzy queue at their NES addresses. Staged checks reproduce a bottom-edge fireball bounce and changes to a Star's movement when these bytes look like solid tiles. Other addresses beyond the banks are not modeled.
 
 **Verified in the port:** The bundled [warped TAS](./movies/SMB1-45403-updated.fm2) wall-jumps in World 8-2, clips into the flagpole base in World 1-1 to finish without lowering the flag, and uses the 4-2 wrong warp: a pipe takes Mario to the vine's Warp Zone because scrolling hasn't replaced the vine's destination yet.
 
 **4-2 vine teleport:** A staged check in the real level confirmed that grabbing the leftover vine collision tile at the extreme left can put Mario at the right edge. This comes from the [vine snap's 8-bit position and page adjustment](./src/player.ts#L586), not from a read outside the collision buffer. Moving the camera even one pixel can leave Mario offscreen instead.
 
-**World 1-2 wall clip works; Minus World does not.** The bundled [4-2 playaround](./movies/4-2%20playaround.fm2) clips through the wall leading to the 1-2 Warp Zone. Taking over the controls after the clip confirms that Mario can reach the pipes before the warp sign appears: the left pipe won't take him anywhere, but the middle pipe still takes him to World 5-1. On the NES cartridge, the blank left-pipe entry instead produces an out-of-range world-table lookup and sends Mario to [Minus World](https://tasvideos.org/GameResources/NES/SuperMarioBros#MinusWorldSmb1).
+**World 1-2 wall clip and Minus World:** The bundled [4-2 playaround](./movies/4-2%20playaround.fm2) clips through the wall leading to the 1-2 Warp Zone. Reaching the left pipe before the sign appears takes Mario to [Minus World](https://tasvideos.org/GameResources/NES/SuperMarioBros#MinusWorldSmb1), using the same out-of-range ROM table lookups as the NTSC cartridge. The underwater exit loops back into `-1` without resetting the clock. The early middle pipe still takes Mario to World 5-1.
 
 **Small Fire Mario / negative mushroom:** The [NES castle glitch](https://tasvideos.org/GameResources/NES/SuperMarioBros#SmallFieryMarioNegativeMushroom) can carry a mismatch between Mario's size and power-up status into the next level. In a staged World 1-4 check, the port [started bridge collapse](./src/areaAttempt.ts#L963) before processing Bowser contact on the axe frame. A hit during the collapse still shrank Mario normally, and he entered World 2-1 as ordinary Small Mario.
 
@@ -391,7 +393,7 @@ This port reimplements the game engine rather than running the original program 
 
 ### Unit & Integration Test Suite
 
-The test suite in [`scripts/test.ts`](./scripts/test.ts) (organized into 13 domain modules under [`scripts/tests/`](./scripts/tests)) runs 1,045 assertions covering physics, collisions, rendering, OAM priority, slot-5 aliasing, Bowser/castle loops, pipes/warps, audio synthesis, quicksaves, and full TAS replays:
+The test suite in [`scripts/test.ts`](./scripts/test.ts) (organized into 13 domain modules under [`scripts/tests/`](./scripts/tests)) covers physics, collisions, rendering, OAM priority, slot-5 aliasing, Bowser/castle loops, pipes/warps, audio synthesis, quicksaves, and full TAS replays:
 
 ```bash
 # Run the entire test suite (auto-loads www/smb.nes, or pass --rom /path/to/smb.nes)

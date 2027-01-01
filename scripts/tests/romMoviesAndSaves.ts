@@ -620,6 +620,13 @@ test('the early 1-2 warp pipe enters Minus World and its water exit loops withou
   assert.notEqual(game.attempt, water)
   assert.deepEqual([game.worldNumber, game.levelNumber, game.attempt.area.areaPointer], [MinusWorld, 0, 0x01])
   assert.deepEqual([game.screen, game.attempt.player.y, game.attempt.timerDigits], ['areaTransition', 0xf0, water.timerDigits])
+
+  finishIntermission(game)
+  game.attempt.scrollX = 4 * 0x100
+  game.attempt.lifeLossReady = true
+  step(0, 1)
+  assert.equal(game.screen, 'retry')
+  assert.equal(game['onscreenSave'].halfwayPage, 4)
 })
 
 test('browserInput maps P1 keyboard and P2 numpad keys and clamps numeric parameters', () => {

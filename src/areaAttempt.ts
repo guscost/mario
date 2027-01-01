@@ -362,8 +362,11 @@ export class AreaAttempt {
       areaNumber,
       hidden1UpAvailable,
       readProbeSpillByte: address => {
-        if (address === 0x06bc) return Number(this.blockObjects.brickCoinTimerStarted)
-        if (address === 0x06cc) return Number(this.secondaryHardMode)
+        switch (address) {
+          case 0x06bc: return this.blockObjects.brickCoinTimerFlag
+          case 0x06cc: return Number(this.secondaryHardMode)
+          case 0x06cd: return this.enemies.areaFrenzyQueueByte
+        }
       },
       onCoinBrickParsed: () => this.blockObjects.resetBrickCoinTimerFlag(),
       onPiranhaPlantParsed: spawn => this.enemies.spawnPiranhaPlant(spawn),

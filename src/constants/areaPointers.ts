@@ -9,7 +9,7 @@ export const WorldAddrOffsets = new Uint8Array(8)
 export const AreaAddrOffsets = new Uint8Array(36)
 export const EnemyAddrHOffsets = new Uint8Array(4)
 export const AreaDataHOffsets = new Uint8Array(4)
-export let minusWorldAreaPointer: number
+export let minusWorldAreaPointer: number | undefined
 
 export function loadAreaPointerData(prgRom: Uint8Array): void {
   const worldTableStart = 0x1cb4
