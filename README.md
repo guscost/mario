@@ -79,7 +79,7 @@ On mobile and touch devices, an on-screen NES touch pad (D-pad with slide suppor
 
 The browser UI exposes live and boot-time hardware controls read by [`readBootOptions`](./src/index.ts#L336), [`readMovieOptions`](./src/index.ts#L348), and [`syncLiveConfigFromInputs`](./src/index.ts#L356):
 
-- **Frame Rate & Speed**: NTSC (`60.0988 Hz`), PAL (`50.007 Hz`), custom FPS, and `0.1×–16×` playback speed (with pitch-compensated Web Audio synthesis in [`GameAudio.setPlaybackSpeed`](./src/gameAudio.ts#L422)).
+- **Frame Rate & Speed**: NTSC (`60.0988 Hz`), PAL (`50.007 Hz`), custom FPS, and `0.25×–8×` playback speed (with pitch-compensated Web Audio synthesis in [`GameAudio.setPlaybackSpeed`](./src/gameAudio.ts#L422)).
 - **Scanline Sprite Limit**: Hardware `8` sprites/scanline or unlimited (`0`) via [`evaluatePackedSpriteScanlines`](./src/spriteEvaluation.ts#L23).
 - **ROM `localStorage` Cache**: Optional `"Cache ROM in localStorage"` toggle ([`saveCachedRom`](./src/romLoader.ts#L63), [`loadCachedRom`](./src/romLoader.ts#L75), [`clearCachedRom`](./src/romLoader.ts#L71)) that boots immediately on reload when cached and removes the stored ROM when unchecked.
 - **Power-On State (`PowerOnBootOptions`)**: Initial `IntervalTimerControl` (`$077f`), `FrameCounter` (`$09`), 7-byte `PseudoRandomBitReg` hex seed (`$07a7–$07ad`, default `a5000000000000`), boot LFSR shifts, World Select unlock, and TAS boot/area-init lag-frame counts ([`preparePowerOnTitle`](./src/worldOneGame.ts#L401)).
