@@ -164,7 +164,7 @@ export class BlockObjects {
   private cooldown = 0
   private intervalControl = 0
   private brickCoinTimer = 0
-  private brickCoinTimerStarted = false
+  private _brickCoinTimerStarted = false
   private _coins = 0
   private _score = 0
   private _wroteBlockTileThisStep = false
@@ -289,8 +289,12 @@ export class BlockObjects {
     return this.nextSlot
   }
 
+  get brickCoinTimerStarted(): boolean {
+    return this._brickCoinTimerStarted
+  }
+
   resetBrickCoinTimerFlag(): void {
-    this.brickCoinTimerStarted = false
+    this._brickCoinTimerStarted = false
   }
 
   tryHit(column: number, row: number, metatile: number, big = false): BlockHitResult | undefined {
@@ -318,9 +322,9 @@ export class BlockObjects {
       this.miscObjects.spawnCoin(x, y)
     }
 
-    if (coinBrick && !this.brickCoinTimerStarted) {
+    if (coinBrick && !this._brickCoinTimerStarted) {
       this.brickCoinTimer = 0x0b
-      this.brickCoinTimerStarted = true
+      this._brickCoinTimerStarted = true
     }
     const shattered = big && breakableBrick
     const used = growthBlock || starBlock || vineBlock || extraLifeBlock || (coinBlock && (!coinBrick || this.brickCoinTimer === 0))

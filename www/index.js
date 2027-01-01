@@ -149,6 +149,7 @@
   var PAGE_WIDTH = 16;
   var PLAYFIELD_ROWS = 13;
   var PAGE_SIZE = PAGE_WIDTH * PLAYFIELD_ROWS;
+  var BLOCK_BUFFER_BASE = 1280;
   function isJumpspringMetatile(metatile) {
     return metatile === JUMPSPRING_TOP || metatile === JUMPSPRING_BOTTOM;
   }
@@ -156,8 +157,9 @@
     return (column >> 4 & 1) * PAGE_SIZE + (column & 15);
   }
   var BlockBuffer = class {
-    constructor(parserBytes) {
+    constructor(parserBytes, readProbeSpillByte) {
       this.parserBytes = parserBytes;
+      this.readProbeSpillByte = readProbeSpillByte;
       this.metatiles = new Uint8Array(2 * PAGE_SIZE);
     }
     writeColumn(column, metatiles) {
@@ -178,7 +180,8 @@
     }
     readProbeByteAtPixel(worldX, screenY) {
       const address = this.probeAddress(worldX, screenY);
-      return address < this.metatiles.length ? this.metatiles[address] : this.parserBytes?.[address - this.metatiles.length];
+      if (address < this.metatiles.length) return this.metatiles[address];
+      return this.parserBytes?.[address - this.metatiles.length] ?? this.readProbeSpillByte?.(BLOCK_BUFFER_BASE + address);
     }
     clearProbeByteAtPixel(worldX, screenY) {
       const address = this.probeAddress(worldX, screenY);
@@ -891,7 +894,7 @@
     state.onWhirlpoolParsed = options.onWhirlpoolParsed;
     state.onFrenzyParsed = options.onFrenzyParsed;
     state.onScrollLockParsed = options.onScrollLockParsed;
-    const blockBuffer = new BlockBuffer(state.collisionProbeTail);
+    const blockBuffer = new BlockBuffer(state.collisionProbeTail, options.readProbeSpillByte);
     return {
       blockBuffer,
       get currentColumnPos() {
@@ -11317,7 +11320,7 @@
       this.cooldown = 0;
       this.intervalControl = 0;
       this.brickCoinTimer = 0;
-      this.brickCoinTimerStarted = false;
+      this._brickCoinTimerStarted = false;
       this._coins = 0;
       this._score = 0;
       this._wroteBlockTileThisStep = false;
@@ -11401,8 +11404,11 @@
     get alternateOamSlot() {
       return this.nextSlot;
     }
+    get brickCoinTimerStarted() {
+      return this._brickCoinTimerStarted;
+    }
     resetBrickCoinTimerFlag() {
-      this.brickCoinTimerStarted = false;
+      this._brickCoinTimerStarted = false;
     }
     tryHit(column, row, metatile, big = false) {
       if (this.cooldown !== 0 || this.active !== void 0) return;
@@ -11428,9 +11434,9 @@
       if (collectedCoinAbove) {
         this.miscObjects.spawnCoin(x, y);
       }
-      if (coinBrick && !this.brickCoinTimerStarted) {
+      if (coinBrick && !this._brickCoinTimerStarted) {
         this.brickCoinTimer = 11;
-        this.brickCoinTimerStarted = true;
+        this._brickCoinTimerStarted = true;
       }
       const shattered = big && breakableBrick;
       const used = growthBlock || starBlock || vineBlock || extraLifeBlock || coinBlock && (!coinBrick || this.brickCoinTimer === 0);
@@ -12112,6 +12118,10 @@
       this.parser = createAreaColumnParser(area.objectData, area.header, area.areaType, worldNumber, startPage, {
         areaNumber,
         hidden1UpAvailable,
+        readProbeSpillByte: (address) => {
+          if (address === 1724) return Number(this.blockObjects.brickCoinTimerStarted);
+          if (address === 1740) return Number(this.secondaryHardMode);
+        },
         onCoinBrickParsed: () => this.blockObjects.resetBrickCoinTimerFlag(),
         onPiranhaPlantParsed: (spawn) => this.enemies.spawnPiranhaPlant(spawn),
         onCannonParsed: (spawn) => this.enemies.registerCannon(spawn),

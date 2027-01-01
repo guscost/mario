@@ -19,6 +19,7 @@ export { AXE_METATILE, JUMPSPRING_BOTTOM, JUMPSPRING_TOP, STRUCK_BLOCK_METATILE,
 const PAGE_WIDTH = 16
 const PLAYFIELD_ROWS = 13
 const PAGE_SIZE = PAGE_WIDTH * PLAYFIELD_ROWS
+const BLOCK_BUFFER_BASE = 0x0500
 
 export function isJumpspringMetatile(metatile: number): boolean {
   return metatile === JUMPSPRING_TOP || metatile === JUMPSPRING_BOTTOM
@@ -32,7 +33,10 @@ function columnOffset(column: number): number {
 export class BlockBuffer {
   private readonly metatiles = new Uint8Array(2 * PAGE_SIZE)
 
-  constructor(private readonly parserBytes?: Uint8Array) {}
+  constructor(
+    private readonly parserBytes?: Uint8Array,
+    private readonly readProbeSpillByte?: (address: number) => number | undefined,
+  ) {}
 
   writeColumn(column: number, metatiles: Uint8Array): void {
     if (metatiles.length !== PLAYFIELD_ROWS) throw new RangeError('A block buffer column must contain 13 metatiles')
@@ -57,7 +61,8 @@ export class BlockBuffer {
 
   readProbeByteAtPixel(worldX: number, screenY: number): number | undefined {
     const address = this.probeAddress(worldX, screenY)
-    return address < this.metatiles.length ? this.metatiles[address] : this.parserBytes?.[address - this.metatiles.length]
+    if (address < this.metatiles.length) return this.metatiles[address]
+    return this.parserBytes?.[address - this.metatiles.length] ?? this.readProbeSpillByte?.(BLOCK_BUFFER_BASE + address)
   }
 
   clearProbeByteAtPixel(worldX: number, screenY: number): void {

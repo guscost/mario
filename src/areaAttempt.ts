@@ -361,6 +361,10 @@ export class AreaAttempt {
     this.parser = createAreaColumnParser(area.objectData, area.header, area.areaType, worldNumber, startPage, {
       areaNumber,
       hidden1UpAvailable,
+      readProbeSpillByte: address => {
+        if (address === 0x06bc) return Number(this.blockObjects.brickCoinTimerStarted)
+        if (address === 0x06cc) return Number(this.secondaryHardMode)
+      },
       onCoinBrickParsed: () => this.blockObjects.resetBrickCoinTimerFlag(),
       onPiranhaPlantParsed: spawn => this.enemies.spawnPiranhaPlant(spawn),
       onCannonParsed: spawn => this.enemies.registerCannon(spawn),

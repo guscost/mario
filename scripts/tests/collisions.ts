@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AreaAttempt } from '../../src/areaAttempt'
 import { AreaType, createAreaColumnParser } from '../../src/areaParser'
 import { getAreaDataAddrs, registerAreaData, resolveAreaData } from '../../src/areaPointer'
 import { BlockBuffer, isJumpspringMetatile, JUMPSPRING_BOTTOM, JUMPSPRING_TOP, STRUCK_BLOCK_METATILE, VINE_METATILE } from '../../src/blockBuffer'
@@ -10,6 +11,7 @@ import { Sfx_GrowVine } from '../../src/constants/bitmasks'
 import { A_Button, B_Button, Left_Dir, Right_Dir } from '../../src/constants/gameConstants'
 import { Bloober, BuzzyBeetle, Goomba, GreenKoopa, HammerBro, RedKoopa } from '../../src/constants/enemyIds'
 import { NTSC_FRAME_RATE } from '../../src/constants/gameTimers'
+import { GROUND_BRICK_COINS } from '../../src/constants/metatiles'
 import { EnemySystem } from '../../src/enemies'
 import { FireballSystem } from '../../src/fireballs'
 import { MiscObjects } from '../../src/miscObjects'
@@ -21,6 +23,7 @@ import { decodeTile } from '../../src/chrDecoder'
 import { boxesOverlap, MarioPlayer, PlayerState } from '../../src/player'
 import { GroundPaletteData } from '../../src/constants/palettes'
 import { paletteColorToRGB, resolvePalettes } from '../../src/paletteModel'
+import { createRandomRegister } from '../../src/randomRegister'
 import { evaluateSpriteScanlines, normalEnemyEntries } from '../../src/spriteEvaluation'
 import { composePowerUpTiles, composeSpriteQuad, renderBlockBounce, renderBrickChunk, renderExplosion, renderFireball, renderFireFlower, renderMushroom, renderPowerUpStar, renderScorePopup } from '../../src/spriteRenderer'
 import { GameAudio } from '../../src/gameAudio'
@@ -1340,6 +1343,26 @@ test('a star uses the wrapped floor probe after moving without consuming the str
     assert.deepEqual([item.x, item.y, item.ySpeed, item.yMoveForce, item.yPositionFraction],
       [x, bounces ? 8 : probeY, bounces ? -3 : 1, bounces ? 0 : 0x3c, 0x60], `X=${x}, Y=${probeY}`)
     assert.equal(blocks.getMetatile(22, 2), STRUCK_BLOCK_METATILE)
+  }
+})
+
+test('wrapped star probes see the hard-mode and coin-brick flags as solid tiles only while set', () => {
+  const area = resolveAreaData(0, 0)
+  for (const flagSet of [false, true]) {
+    const attempt = new AreaAttempt(area, 0, false, 0, 0, createRandomRegister(), { primaryHardMode: flagSet })
+    const objects = attempt.blockObjects
+    if (flagSet) objects.tryHit(2, 4, GROUND_BRICK_COINS)
+    const slot = objects.powerUp
+    slot.spawn(440, 14, 'star')
+    const star = slot['item']
+    assert.ok(star)
+    Object.assign(star, { x: 440, y: 6, state: 0x80, xSpeed: 0, ySpeed: 1 })
+    slot.step(2, 256, false)
+    assert.equal(star.ySpeed, flagSet ? -3 : 1)
+
+    Object.assign(star, { x: 432, y: 236, xSpeed: 0x10, ySpeed: 0, xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0 })
+    slot.step(4, 256, false)
+    assert.equal(star.xSpeed, flagSet ? -0x10 : 0x10)
   }
 })
 
