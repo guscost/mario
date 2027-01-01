@@ -6910,6 +6910,181 @@
     return enemy instanceof ParatroopaEnemy || enemy.state !== "defeated";
   }
 
+  // src/enemyActors/slotEstimate.ts
+  function emptyCannonCounts() {
+    return { water: false, billLaunched: 0, billUnlaunched: 0, billErased: 0, spawned: 0 };
+  }
+  function emptyEnemyCounts() {
+    return {
+      slots: 0,
+      empty: 0,
+      emptySpecial: 0,
+      emptyNoLoad: 0,
+      bowserDisguise: 0,
+      bowserEven: 0,
+      bowserOdd: 0,
+      bowserJump: 0,
+      bowserFlame: 0,
+      firebarOffscreen: 0,
+      firebarLong: 0,
+      firebarShort: 0,
+      firebarBalls: 0,
+      pipePlant: 0,
+      podobooHigh: 0,
+      podobooLow: 0,
+      hammerBro: 0,
+      bulletBillCannon: 0,
+      bulletBill: 0,
+      lakitu: 0,
+      spiny: 0,
+      blooberCheep: 0,
+      paratroopaOffscreen: 0,
+      paratroopa: 0,
+      balanceLift: 0,
+      smallLiftOnscreen: 0,
+      smallLiftOffscreen: 0,
+      platformOnscreen: 0,
+      platformOffscreen: 0,
+      jumpspring: 0,
+      vineSpecial: 0,
+      vine: 0,
+      retainer: 0,
+      noRun: 0,
+      castleFlag: 0,
+      ordinaryPowerUp: 0,
+      normalDefeatedOffscreen: 0,
+      normalDefeated: 0,
+      normalSliding: 0,
+      normalStunned: 0,
+      normalOffscreenFar: 0,
+      normalOffscreen: 0,
+      normalBase: 0,
+      normalPairOdd: 0,
+      normalPairEven: 0,
+      fallback: 0,
+      scorePopup: 0,
+      spawned: 0,
+      spawnedPipePlant: 0,
+      pipePlantErased: 0,
+      pipePlantDefeatedVisible: 0,
+      pipePlantDefeatedHidden: 0,
+      pipePlantVisibleOnscreen: 0,
+      pipePlantVisibleOffscreen: 0,
+      pipePlantHiddenOnscreen: 0,
+      pipePlantHiddenOffscreen: 0,
+      pipePlantEvenExtra: 0,
+      vineShort: 0
+    };
+  }
+  function estimateEnemySlotCounts(slots, slot, screenLeftX, evenContactFrame, canLoadEnemies, largePlatformBoxControl, counts) {
+    const charge = (key) => {
+      counts[key]++;
+      return key === "pipePlant" || key === "vineSpecial" ? key : void 0;
+    };
+    counts.slots++;
+    const enemy = slots[slot];
+    if (enemy === void 0) {
+      if (slot === ORDINARY_ENEMY_SLOTS) return charge("emptySpecial");
+      return charge(canLoadEnemies ? "empty" : "emptyNoLoad");
+    }
+    if (enemy instanceof BowserEnemy) {
+      if (slot !== enemy.frontSlot) return charge("emptyNoLoad");
+      if (enemy.frameTimer === 0) counts.bowserJump++;
+      return charge(enemy.disguise !== void 0 ? "bowserDisguise" : evenContactFrame ? "bowserEven" : "bowserOdd");
+    }
+    if (enemy instanceof OccupiedBowserRear) {
+      if (enemy.frameTimer === 0) counts.bowserJump++;
+      return charge(enemy.disguise !== void 0 ? "bowserDisguise" : evenContactFrame ? "bowserEven" : "bowserOdd");
+    }
+    if (enemy instanceof BowserFlameEnemy) return charge("bowserFlame");
+    if (enemy instanceof FirebarEnemy) {
+      if (slot === enemy.duplicateSlot) return charge("emptyNoLoad");
+      const x = enemy.x - screenLeftX;
+      if (x < 1 || x > 255) return charge("firebarOffscreen");
+      return charge(enemy.id === LongFirebar ? "firebarLong" : "firebarShort");
+    }
+    if (enemy instanceof PipePlant) return charge("pipePlant");
+    if (enemy instanceof PodobooEnemy) return charge(enemy.y >= 240 ? "podobooHigh" : "podobooLow");
+    if (enemy instanceof HammerBroEnemy) {
+      const relX = enemy.x - screenLeftX;
+      if (enemy.defeated) return charge(relX < -7 || relX > 255 ? "normalDefeatedOffscreen" : "normalDefeated");
+      if (!evenContactFrame && relX >= -7 && relX <= 255 && enemy.y >= 0 && enemy.y < 240) {
+        counts.normalPairOdd += slots.slice(0, slot).filter((other) => other !== void 0 && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length;
+      }
+      return charge("hammerBro");
+    }
+    if (enemy instanceof BulletBillEnemy) return charge(enemy.fromCannon ? "bulletBillCannon" : "bulletBill");
+    if (enemy instanceof LakituEnemy) return charge("lakitu");
+    if (enemy instanceof SpinyEnemy) return charge("spiny");
+    if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return charge("blooberCheep");
+    if (enemy instanceof ParatroopaEnemy) {
+      return charge(enemy.x - screenLeftX > 255 ? "paratroopaOffscreen" : "paratroopa");
+    }
+    if (enemy instanceof BalanceLift) {
+      if (!enemy.partner || slots[enemy.partner.slot] !== enemy.partner) {
+        const width = largePlatformBoxControl === 5 ? 32 : 48;
+        return charge(enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? "platformOnscreen" : "platformOffscreen");
+      }
+      return charge("balanceLift");
+    }
+    if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) {
+      const x = enemy.x - screenLeftX;
+      return charge(x >= -7 && x <= 239 ? "smallLiftOnscreen" : "smallLiftOffscreen");
+    }
+    if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
+      const width = enemy.boundBoxControl === 5 ? 32 : 48;
+      return charge(enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? "platformOnscreen" : "platformOffscreen");
+    }
+    if (enemy instanceof Jumpspring) return charge("jumpspring");
+    if (enemy instanceof Vine) return charge(slot === ORDINARY_ENEMY_SLOTS ? "vineSpecial" : "vine");
+    if (enemy instanceof RetainerEnemy) return charge("retainer");
+    if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return charge("noRun");
+    if (enemy === CastleFlagSlot || enemy === FireworkSlot) return charge("castleFlag");
+    if (enemy === OrdinaryPowerUpSlot) return charge("ordinaryPowerUp");
+    if (enemy instanceof NormalEnemy) {
+      const relX = enemy.x - screenLeftX;
+      const offscreen = relX < -7 || relX > 255;
+      if (enemy.state === "defeated") return charge(offscreen ? "normalDefeatedOffscreen" : "normalDefeated");
+      if (enemy.state === "sliding") return charge("normalSliding");
+      if (enemy.state === "stunned") return charge("normalStunned");
+      if (offscreen) return charge(relX < -16 ? "normalOffscreenFar" : "normalOffscreen");
+      counts.normalBase++;
+      if (!evenContactFrame) {
+        counts.normalPairOdd += slots.slice(0, slot).filter((other) => other !== void 0 && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length;
+      } else counts.normalPairEven++;
+      return;
+    }
+    counts.fallback++;
+    return;
+  }
+  function accountPostStepSlotCounts(slot, preSlotEnemy, preSlotClass, prePlantVisible, post, screenLeftX, evenContactFrame, counts) {
+    if (preSlotEnemy === void 0 && post !== void 0 && slot < ORDINARY_ENEMY_SLOTS) {
+      if (post instanceof PipePlant) counts.spawnedPipePlant++;
+      else counts.spawned++;
+    } else if (preSlotEnemy instanceof PipePlant) {
+      if (preSlotClass) counts[preSlotClass]--;
+      if (post === void 0) counts.pipePlantErased++;
+      else if (preSlotEnemy.defeated) {
+        if (prePlantVisible) counts.pipePlantDefeatedVisible++;
+        else counts.pipePlantDefeatedHidden++;
+      } else if (prePlantVisible) {
+        if (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256) counts.pipePlantVisibleOnscreen++;
+        else counts.pipePlantVisibleOffscreen++;
+        if (evenContactFrame) counts.pipePlantEvenExtra++;
+      } else {
+        if (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256) counts.pipePlantHiddenOnscreen++;
+        else counts.pipePlantHiddenOffscreen++;
+      }
+    } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
+      if (preSlotClass) counts[preSlotClass]--;
+      if (preSlotEnemy.height < 8) counts.vineShort++;
+      else counts.vineSpecial++;
+    }
+    if (post && typeof post === "object" && "scorePopup" in post && post.scorePopup !== void 0 && !(post instanceof PipePlant)) {
+      counts.scorePopup++;
+    }
+  }
+
   // src/enemyData.ts
   var EnemyDataStream = class {
     constructor(bytes) {
@@ -7953,30 +8128,16 @@
       let prePlantVisible = false;
       let preSlotClass;
       const accountSlotCounts = (slot) => {
-        const post = this.slots[slot];
-        if (preSlotEnemy === void 0 && post !== void 0 && slot < ORDINARY_ENEMY_SLOTS) {
-          if (post instanceof PipePlant) counts.spawnedPipePlant++;
-          else counts.spawned++;
-        } else if (preSlotEnemy instanceof PipePlant) {
-          if (preSlotClass) counts[preSlotClass]--;
-          if (post === void 0) counts.pipePlantErased++;
-          else if (preSlotEnemy.defeated) {
-            if (prePlantVisible) counts.pipePlantDefeatedVisible++;
-            else counts.pipePlantDefeatedHidden++;
-          } else if (prePlantVisible) {
-            if (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256) counts.pipePlantVisibleOnscreen++;
-            else counts.pipePlantVisibleOffscreen++;
-            if (evenContactFrame) counts.pipePlantEvenExtra++;
-          } else {
-            if (preSlotEnemy.x > screenLeftX - 16 && preSlotEnemy.x < screenLeftX + 256) counts.pipePlantHiddenOnscreen++;
-            else counts.pipePlantHiddenOffscreen++;
-          }
-        } else if (preSlotEnemy instanceof Vine && slot === ORDINARY_ENEMY_SLOTS) {
-          if (preSlotClass) counts[preSlotClass]--;
-          if (preSlotEnemy.height < 8) counts.vineShort++;
-          else counts.vineSpecial++;
-        }
-        if (post && typeof post === "object" && "scorePopup" in post && post.scorePopup !== void 0 && !(post instanceof PipePlant)) counts.scorePopup++;
+        accountPostStepSlotCounts(
+          slot,
+          preSlotEnemy,
+          preSlotClass,
+          prePlantVisible,
+          this.slots[slot],
+          screenLeftX,
+          evenContactFrame,
+          counts
+        );
         finishSlot(slot);
       };
       for (let slot = 0; slot < slotLimit; accountSlotCounts(slot++)) {
@@ -7985,7 +8146,15 @@
           const nextTimer = timersRunning && preSlotEnemy.frameTimer > 0 ? preSlotEnemy.frameTimer - 1 : preSlotEnemy.frameTimer;
           prePlantVisible = preSlotEnemy.ySpeed < 0 || nextTimer === 0;
         } else prePlantVisible = false;
-        preSlotClass = this.estimateSlotCounts(slot, screenLeftX, evenContactFrame, canLoadEnemies, counts);
+        preSlotClass = estimateEnemySlotCounts(
+          this.slots,
+          slot,
+          screenLeftX,
+          evenContactFrame,
+          canLoadEnemies,
+          this.largePlatformBoxControl,
+          counts
+        );
         const ownOffset = spriteOffsets?.[slot];
         const special = slot === ORDINARY_ENEMY_SLOTS;
         if (special && this.slots[slot] === void 0 && this.externalSpecialSlotActive && ((this.specialSlotFlagOverride ?? 0) & 128) === 0) {
@@ -9034,87 +9203,6 @@
           count++;
         }
       }
-    }
-    estimateSlotCounts(slot, screenLeftX, evenContactFrame, canLoadEnemies, counts) {
-      const charge = (key) => {
-        counts[key]++;
-        return key === "pipePlant" || key === "vineSpecial" ? key : void 0;
-      };
-      counts.slots++;
-      const enemy = this.slots[slot];
-      if (enemy === void 0) {
-        if (slot === ORDINARY_ENEMY_SLOTS) return charge("emptySpecial");
-        return charge(canLoadEnemies ? "empty" : "emptyNoLoad");
-      }
-      if (enemy instanceof BowserEnemy) {
-        if (slot !== enemy.frontSlot) return charge("emptyNoLoad");
-        if (enemy.frameTimer === 0) counts.bowserJump++;
-        return charge(enemy.disguise !== void 0 ? "bowserDisguise" : evenContactFrame ? "bowserEven" : "bowserOdd");
-      }
-      if (enemy instanceof OccupiedBowserRear) {
-        if (enemy.frameTimer === 0) counts.bowserJump++;
-        return charge(enemy.disguise !== void 0 ? "bowserDisguise" : evenContactFrame ? "bowserEven" : "bowserOdd");
-      }
-      if (enemy instanceof BowserFlameEnemy) return charge("bowserFlame");
-      if (enemy instanceof FirebarEnemy) {
-        if (slot === enemy.duplicateSlot) return charge("emptyNoLoad");
-        const x = enemy.x - screenLeftX;
-        if (x < 1 || x > 255) return charge("firebarOffscreen");
-        return charge(enemy.id === LongFirebar ? "firebarLong" : "firebarShort");
-      }
-      if (enemy instanceof PipePlant) return charge("pipePlant");
-      if (enemy instanceof PodobooEnemy) return charge(enemy.y >= 240 ? "podobooHigh" : "podobooLow");
-      if (enemy instanceof HammerBroEnemy) {
-        const relX = enemy.x - screenLeftX;
-        if (enemy.defeated) return charge(relX < -7 || relX > 255 ? "normalDefeatedOffscreen" : "normalDefeated");
-        if (!evenContactFrame && relX >= -7 && relX <= 255 && enemy.y >= 0 && enemy.y < 240) {
-          counts.normalPairOdd += this.slots.slice(0, slot).filter((other) => other !== void 0 && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length;
-        }
-        return charge("hammerBro");
-      }
-      if (enemy instanceof BulletBillEnemy) return charge(enemy.fromCannon ? "bulletBillCannon" : "bulletBill");
-      if (enemy instanceof LakituEnemy) return charge("lakitu");
-      if (enemy instanceof SpinyEnemy) return charge("spiny");
-      if (enemy instanceof BlooberEnemy || enemy instanceof CheepCheepEnemy) return charge("blooberCheep");
-      if (enemy instanceof ParatroopaEnemy) {
-        return charge(enemy.x - screenLeftX > 255 ? "paratroopaOffscreen" : "paratroopa");
-      }
-      if (enemy instanceof BalanceLift) {
-        if (!enemy.partner || this.slots[enemy.partner.slot] !== enemy.partner) {
-          const width = this.largePlatformBoxControl === 5 ? 32 : 48;
-          return charge(enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? "platformOnscreen" : "platformOffscreen");
-        }
-        return charge("balanceLift");
-      }
-      if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) {
-        const x = enemy.x - screenLeftX;
-        return charge(x >= -7 && x <= 239 ? "smallLiftOnscreen" : "smallLiftOffscreen");
-      }
-      if (enemy instanceof VerticalLift || enemy instanceof OscillatingPlatform || enemy instanceof HorizontalPlatform || enemy instanceof DroppingPlatform || enemy instanceof RightwardPlatform) {
-        const width = enemy.boundBoxControl === 5 ? 32 : 48;
-        return charge(enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? "platformOnscreen" : "platformOffscreen");
-      }
-      if (enemy instanceof Jumpspring) return charge("jumpspring");
-      if (enemy instanceof Vine) return charge(slot === ORDINARY_ENEMY_SLOTS ? "vineSpecial" : "vine");
-      if (enemy instanceof RetainerEnemy) return charge("retainer");
-      if (enemy instanceof NoRunEnemy || enemy === WarpZoneObject) return charge("noRun");
-      if (enemy === CastleFlagSlot || enemy === FireworkSlot) return charge("castleFlag");
-      if (enemy === OrdinaryPowerUpSlot) return charge("ordinaryPowerUp");
-      if (enemy instanceof NormalEnemy) {
-        const relX = enemy.x - screenLeftX;
-        const offscreen = relX < -7 || relX > 255;
-        if (enemy.state === "defeated") return charge(offscreen ? "normalDefeatedOffscreen" : "normalDefeated");
-        if (enemy.state === "sliding") return charge("normalSliding");
-        if (enemy.state === "stunned") return charge("normalStunned");
-        if (offscreen) return charge(relX < -16 ? "normalOffscreenFar" : "normalOffscreen");
-        counts.normalBase++;
-        if (!evenContactFrame) {
-          counts.normalPairOdd += this.slots.slice(0, slot).filter((other) => other !== void 0 && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length;
-        } else counts.normalPairEven++;
-        return;
-      }
-      counts.fallback++;
-      return;
     }
     get normalWalkingSpeed() {
       return this.primaryHardMode ? 12 : 8;
@@ -10260,71 +10348,6 @@
       this.composeScorePopup(enemy, ownPair ? ownOffset : alternateOffset, ownPair && this.sharedDuplicate?.slot === slot);
     }
   };
-  function emptyCannonCounts() {
-    return { water: false, billLaunched: 0, billUnlaunched: 0, billErased: 0, spawned: 0 };
-  }
-  function emptyEnemyCounts() {
-    return {
-      slots: 0,
-      empty: 0,
-      emptySpecial: 0,
-      emptyNoLoad: 0,
-      bowserDisguise: 0,
-      bowserEven: 0,
-      bowserOdd: 0,
-      bowserJump: 0,
-      bowserFlame: 0,
-      firebarOffscreen: 0,
-      firebarLong: 0,
-      firebarShort: 0,
-      firebarBalls: 0,
-      pipePlant: 0,
-      podobooHigh: 0,
-      podobooLow: 0,
-      hammerBro: 0,
-      bulletBillCannon: 0,
-      bulletBill: 0,
-      lakitu: 0,
-      spiny: 0,
-      blooberCheep: 0,
-      paratroopaOffscreen: 0,
-      paratroopa: 0,
-      balanceLift: 0,
-      smallLiftOnscreen: 0,
-      smallLiftOffscreen: 0,
-      platformOnscreen: 0,
-      platformOffscreen: 0,
-      jumpspring: 0,
-      vineSpecial: 0,
-      vine: 0,
-      retainer: 0,
-      noRun: 0,
-      castleFlag: 0,
-      ordinaryPowerUp: 0,
-      normalDefeatedOffscreen: 0,
-      normalDefeated: 0,
-      normalSliding: 0,
-      normalStunned: 0,
-      normalOffscreenFar: 0,
-      normalOffscreen: 0,
-      normalBase: 0,
-      normalPairOdd: 0,
-      normalPairEven: 0,
-      fallback: 0,
-      scorePopup: 0,
-      spawned: 0,
-      spawnedPipePlant: 0,
-      pipePlantErased: 0,
-      pipePlantDefeatedVisible: 0,
-      pipePlantDefeatedHidden: 0,
-      pipePlantVisibleOnscreen: 0,
-      pipePlantVisibleOffscreen: 0,
-      pipePlantHiddenOnscreen: 0,
-      pipePlantHiddenOffscreen: 0,
-      pipePlantEvenExtra: 0,
-      vineShort: 0
-    };
-  }
 
   // src/powerUps.ts
   var PowerUp = class {
