@@ -4,7 +4,7 @@ A deterministic, frame- and sub-pixel-accurate implementation of the NES *Super 
 
 Rather than emulating a 6502 CPU at the instruction level, this codebase directly models every subsystem of Nintendo's original engine—fixed-point kinematics, the rolling two-page collision `BlockBuffer`, the 8-step streaming `AreaParserTaskHandler`, 6-slot enemy/special-object RAM aliasing, OAM sprite shuffling and 8-sprites-per-scanline PPU evaluation, `VRAM_Buffer1` / `VRAM_Buffer2` contention, parameterized NMI CPU cycle-overrun (lag-frame) estimation, and 4-channel Web Audio APU synthesis.
 
-No copyrighted ROM assets are hardcoded in source: at startup, [`loadRomData`](./src/romLoader.ts#L85) validates an iNES *Super Mario Bros.* image (32 KB PRG-ROM + 8 KB CHR-ROM) and populates all runtime level/enemy streams, physics/scenery/palette lookup tables, music tracks, and CHR pattern tables directly from the ROM bytes. The engine replays full-game FCEUX (`.fm2`) and BizHawk (`.bk2`) tool-assisted speedruns—including 85,000+ frame warpless, all-items, and glitch-heavy playarounds—to World 8-4 victory with exact frame, lag, score, and coordinate parity.
+No copyrighted ROM assets are hardcoded in source: at startup, [`loadRomData`](./src/romLoader.ts#L144) validates an iNES *Super Mario Bros.* image (32 KB PRG-ROM + 8 KB CHR-ROM) and populates all runtime level/enemy streams, physics/scenery/palette lookup tables, music tracks, and CHR pattern tables directly from the ROM bytes. The engine replays full-game FCEUX (`.fm2`) and BizHawk (`.bk2`) tool-assisted speedruns—including 85,000+ frame warpless, all-items, and glitch-heavy playarounds—to World 8-4 victory with exact frame, lag, score, and coordinate parity.
 
 ---
 
@@ -44,14 +44,14 @@ npm run build
 
 Serve the `www/` directory over HTTP (for example with `npx serve www` or `python3 -m http.server -d www 8080`) and open the page:
 
-- If `www/smb.nes` is present, [`tryLoadDefaultRom`](./src/index.ts#L476) fetches and boots it automatically.
-- Otherwise, [`bindManualRomUpload`](./src/index.ts#L451) displays an overlay accepting a `.nes` ROM via file picker or drag-and-drop.
+- If `www/smb.nes` is present, [`tryLoadDefaultRom`](./src/index.ts#L842) fetches and boots it automatically.
+- Otherwise, [`bindManualRomUpload`](./src/index.ts#L817) displays an overlay accepting a `.nes` ROM via file picker or drag-and-drop.
 
 ---
 
 ## Browser Controls & Live Hardware Parameters
 
-Input bindings and parameter clamping live in [`src/browserInput.ts`](./src/browserInput.ts), wired by [`startGame`](./src/index.ts#L62):
+Input bindings and parameter clamping live in [`src/browserInput.ts`](./src/browserInput.ts), wired by [`startGame`](./src/index.ts#L308):
 
 | Action | Player 1 (Keyboard) | Player 2 (Numpad) |
 | :--- | :--- | :--- |
@@ -67,21 +67,21 @@ On mobile and touch devices, an on-screen NES touch pad (D-pad with slide suppor
 
 | Shortcut | Behavior | Implementation |
 | :--- | :--- | :--- |
-| `F` | Toggle full-screen mode (native Fullscreen API with viewport fallback on iOS) | [`toggleFullscreen`](./src/index.ts) |
-| `R` | Warm reset (retains top score via `$a5` signature, resets to title) | [`WorldOneGame.reset`](./src/worldOneGame.ts#L186), [`TopScoreStore.reset`](./src/topScore.ts#L31) |
+| `F` | Toggle full-screen mode (native Fullscreen API with viewport fallback on iOS) | [`toggleFullscreen`](./src/index.ts#L136) |
+| `R` | Warm reset (retains top score via `$a5` signature, resets to title) | [`WorldOneGame.reset`](./src/worldOneGame.ts#L188), [`TopScoreStore.reset`](./src/topScore.ts#L32) |
 | `Ctrl` + `1`..`9` | Save deterministic RLE input-history quicksave to `localStorage` slot `1..9` | [`saveQuicksaveSlot`](./src/quicksave.ts#L201), [`InputHistory`](./src/quicksave.ts#L104) |
 | `1`..`9` | Replay and restore quicksave slot `1..9` | [`loadQuicksaveSlot`](./src/quicksave.ts#L221), [`replayQuicksave`](./src/quicksave.ts#L230) |
-| `M` or Drag & Drop | Load and play a `.fm2` (FCEUX) or `.bk2` (BizHawk) TAS movie | [`handleMovieFile`](./src/index.ts#L203), [`parseMovieFile`](./src/movie.ts#L112) |
-| `Escape` | Exit full screen or stop active TAS movie playback | [`stopMovie`](./src/index.ts#L183) |
+| `M` or Drag & Drop | Load and play a `.fm2` (FCEUX) or `.bk2` (BizHawk) TAS movie | [`handleMovieFile`](./src/index.ts#L453), [`parseMovieFile`](./src/movie.ts#L112) |
+| `Escape` | Exit full screen or stop active TAS movie playback | [`stopMovie`](./src/index.ts#L433) |
 
 ### Configurable Hardware Parameters
 
-The browser UI exposes live and boot-time hardware controls read by [`readBootOptions`](./src/index.ts#L88), [`readMovieOptions`](./src/index.ts#L100), and [`syncLiveConfigFromInputs`](./src/index.ts#L108):
+The browser UI exposes live and boot-time hardware controls read by [`readBootOptions`](./src/index.ts#L336), [`readMovieOptions`](./src/index.ts#L348), and [`syncLiveConfigFromInputs`](./src/index.ts#L356):
 
-- **Frame Rate & Speed**: NTSC (`60.0988 Hz`), PAL (`50.007 Hz`), custom FPS, and `0.1×–16×` playback speed (with pitch-compensated Web Audio synthesis in [`GameAudio.setPlaybackSpeed`](./src/gameAudio.ts#L397)).
-- **Scanline Sprite Limit**: Hardware `8` sprites/scanline or uncapped `64` via [`evaluateSpriteScanlines`](./src/spriteEvaluation.ts#L15).
-- **ROM `localStorage` Cache**: Optional `"Cache ROM in localStorage"` toggle ([`saveCachedRom`](./src/romLoader.ts), [`loadCachedRom`](./src/romLoader.ts), [`clearCachedRom`](./src/romLoader.ts)) that boots immediately on reload when cached and removes the stored ROM when unchecked.
-- **Power-On State (`PowerOnBootOptions`)**: Initial `IntervalTimerControl` (`$077f`), `FrameCounter` (`$09`), 7-byte `PseudoRandomBitReg` hex seed (`$07a7–$07ad`, default `a5000000000000`), boot LFSR shifts, World Select unlock, and TAS boot/area-init lag-frame counts ([`preparePowerOnTitle`](./src/worldOneGame.ts#L378)).
+- **Frame Rate & Speed**: NTSC (`60.0988 Hz`), PAL (`50.007 Hz`), custom FPS, and `0.1×–16×` playback speed (with pitch-compensated Web Audio synthesis in [`GameAudio.setPlaybackSpeed`](./src/gameAudio.ts#L422)).
+- **Scanline Sprite Limit**: Hardware `8` sprites/scanline or unlimited (`0`) via [`evaluatePackedSpriteScanlines`](./src/spriteEvaluation.ts#L23).
+- **ROM `localStorage` Cache**: Optional `"Cache ROM in localStorage"` toggle ([`saveCachedRom`](./src/romLoader.ts#L63), [`loadCachedRom`](./src/romLoader.ts#L75), [`clearCachedRom`](./src/romLoader.ts#L71)) that boots immediately on reload when cached and removes the stored ROM when unchecked.
+- **Power-On State (`PowerOnBootOptions`)**: Initial `IntervalTimerControl` (`$077f`), `FrameCounter` (`$09`), 7-byte `PseudoRandomBitReg` hex seed (`$07a7–$07ad`, default `a5000000000000`), boot LFSR shifts, World Select unlock, and TAS boot/area-init lag-frame counts ([`preparePowerOnTitle`](./src/worldOneGame.ts#L401)).
 
 ---
 
@@ -176,7 +176,7 @@ src/
 
 ### 1. Boot, ROM Extraction & Browser Frame Loop
 
-At startup, [`bootstrap`](./src/index.ts#L488) loads the iNES ROM via [`loadRomData`](./src/romLoader.ts#L85). Validating level streams and music headers *before* mutating any shared typed arrays guarantees that uploading an invalid file never corrupts an already-running session. Once initialized, [`loop`](./src/index.ts#L389) runs a fixed-timestep accumulator at `frameRate × playbackSpeed`, stepping either [`MoviePlayer.step`](./src/movie.ts#L79) or [`WorldOneGame.stepWithAudio`](./src/worldOneGame.ts#L351) and compositing the resulting PPU/OAM state through [`FrameRenderer.render`](./src/frameRenderer.ts).
+At startup, [`bootstrap`](./src/index.ts#L858) loads the iNES ROM via [`loadRomData`](./src/romLoader.ts#L144). Validating level streams and music headers *before* mutating any shared typed arrays guarantees that uploading an invalid file never corrupts an already-running session. Once initialized, [`loop`](./src/index.ts#L746) runs a fixed-timestep accumulator at `frameRate × playbackSpeed`, stepping either [`MoviePlayer.step`](./src/movie.ts#L79) or [`WorldOneGame.stepWithAudio`](./src/worldOneGame.ts#L372) and compositing the resulting PPU/OAM state through [`FrameRenderer.render`](./src/frameRenderer.ts#L162).
 
 ```mermaid
 flowchart TD
@@ -207,13 +207,13 @@ flowchart TD
 
 ### 2. Console & Operating-Mode State Machine (`WorldOneGame`)
 
-[`WorldOneGame`](./src/worldOneGame.ts#L110) reproduces the NES NMI handler (`NMI` → `OperModeExecutionTree` / `ScreenRoutines` in `docs/SMBDIS_ASM.txt`). Every frame in [`advanceGameplay`](./src/worldOneGame.ts#L423):
+[`WorldOneGame`](./src/worldOneGame.ts#L110) reproduces the NES NMI handler (`NMI` → `OperModeExecutionTree` / `ScreenRoutines` in `docs/SMBDIS_ASM.txt`). Every frame in [`advanceGameplay`](./src/worldOneGame.ts#L444):
 
 1. Uploads pending VRAM/OAM state from the previous frame ([`AreaAttempt.upload`](./src/areaAttempt.ts#L760)) and checks `Start` pause debounce (`0x2b` ticks).
 2. Ticks the shared 21-frame `IntervalTimerControl` (`$077f`, `20 → 0` wrap), `FrameCounter` (`$09`), and 7-byte LFSR [`advanceRandomRegister`](./src/randomRegister.ts#L10).
 3. Shuffles OAM sprite group offsets ([`shuffleSpriteOffsets`](./src/areaAttempt.ts#L835)) when `screen === 'playing'`.
 4. Dispatches the active screen/operating mode (`title`, `demo`, `areaIntro` / `areaTransition` / `retry` preload, `timeUp`, `gameOver`, or active `AreaAttempt`).
-5. Evaluates [`estimatedNmiOverran`](./src/areaAttempt.ts#L502), steps [`GameAudio.step`](./src/gameAudio.ts#L439), and resolves event-music completion gates ([`resolveMusicGates`](./src/areaAttempt.ts#L1310)) for the *following* frame.
+5. Evaluates [`estimatedNmiOverran`](./src/areaAttempt.ts#L556), steps [`GameAudio.step`](./src/gameAudio.ts#L499), and resolves event-music completion gates ([`resolveMusicGates`](./src/areaAttempt.ts#L1310)) for the *following* frame.
 
 ```mermaid
 flowchart TD
@@ -320,8 +320,8 @@ flowchart TD
 #### Video & OAM Compositing
 
 - **VRAM Buffer Contention**: During gameplay, [`AreaAttempt.upload`](./src/areaAttempt.ts#L760) arbitrates between **Buffer 2** (priority coin metatile erasures and [`AreaColumnStream.upload`](./src/areaScroll.ts#L41) column/attribute writes) and **Buffer 1** ([`VramBuffer1Budget`](./src/vramBuffer1Budget.ts#L6): bumped/restored block metatiles, balance-platform rope updates, HUD score/coin/timer digits, Mario's fiery palette swap, and `ColorRotation` when offset `< 0x31`).
-- **Framebuffer & HUD Split**: [`FrameRenderer`](./src/frameRenderer.ts) composites background, HUD, and sprites in a reusable `ImageData` through its `Uint32Array` view, then uploads the complete frame once. [`renderBackgroundInto`](./src/backgroundRenderer.ts) scrolls the 64-tile-wide dual [`Nametable`](./src/nametableModel.ts#L18) below the fixed four-row status bar, matching SMB1's Sprite-0 hit scroll split.
-- **OAM Scanline Limit & Priority**: [`FrameRenderer.renderPlayfield`](./src/frameRenderer.ts) collects active 8×8 sprites' OAM byte offsets and Y positions in reusable buffers for [`evaluatePackedSpriteScanlines`](./src/spriteEvaluation.ts), which admits at most 8 sprites per scanline by default, in ascending OAM order starting with `SPRITE_ZERO_ENTRY`. Surviving layers are painted back-to-front by [`paintSpriteLayers`](./src/spriteRenderer.ts), while [`occludeFramebufferSpritePixel`](./src/backgroundRenderer.ts) restores opaque background pixels when a background-priority front sprite masks a lower-priority sprite.
+- **Framebuffer & HUD Split**: [`FrameRenderer`](./src/frameRenderer.ts#L82) composites background, HUD, and sprites in a reusable `ImageData` through its `Uint32Array` view, then uploads the complete frame once. [`renderBackgroundInto`](./src/backgroundRenderer.ts#L279) scrolls the 64-tile-wide dual [`Nametable`](./src/nametableModel.ts#L18) below the fixed four-row status bar, matching SMB1's Sprite-0 hit scroll split.
+- **OAM Scanline Limit & Priority**: [`FrameRenderer.renderPlayfield`](./src/frameRenderer.ts#L235) collects active 8×8 sprites' OAM byte offsets and Y positions in reusable buffers for [`evaluatePackedSpriteScanlines`](./src/spriteEvaluation.ts#L23), which admits at most 8 sprites per scanline by default, in ascending OAM order starting with `SPRITE_ZERO_ENTRY`. Surviving layers are painted back-to-front by [`paintSpriteLayers`](./src/spriteRenderer.ts#L34), while [`occludeFramebufferSpritePixel`](./src/backgroundRenderer.ts#L45) restores opaque background pixels when a background-priority front sprite masks a lower-priority sprite.
 
 ```mermaid
 flowchart LR
@@ -361,7 +361,7 @@ flowchart LR
 | **Interactive Blocks** | `BlockObjectsCore`, `BlockObjMT_Updater` | Two-slot bumped `?`/brick blocks, multi-coin brick timers, 4-piece reflected brick-shatter arcs, coin-above collection, and slot-1-first deferred metatile restoration in [`BlockObjects`](./src/blockObjects.ts#L143). |
 | **Slot-5 Power-Ups & Aliasing** | `PowerUpObjHandler`, `SetupPowerUp` | Rising/walking mushrooms, blinking Fire Flowers, bouncing Super Stars, 1-UPs, and full state/motion/popup aliasing when ordinary slots or special objects share slot 5 in [`PowerUpSlot`](./src/powerUps.ts#L177). |
 | **NMI Lag-Frame Estimator** | Post-Sprite-0 NMI Cycle Budget | Subsystem steps emit hardware work counts (`FireballEstimateCounts`, `EnemyEstimateCounts`, `MiscEstimateCounts`, `CannonEstimateCounts`), priced against a ~23,810-cycle budget in [`computeNmiEstimateBreakdown`](./src/nmiEstimate.ts#L537) to drop lag NMIs identically to real hardware. |
-| **APU Sound & Music** | `SoundEngine`, `ProcessMusicQueue` | Sample-accurate Pulse 1/2 (duty, quarter-frame envelope, hardware sweep muting), 32-step Triangle with linear counter gate, and 15-bit LFSR Noise in [`GameAudio`](./src/gameAudio.ts#L366) + [`MusicSequencer`](./src/musicSequencer.ts#L40). |
+| **APU Sound & Music** | `SoundEngine`, `ProcessMusicQueue` | Sample-accurate Pulse 1/2 (duty, quarter-frame envelope, hardware sweep muting), 32-step Triangle with linear counter gate, and 15-bit LFSR Noise in [`GameAudio`](./src/gameAudio.ts#L381) + [`MusicSequencer`](./src/musicSequencer.ts#L40). |
 | **TAS Movies & Quicksaves** | External Emulator / Harness | Auto-detects FCEUX `.fm2` ([`fm2.ts`](./src/fm2.ts)) and BizHawk `.bk2` ZIP archives ([`bk2.ts`](./src/bk2.ts)), modeling emulator-specific boot frames (6 QuickNES, 7 NesHawk/NewPPU, 8 FCEUX Old PPU) in [`movieBootFrames`](./src/movie.ts#L23), plus RLE input-replay saves in [`quicksave.ts`](./src/quicksave.ts). |
 
 ---
