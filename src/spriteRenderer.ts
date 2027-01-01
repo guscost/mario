@@ -640,7 +640,10 @@ export function renderMarioSprite(
   rows = 3,
 ): void {
   const palette = palettes.sprite[paletteIndex]
-  const [tl, tr, bl, br] = flipV ? [pose[2], pose[3], pose[0], pose[1]] : pose
+  const tl = flipV ? pose[2] : pose[0]
+  const tr = flipV ? pose[3] : pose[1]
+  const bl = flipV ? pose[0] : pose[2]
+  const br = flipV ? pose[1] : pose[3]
   // Flipping swaps which tile occupies the left/right slot (per DrawSpriteObject),
   // in addition to flipping each tile's own pixels.
   const topLeftTile = flipH ? tr : tl
@@ -689,13 +692,13 @@ export function renderSwimmingMario(
 ): void {
   const tiles = (big ? bigSwimPoses : smallSwimPoses)[frame]
   renderPlayerRows(ctx, x, y, palettes.sprite[paletteIndex], tiles, flipH, throwingRows, 0, occluded,
-    kickColumn === undefined ? undefined : { column: kickColumn, tile: big ? 0x31 : 0x46 })
+    kickColumn ?? -1, big ? 0x31 : 0x46)
 }
 
 function renderPlayerRows(
   ctx: TileCanvas, x: number, y: number, palette: number[], tiles: ArrayLike<number>,
   flipH: boolean, throwingRows: 0 | 3 | 4, mirrorBottomRows: number, occluded?: BackgroundOccluder,
-  kick?: { column: 0 | 1; tile: number },
+  kickColumn: -1 | 0 | 1 = -1, kickTile = 0,
 ): void {
   const lastRow = tiles.length / 2 - 1
   for (let row = 0; row <= lastRow; row++) {
@@ -704,7 +707,7 @@ function renderPlayerRows(
     for (let col = 0; col < 2; col++) {
       const sourceColumn = flipH ? 1 - col : col
       const baseTile = rowTiles[row * 2 + sourceColumn]
-      const tile = row === lastRow && kick?.column === col && baseTile !== 0x48 ? kick.tile : baseTile
+      const tile = row === lastRow && kickColumn === col && baseTile !== 0x48 ? kickTile : baseTile
       const flip = !throwing && row > lastRow - mirrorBottomRows ? col === 1 : flipH
       if (tile !== 0xfc) drawPlayerTile(ctx, tile, x + col * 8, y + row * 8, palette, flip, occluded)
     }
@@ -816,14 +819,22 @@ export function composeSpriteQuad(x: number, y: number, base?: number) {
   })).filter(tile => enemyColumnVisible(tile.x))
 }
 
+const jumpingCoinPairTiles = Uint8Array.of(0xf7, 0xfb)
+const mushroomTiles = Uint8Array.of(0x76, 0x77, 0x78, 0x79)
+const fireFlowerTiles = Uint8Array.of(0xd6, 0xd6, 0xd9, 0xd9)
+const powerUpStarTiles = Uint8Array.of(0x8d, 0x8d, 0xe4, 0xe4)
+
 export function renderBlockBounce(
   ctx: TileCanvas, x: number, y: number, palettes: SpritePalettes, used: boolean, ground: boolean, scanlines?: Uint8Array,
 ): void {
   const palette = palettes.sprite[used && !ground ? 1 : 3]
-  for (const tile of composeSpriteQuad(x, y)) {
-    const bottom = tile.index >= 2
-    drawAdmittedTile(ctx, used ? 0x87 : ground && !bottom ? 0x85 : 0x86, tile.x, tile.y,
-      palette, scanlines?.[tile.index], used && (tile.index & 1) !== 0, used && bottom)
+  for (let index = 0; index < 4; index++) {
+    const tx = x + (index & 1) * 8
+    if (!enemyColumnVisible(tx)) continue
+    const ty = (y + (index >> 1) * 8) & 0xff
+    const bottom = index >= 2
+    drawAdmittedTile(ctx, used ? 0x87 : ground && !bottom ? 0x85 : 0x86, tx, ty,
+      palette, scanlines?.[index], used && (index & 1) !== 0, used && bottom)
   }
 }
 
@@ -833,7 +844,7 @@ export function renderJumpingCoin(
 ): void {
   const palette = palettes.sprite[2]
   if (spinFrame === undefined) {
-    drawScorePair(ctx, [0xf7, 0xfb], x, y, palette, scanlines)
+    drawScorePair(ctx, jumpingCoinPairTiles, x, y, palette, scanlines)
   } else {
     const tile = 0x60 + spinFrame
     drawAdmittedTile(ctx, tile, x, y, palette, scanlines?.[0])
@@ -857,11 +868,15 @@ function drawPowerUp(
   ctx: TileCanvas, x: number, y: number, tiles: SmallPose, topPalette: number[], bottomPalette: number[],
   flipRight: boolean, occluded?: BackgroundOccluder, oamRows = 3, scanlines?: Uint8Array,
 ): void {
-  for (const tile of composePowerUpTiles(x, y)) {
-    const row = tile.index >> 1
+  if (y <= 0 || y >= 240) return
+  for (let index = 0; index < 4; index++) {
+    const row = index >> 1
     if ((oamRows & (1 << row)) === 0) continue
-    drawTile(ctx, tiles[tile.index], tile.x, tile.y, row === 0 ? topPalette : bottomPalette,
-      flipRight && (tile.index & 1) !== 0, false, occluded, scanlines?.[tile.index])
+    const tx = x + (index & 1) * 8
+    const ty = (y + row * 8) & 0xff
+    if (!enemyColumnVisible(tx) || ty >= 240) continue
+    drawTile(ctx, tiles[index], tx, ty, row === 0 ? topPalette : bottomPalette,
+      flipRight && (index & 1) !== 0, false, occluded, scanlines?.[index])
   }
 }
 
@@ -871,14 +886,14 @@ export function renderMushroom(
   occluded?: BackgroundOccluder, oamRows?: number, scanlines?: Uint8Array,
 ): void {
   const palette = palettes.sprite[extraLife ? 1 : 2]
-  drawPowerUp(ctx, x, y, [0x76, 0x77, 0x78, 0x79], palette, palette, false, occluded, oamRows, scanlines)
+  drawPowerUp(ctx, x, y, mushroomTiles, palette, palette, false, occluded, oamRows, scanlines)
 }
 
 export function renderFireFlower(
   ctx: TileCanvas, x: number, y: number, palettes: SpritePalettes, petalPalette: number,
   occluded?: BackgroundOccluder, oamRows?: number, scanlines?: Uint8Array,
 ): void {
-  drawPowerUp(ctx, x, y, [0xd6, 0xd6, 0xd9, 0xd9], palettes.sprite[petalPalette], palettes.sprite[1], true, occluded, oamRows, scanlines)
+  drawPowerUp(ctx, x, y, fireFlowerTiles, palettes.sprite[petalPalette], palettes.sprite[1], true, occluded, oamRows, scanlines)
 }
 
 export function renderPowerUpStar(
@@ -886,7 +901,7 @@ export function renderPowerUpStar(
   occluded?: BackgroundOccluder, oamRows?: number, scanlines?: Uint8Array,
 ): void {
   const palette = palettes.sprite[paletteIndex]
-  drawPowerUp(ctx, x, y, [0x8d, 0x8d, 0xe4, 0xe4], palette, palette, true, occluded, oamRows, scanlines)
+  drawPowerUp(ctx, x, y, powerUpStarTiles, palette, palette, true, occluded, oamRows, scanlines)
 }
 
 function drawAdmittedTile(

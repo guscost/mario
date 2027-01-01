@@ -3309,7 +3309,10 @@
   }
   function renderMarioSprite(ctx2, x, y, palettes, pose, flipH = false, paletteIndex = 0, flipV = false, occluded, rows = 3) {
     const palette = palettes.sprite[paletteIndex];
-    const [tl, tr, bl, br] = flipV ? [pose[2], pose[3], pose[0], pose[1]] : pose;
+    const tl = flipV ? pose[2] : pose[0];
+    const tr = flipV ? pose[3] : pose[1];
+    const bl = flipV ? pose[0] : pose[2];
+    const br = flipV ? pose[1] : pose[3];
     const topLeftTile = flipH ? tr : tl;
     const topRightTile = flipH ? tl : tr;
     const botLeftTile = flipH ? br : bl;
@@ -3343,10 +3346,11 @@
       throwingRows,
       0,
       occluded,
-      kickColumn === void 0 ? void 0 : { column: kickColumn, tile: big ? 49 : 70 }
+      kickColumn ?? -1,
+      big ? 49 : 70
     );
   }
-  function renderPlayerRows(ctx2, x, y, palette, tiles, flipH, throwingRows, mirrorBottomRows, occluded, kick) {
+  function renderPlayerRows(ctx2, x, y, palette, tiles, flipH, throwingRows, mirrorBottomRows, occluded, kickColumn = -1, kickTile = 0) {
     const lastRow = tiles.length / 2 - 1;
     for (let row = 0; row <= lastRow; row++) {
       const throwing = row < throwingRows;
@@ -3354,7 +3358,7 @@
       for (let col = 0; col < 2; col++) {
         const sourceColumn = flipH ? 1 - col : col;
         const baseTile = rowTiles[row * 2 + sourceColumn];
-        const tile = row === lastRow && kick?.column === col && baseTile !== 72 ? kick.tile : baseTile;
+        const tile = row === lastRow && kickColumn === col && baseTile !== 72 ? kickTile : baseTile;
         const flip = !throwing && row > lastRow - mirrorBottomRows ? col === 1 : flipH;
         if (tile !== 252) drawPlayerTile(ctx2, tile, x + col * 8, y + row * 8, palette, flip, occluded);
       }
@@ -3429,18 +3433,25 @@
       oamOffset: base === void 0 ? void 0 : base + 4 * index
     })).filter((tile) => enemyColumnVisible(tile.x));
   }
+  var jumpingCoinPairTiles = Uint8Array.of(247, 251);
+  var mushroomTiles = Uint8Array.of(118, 119, 120, 121);
+  var fireFlowerTiles = Uint8Array.of(214, 214, 217, 217);
+  var powerUpStarTiles = Uint8Array.of(141, 141, 228, 228);
   function renderBlockBounce(ctx2, x, y, palettes, used, ground, scanlines) {
     const palette = palettes.sprite[used && !ground ? 1 : 3];
-    for (const tile of composeSpriteQuad(x, y)) {
-      const bottom = tile.index >= 2;
+    for (let index = 0; index < 4; index++) {
+      const tx = x + (index & 1) * 8;
+      if (!enemyColumnVisible(tx)) continue;
+      const ty = y + (index >> 1) * 8 & 255;
+      const bottom = index >= 2;
       drawAdmittedTile(
         ctx2,
         used ? 135 : ground && !bottom ? 133 : 134,
-        tile.x,
-        tile.y,
+        tx,
+        ty,
         palette,
-        scanlines?.[tile.index],
-        used && (tile.index & 1) !== 0,
+        scanlines?.[index],
+        used && (index & 1) !== 0,
         used && bottom
       );
     }
@@ -3448,7 +3459,7 @@
   function renderJumpingCoin(ctx2, x, y, palettes, spinFrame, scanlines) {
     const palette = palettes.sprite[2];
     if (spinFrame === void 0) {
-      drawScorePair(ctx2, [247, 251], x, y, palette, scanlines);
+      drawScorePair(ctx2, jumpingCoinPairTiles, x, y, palette, scanlines);
     } else {
       const tile = 96 + spinFrame;
       drawAdmittedTile(ctx2, tile, x, y, palette, scanlines?.[0]);
@@ -3464,32 +3475,36 @@
     return offset < 16 || y <= 0 || y >= 240 || !enemyColumnVisible(x + ((offset & 4) !== 0 ? 8 : 0));
   }
   function drawPowerUp(ctx2, x, y, tiles, topPalette, bottomPalette, flipRight, occluded, oamRows = 3, scanlines) {
-    for (const tile of composePowerUpTiles(x, y)) {
-      const row = tile.index >> 1;
+    if (y <= 0 || y >= 240) return;
+    for (let index = 0; index < 4; index++) {
+      const row = index >> 1;
       if ((oamRows & 1 << row) === 0) continue;
+      const tx = x + (index & 1) * 8;
+      const ty = y + row * 8 & 255;
+      if (!enemyColumnVisible(tx) || ty >= 240) continue;
       drawTile(
         ctx2,
-        tiles[tile.index],
-        tile.x,
-        tile.y,
+        tiles[index],
+        tx,
+        ty,
         row === 0 ? topPalette : bottomPalette,
-        flipRight && (tile.index & 1) !== 0,
+        flipRight && (index & 1) !== 0,
         false,
         occluded,
-        scanlines?.[tile.index]
+        scanlines?.[index]
       );
     }
   }
   function renderMushroom(ctx2, x, y, palettes, extraLife, occluded, oamRows, scanlines) {
     const palette = palettes.sprite[extraLife ? 1 : 2];
-    drawPowerUp(ctx2, x, y, [118, 119, 120, 121], palette, palette, false, occluded, oamRows, scanlines);
+    drawPowerUp(ctx2, x, y, mushroomTiles, palette, palette, false, occluded, oamRows, scanlines);
   }
   function renderFireFlower(ctx2, x, y, palettes, petalPalette, occluded, oamRows, scanlines) {
-    drawPowerUp(ctx2, x, y, [214, 214, 217, 217], palettes.sprite[petalPalette], palettes.sprite[1], true, occluded, oamRows, scanlines);
+    drawPowerUp(ctx2, x, y, fireFlowerTiles, palettes.sprite[petalPalette], palettes.sprite[1], true, occluded, oamRows, scanlines);
   }
   function renderPowerUpStar(ctx2, x, y, palettes, paletteIndex, occluded, oamRows, scanlines) {
     const palette = palettes.sprite[paletteIndex];
-    drawPowerUp(ctx2, x, y, [141, 141, 228, 228], palette, palette, true, occluded, oamRows, scanlines);
+    drawPowerUp(ctx2, x, y, powerUpStarTiles, palette, palette, true, occluded, oamRows, scanlines);
   }
   function drawAdmittedTile(ctx2, tile, x, y, palette, rows = 255, flipH = false, flipV = false, occluded) {
     const origin = y & 255;
@@ -13271,6 +13286,16 @@
         levelNumber: this.screen === "title" ? Level1 : this.levelNumber,
         playerName: this.isLuigi ? "LUIGI" : "MARIO"
       };
+    }
+    isDisplayHudEqual(values) {
+      const outgoing = this.outgoingPlayfieldDisplay?.hud;
+      if (outgoing !== void 0) {
+        return values.score === outgoing.score && values.coins === outgoing.coins && values.time === outgoing.time && values.worldNumber === outgoing.worldNumber && values.levelNumber === outgoing.levelNumber && values.playerName === outgoing.playerName;
+      }
+      const worldNumber = this.screen === "title" ? this._selectedWorld : this.worldNumber;
+      const levelNumber = this.screen === "title" ? Level1 : this.levelNumber;
+      const playerName = this.isLuigi ? "LUIGI" : "MARIO";
+      return values.score === this.hudScore && values.coins === this.hudCoins && values.time === this.hudTime && values.worldNumber === worldNumber && values.levelNumber === levelNumber && values.playerName === playerName;
     }
     get titlePalette3Color() {
       return this._titlePalette3Color;

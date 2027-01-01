@@ -297,6 +297,27 @@ export class WorldOneGame {
     }
   }
 
+  isDisplayHudEqual(values: StatusBarValues): boolean {
+    const outgoing = this.outgoingPlayfieldDisplay?.hud
+    if (outgoing !== undefined) {
+      return values.score === outgoing.score
+        && values.coins === outgoing.coins
+        && values.time === outgoing.time
+        && values.worldNumber === outgoing.worldNumber
+        && values.levelNumber === outgoing.levelNumber
+        && values.playerName === outgoing.playerName
+    }
+    const worldNumber = this.screen === 'title' ? this._selectedWorld : this.worldNumber
+    const levelNumber = this.screen === 'title' ? Level1 : this.levelNumber
+    const playerName = this.isLuigi ? 'LUIGI' : 'MARIO'
+    return values.score === this.hudScore
+      && values.coins === this.hudCoins
+      && values.time === this.hudTime
+      && values.worldNumber === worldNumber
+      && values.levelNumber === levelNumber
+      && values.playerName === playerName
+  }
+
   get titlePalette3Color(): number {
     return this._titlePalette3Color
   }
