@@ -8,6 +8,8 @@ export interface SpriteEntry {
   y: number
 }
 
+type AppendEntry = (oamOffset: number, y: number) => void
+
 const VISIBLE_SCANLINES = 240
 const scratchCounts = new Uint8Array(VISIBLE_SCANLINES)
 
@@ -66,41 +68,58 @@ export function evaluateSpriteScanlines(entries: readonly SpriteEntry[], maxSpri
   return evaluatePackedSpriteScanlines(offsets, ys, n, maxSpritesPerScanline, new Uint8Array(64))
 }
 
-export function playerSpriteEntries(y: number, visible: boolean): SpriteEntry[] {
-  const entries: SpriteEntry[] = []
-  if (!visible) return entries
+export function appendPlayerSpriteEntries(append: AppendEntry, y: number, visible: boolean): void {
+  if (!visible) return
   // RenderPlayerSub writes all four pairs, including blank tiles.
   for (let row = 0; row < 4; row++) {
     const origin = y + row * 8
     if (origin < 0 || origin >= VISIBLE_SCANLINES) continue
     const pair = 4 + row * 8
-    entries.push({ oamOffset: pair, y: origin }, { oamOffset: pair + 4, y: origin })
+    append(pair, origin)
+    append(pair + 4, origin)
   }
+}
+
+export function playerSpriteEntries(y: number, visible: boolean): SpriteEntry[] {
+  const entries: SpriteEntry[] = []
+  appendPlayerSpriteEntries((oamOffset, y) => entries.push({ oamOffset, y }), y, visible)
   return entries
 }
 
-export function spritePairEntries(oamOffset: number | undefined, firstY: number, secondY = firstY): SpriteEntry[] {
-  if (oamOffset === undefined) return []
-  const entries: SpriteEntry[] = []
+export function appendSpritePairEntries(
+  append: AppendEntry, oamOffset: number | undefined, firstY: number, secondY = firstY,
+): void {
+  if (oamOffset === undefined) return
   const first = firstY & 0xff
   const second = secondY & 0xff
-  if (first < VISIBLE_SCANLINES) entries.push({ oamOffset, y: first })
-  if (second < VISIBLE_SCANLINES) entries.push({ oamOffset: oamOffset + 4, y: second })
+  if (first < VISIBLE_SCANLINES) append(oamOffset, first)
+  if (second < VISIBLE_SCANLINES) append(oamOffset + 4, second)
+}
+
+export function spritePairEntries(oamOffset: number | undefined, firstY: number, secondY = firstY): SpriteEntry[] {
+  const entries: SpriteEntry[] = []
+  appendSpritePairEntries((oamOffset, y) => entries.push({ oamOffset, y }), oamOffset, firstY, secondY)
   return entries
+}
+
+export function appendNormalEnemyEntries(
+  append: AppendEntry, base: number, x: number, y: number, replacedPairs: readonly number[], offscreenY = y, wrapY = false,
+): void {
+  if (offscreenY < -7) return
+  for (let row = 0; row < 3; row++) {
+    const pair = base + row * 8
+    const rowY = y + row * 8
+    const origin = wrapY ? rowY & 0xff : rowY
+    if (origin < 0 || origin >= VISIBLE_SCANLINES || offscreenY + row * 8 >= 0xf8 || replacedPairs.includes(pair)) continue
+    if (x > 0 && x < 256) append(pair, origin)
+    if (x >= -7 && x <= 247) append(pair + 4, origin)
+  }
 }
 
 export function normalEnemyEntries(
   base: number, x: number, y: number, replacedPairs: readonly number[], offscreenY = y, wrapY = false,
 ): SpriteEntry[] {
   const entries: SpriteEntry[] = []
-  if (offscreenY < -7) return entries
-  for (let row = 0; row < 3; row++) {
-    const pair = base + row * 8
-    const rowY = y + row * 8
-    const origin = wrapY ? rowY & 0xff : rowY
-    if (origin < 0 || origin >= VISIBLE_SCANLINES || offscreenY + row * 8 >= 0xf8 || replacedPairs.includes(pair)) continue
-    if (x > 0 && x < 256) entries.push({ oamOffset: pair, y: origin })
-    if (x >= -7 && x <= 247) entries.push({ oamOffset: pair + 4, y: origin })
-  }
+  appendNormalEnemyEntries((oamOffset, y) => entries.push({ oamOffset, y }), base, x, y, replacedPairs, offscreenY, wrapY)
   return entries
 }

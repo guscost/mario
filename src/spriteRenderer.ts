@@ -21,9 +21,8 @@ export interface SpritePalettes {
 }
 
 export type BackgroundOccluder = (x: number, y: number) => boolean
-export type TileCanvas = Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'> & {
-  readonly framebuffer32?: Uint32Array
-}
+export type TileCanvas = { readonly framebuffer32: Uint32Array }
+  | Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'>
 
 export interface SpriteLayer {
   paint: () => void
@@ -182,8 +181,8 @@ function drawTile(
   if (tileBlank[tileIndex] !== 0) return
   const chrPixels = ensureDecodedChrPixels()
   const tileBase = tileIndex << 6
-  const fb32 = ctx.framebuffer32
-  if (fb32 !== undefined) {
+  if ('framebuffer32' in ctx) {
+    const fb32 = ctx.framebuffer32
     if (screenX <= -8 || screenX >= 256 || screenY <= -8 || screenY >= 240) return
     const c1 = NES_PALETTE_RGBA32[palette[1]]
     const c2 = NES_PALETTE_RGBA32[palette[2]]

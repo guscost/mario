@@ -1624,19 +1624,23 @@
     }
     return out;
   }
-  function isBackgroundPixelOpaque(nametable, x, y) {
-    if (y < 0 || y >= nametable.heightTiles * 8) return false;
+  function occludeFramebufferSpritePixel(pixels32, statusBar, hudTileRows, world, scrollX, bgColors32, x, y) {
+    if (x < 0 || x >= CANVAS_WIDTH || y < 0 || y >= CANVAS_HEIGHT) return false;
+    const inHud = y < hudTileRows * 8;
+    const source = inHud ? statusBar : world;
+    if (y >= source.heightTiles * 8) return false;
+    const sampleX = inHud ? x : x + scrollX;
+    const widthTiles = source.widthTiles;
+    const tileX = wrap(sampleX >> 3, widthTiles);
+    const tileY = y >> 3;
+    const tileIndex = source.tiles[tileY * widthTiles + tileX];
     const chrPixels = ensureDecodedChrPixels();
-    const tileX = wrap(x >> 3, nametable.widthTiles);
-    const tileIndex = nametable.tiles[(y >> 3) * nametable.widthTiles + tileX];
-    return chrPixels[tileIndex << 6 | (y & 7) << 3 | x & 7] !== 0;
-  }
-  function restoreOccludedBackground(ctx2, background, isOpaque) {
-    return (x, y) => {
-      if (x < 0 || x >= background.width || y < 0 || y >= background.height || !isOpaque(x, y)) return false;
-      ctx2.putImageData(background, 0, 0, x, y, 1, 1);
-      return true;
-    };
+    const chrColor = chrPixels[tileIndex << 6 | (y & 7) << 3 | sampleX & 7];
+    if (chrColor === 0) return false;
+    const attrByte = source.attribute[(tileY >> 2) * (widthTiles >> 2) + (tileX >> 2)];
+    const paletteIndex = attrByte >> ((tileY & 2) << 1 | tileX & 2) & 3;
+    pixels32[y << 8 | x] = bgColors32[paletteIndex << 2 | chrColor];
+    return true;
   }
   function drawTileGridFixed32(pixels32, chrPixels, tileBlank, bgColors32, source, tileRowStart, tileRowEnd, tileOffsetX) {
     const tiles = source.tiles;
@@ -1818,20 +1822,6 @@
       drawTileGridFixed32(pixels32, chrPixels, tileBlank, bgColors32, overlay.nametable, 0, overlayRows, 0);
     }
     return bgColors32;
-  }
-  function renderBackground(ctx2, nametable, palettes, scrollPixelX = 0, overlay) {
-    const imageData = ctx2.createImageData(CANVAS_WIDTH, CANVAS_HEIGHT);
-    const data = imageData.data;
-    if ((data.byteOffset & 3) === 0) {
-      const pixels32 = new Uint32Array(data.buffer, data.byteOffset, CANVAS_WIDTH * CANVAS_HEIGHT);
-      renderBackgroundInto(pixels32, nametable, palettes, scrollPixelX, overlay);
-    } else {
-      const aligned = new Uint32Array(CANVAS_WIDTH * CANVAS_HEIGHT);
-      renderBackgroundInto(aligned, nametable, palettes, scrollPixelX, overlay);
-      data.set(new Uint8Array(aligned.buffer));
-    }
-    ctx2.putImageData(imageData, 0, 0);
-    return imageData;
   }
 
   // src/gameText.ts
@@ -2790,48 +2780,33 @@
     }
     return admitted;
   }
-  function evaluateSpriteScanlines(entries, maxSpritesPerScanline = 8) {
-    const n = entries.length;
-    const offsets = new Int16Array(n);
-    const ys = new Int16Array(n);
-    for (let i = 0; i < n; i++) {
-      offsets[i] = entries[i].oamOffset;
-      ys[i] = entries[i].y;
-    }
-    return evaluatePackedSpriteScanlines(offsets, ys, n, maxSpritesPerScanline, new Uint8Array(64));
-  }
-  function playerSpriteEntries(y, visible) {
-    const entries = [];
-    if (!visible) return entries;
+  function appendPlayerSpriteEntries(append, y, visible) {
+    if (!visible) return;
     for (let row = 0; row < 4; row++) {
       const origin = y + row * 8;
       if (origin < 0 || origin >= VISIBLE_SCANLINES) continue;
       const pair = 4 + row * 8;
-      entries.push({ oamOffset: pair, y: origin }, { oamOffset: pair + 4, y: origin });
+      append(pair, origin);
+      append(pair + 4, origin);
     }
-    return entries;
   }
-  function spritePairEntries(oamOffset, firstY, secondY = firstY) {
-    if (oamOffset === void 0) return [];
-    const entries = [];
+  function appendSpritePairEntries(append, oamOffset, firstY, secondY = firstY) {
+    if (oamOffset === void 0) return;
     const first = firstY & 255;
     const second = secondY & 255;
-    if (first < VISIBLE_SCANLINES) entries.push({ oamOffset, y: first });
-    if (second < VISIBLE_SCANLINES) entries.push({ oamOffset: oamOffset + 4, y: second });
-    return entries;
+    if (first < VISIBLE_SCANLINES) append(oamOffset, first);
+    if (second < VISIBLE_SCANLINES) append(oamOffset + 4, second);
   }
-  function normalEnemyEntries(base, x, y, replacedPairs, offscreenY = y, wrapY = false) {
-    const entries = [];
-    if (offscreenY < -7) return entries;
+  function appendNormalEnemyEntries(append, base, x, y, replacedPairs, offscreenY = y, wrapY = false) {
+    if (offscreenY < -7) return;
     for (let row = 0; row < 3; row++) {
       const pair = base + row * 8;
       const rowY = y + row * 8;
       const origin = wrapY ? rowY & 255 : rowY;
       if (origin < 0 || origin >= VISIBLE_SCANLINES || offscreenY + row * 8 >= 248 || replacedPairs.includes(pair)) continue;
-      if (x > 0 && x < 256) entries.push({ oamOffset: pair, y: origin });
-      if (x >= -7 && x <= 247) entries.push({ oamOffset: pair + 4, y: origin });
+      if (x > 0 && x < 256) append(pair, origin);
+      if (x >= -7 && x <= 247) append(pair + 4, origin);
     }
-    return entries;
   }
 
   // src/spriteRenderer.ts
@@ -2951,8 +2926,8 @@
     if (tileBlank[tileIndex] !== 0) return;
     const chrPixels = ensureDecodedChrPixels();
     const tileBase = tileIndex << 6;
-    const fb32 = ctx2.framebuffer32;
-    if (fb32 !== void 0) {
+    if ("framebuffer32" in ctx2) {
+      const fb32 = ctx2.framebuffer32;
       if (screenX <= -8 || screenX >= 256 || screenY <= -8 || screenY >= 240) return;
       const c1 = NES_PALETTE_RGBA32[palette[1]];
       const c2 = NES_PALETTE_RGBA32[palette[2]];
@@ -3672,8 +3647,9 @@
   }
 
   // src/frameRenderer.ts
-  function paletteKeyFor(attempt) {
-    return `${attempt.area.areaType}:${attempt.backgroundColorCtrl}:${attempt.area.header.areaStyle}:${attempt.bowserPaletteLoaded ? 1 : 0}`;
+  var NO_SPRITES = [];
+  function packedPaletteKeyFor({ area, backgroundColorCtrl, bowserPaletteLoaded }) {
+    return area.areaType | backgroundColorCtrl << 2 | area.header.areaStyle << 5 | Number(bowserPaletteLoaded) << 7;
   }
   function resolvePlayfieldPalettes(attempt) {
     return resolveAreaPalettes(
@@ -3691,6 +3667,32 @@
       this.titleBackground = new Nametable();
       this.statusBar = new Nametable();
       this.lifeScreen = new Nametable();
+      this.backgroundColors32 = new Uint32Array(16);
+      this.layers = [];
+      this.castleFlagTiles = [];
+      this.explosionTiles = [];
+      this.enemyScoreOffsets = [];
+      this.laterEnemyWrites = [];
+      this.powerUpReplacedPairs = [];
+      this.powerUpScanlines = new Uint8Array(4);
+      this.admittedScanlines = new Uint8Array(64);
+      this.scanlineOffsets = new Int16Array(64);
+      this.scanlineYs = new Int16Array(64);
+      this.scanlineEntryCount = 0;
+      this.appendOam = (oamOffset, y) => {
+        if (oamOffset === void 0) return;
+        const index = this.scanlineEntryCount++;
+        if (index === this.scanlineOffsets.length) {
+          const offsets = new Int16Array(index * 2);
+          const ys = new Int16Array(index * 2);
+          offsets.set(this.scanlineOffsets);
+          ys.set(this.scanlineYs);
+          this.scanlineOffsets = offsets;
+          this.scanlineYs = ys;
+        }
+        this.scanlineOffsets[index] = oamOffset;
+        this.scanlineYs[index] = y;
+      };
       for (let tileY = 0; tileY < this.titleBackground.heightTiles; tileY++) {
         for (let tileX = 0; tileX < this.titleBackground.widthTiles; tileX++) {
           this.titleBackground.setTile(tileX, tileY, initialGame.attempt.world.getTile(tileX, tileY));
@@ -3709,7 +3711,7 @@
       this.hud = { nametable: this.statusBar, tileRows: 4 };
       this.statusValues = initialGame.displayHud;
       renderStatusBar(this.statusBar, this.statusValues);
-      this.displayedPaletteKey = paletteKeyFor(initialGame.playfieldAttempt);
+      this.displayedPaletteKey = packedPaletteKeyFor(initialGame.playfieldAttempt);
       this.playfieldPalettes = resolvePlayfieldPalettes(initialGame.playfieldAttempt);
       this.titlePalettes = resolveAreaPalettes(
         titleArea.areaType,
@@ -3722,7 +3724,7 @@
     syncFromGame(game) {
       this.statusValues = game.displayHud;
       renderStatusBar(this.statusBar, this.statusValues);
-      this.displayedPaletteKey = paletteKeyFor(game.playfieldAttempt);
+      this.displayedPaletteKey = packedPaletteKeyFor(game.playfieldAttempt);
       this.playfieldPalettes = resolvePlayfieldPalettes(game.playfieldAttempt);
       this.displayedLives = void 0;
       this.displayedLevel = void 0;
@@ -3733,6 +3735,12 @@
       this.displayedScreen = void 0;
     }
     render(ctx2, game, maxSpritesPerScanline = 8) {
+      if (this.frame === void 0) {
+        const image = ctx2.createImageData(CANVAS_WIDTH, CANVAS_HEIGHT);
+        const framebuffer32 = new Uint32Array(image.data.buffer, image.data.byteOffset, CANVAS_WIDTH * CANVAS_HEIGHT);
+        this.frame = { image, framebuffer32 };
+      }
+      const frame = this.frame;
       const nextHud = game.displayHud;
       if (statusBarChanged(this.statusValues, nextHud)) {
         this.statusValues = nextHud;
@@ -3741,11 +3749,8 @@
       const card = game.visibleIntermissionCard;
       const playfield = game.visiblePlayfield;
       if (playfield === void 0 && game.screen !== "title" && card === void 0) {
-        ctx2.fillStyle = "#000";
-        ctx2.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        return;
-      }
-      if (game.screen === "title" && playfield === void 0) {
+        frame.framebuffer32.fill(NES_PALETTE_RGBA32[15]);
+      } else if (game.screen === "title" && playfield === void 0) {
         if (this.displayedScreen !== "title" || this.displayedPlayers !== game.numberOfPlayers || this.displayedTopScore !== game.topScore) {
           renderTitleScreen(this.lifeScreen, game.numberOfPlayers, game.topScore, this.titleBackground);
           this.displayedScreen = "title";
@@ -3753,11 +3758,9 @@
           this.displayedTopScore = game.topScore;
         }
         this.titlePalettes.bg[3][1] = game.titlePalette3Color;
-        renderBackground(ctx2, this.lifeScreen, this.titlePalettes, 0, this.hud);
-        renderSmallMario(ctx2, 40, 176 + SMALL_PLAYER_SPRITE_Y_OFFSET, this.titlePalettes, "standing");
-        return;
-      }
-      if (card !== void 0) {
+        renderBackgroundInto(frame.framebuffer32, this.lifeScreen, this.titlePalettes, 0, this.hud);
+        renderSmallMario(frame, 40, 176 + SMALL_PLAYER_SPRITE_Y_OFFSET, this.titlePalettes, "standing");
+      } else if (card !== void 0) {
         const twoPlayerName = game.intermissionPlayerName;
         if (this.displayedLives !== game.lives || this.displayedScreen !== card || this.displayedLevel !== game.levelNumber || this.displayedWorld !== game.worldNumber || this.displayedPlayerName !== twoPlayerName) {
           renderLifeScreen(this.lifeScreen, game.lives, card === "timeUp", game.levelNumber, game.worldNumber, twoPlayerName);
@@ -3767,13 +3770,14 @@
           this.displayedWorld = game.worldNumber;
           this.displayedPlayerName = twoPlayerName;
         }
-        renderBackground(ctx2, this.lifeScreen, this.lifePalettes, 0, this.hud);
+        renderBackgroundInto(frame.framebuffer32, this.lifeScreen, this.lifePalettes, 0, this.hud);
         if (game.visibleIntermissionPlayer) {
-          renderSmallMario(ctx2, 96, 104, game.isLuigi ? this.lifeLuigiPalettes : this.lifePalettes, "standing");
+          renderSmallMario(frame, 96, 104, game.isLuigi ? this.lifeLuigiPalettes : this.lifePalettes, "standing");
         }
-        return;
+      } else {
+        this.renderPlayfield(frame, game, playfield, maxSpritesPerScanline);
       }
-      this.renderPlayfield(ctx2, game, playfield, maxSpritesPerScanline);
+      ctx2.putImageData(frame.image, 0, 0);
     }
     renderPlayfield(ctx2, game, playfield, maxSpritesPerScanline) {
       const attempt = game.playfieldAttempt;
@@ -3799,15 +3803,16 @@
         spriteCastleEndTask: castleEndTask,
         axeSpriteUploadEmpty
       } = attempt;
-      const nextPaletteKey = paletteKeyFor(attempt);
+      const nextPaletteKey = packedPaletteKeyFor(attempt);
       if (nextPaletteKey !== this.displayedPaletteKey) {
         this.displayedPaletteKey = nextPaletteKey;
         this.playfieldPalettes = resolvePlayfieldPalettes(attempt);
       }
       const { palettes, fieryPalettes, luigiPalettes } = this.playfieldPalettes;
       applyBackgroundPalette3Rotation(palettes, area.areaType, backgroundPalette3Color, backgroundPalette3Rotated);
-      const backgroundOccludes = (x, y) => y < this.hud.tileRows * 8 ? isBackgroundPixelOpaque(this.statusBar, x, y) : isBackgroundPixelOpaque(world, x + scrollX, y);
-      const background = renderBackground(ctx2, world, palettes, scrollX, this.hud);
+      const pixels32 = ctx2.framebuffer32;
+      const bgColors32 = packBackgroundColors32(palettes, this.backgroundColors32);
+      renderBackgroundInto(pixels32, world, palettes, scrollX, this.hud, bgColors32);
       if (axeSpriteUploadEmpty || playfield !== "full") return;
       const {
         artwork: player,
@@ -3816,81 +3821,151 @@
         behindBackground: playerBehindBackground,
         palette: playerPalette
       } = attempt.playerSprite;
-      const occludeWinningSprite = restoreOccludedBackground(ctx2, background, backgroundOccludes);
-      const layers = [];
-      const enemyScores = castleEndTask === void 0 ? enemyScoreSprites.map((popup) => ({
-        popup,
-        oamOffset: attempt.enemies.scorePopupOamOffset(popup)
-      })) : [];
+      const occludeWinningSprite = (x, y) => occludeFramebufferSpritePixel(pixels32, this.statusBar, this.hud.tileRows, world, scrollX, bgColors32, x, y);
+      const layers = this.layers;
+      layers.length = 0;
+      const enemyScoreOffsets = this.enemyScoreOffsets;
+      enemyScoreOffsets.length = 0;
+      const laterEnemyWrites = this.laterEnemyWrites;
+      laterEnemyWrites.length = 0;
       const pickupScore = castleEndTask === void 0 ? pickupScoreSprite : void 0;
-      const scoreWrites = enemyScores.flatMap(({ oamOffset }) => oamOffset === void 0 ? [] : [oamOffset]);
-      if (pickupScore?.oamOffset !== void 0) scoreWrites.push(pickupScore.oamOffset);
-      const laterEnemyWrites = castleEndTask === void 0 ? [...hammerOamWrites, ...scoreWrites] : [];
+      if (castleEndTask === void 0) {
+        for (const offset of hammerOamWrites) laterEnemyWrites.push(offset);
+        for (const popup of enemyScoreSprites) {
+          const offset = attempt.enemies.scorePopupOamOffset(popup);
+          enemyScoreOffsets.push(offset);
+          if (offset !== void 0) laterEnemyWrites.push(offset);
+        }
+        if (pickupScore?.oamOffset !== void 0) laterEnemyWrites.push(pickupScore.oamOffset);
+      }
       const flagpole = castleEndTask === void 0 ? flagpoleSprite : void 0;
-      const flagTiles = flagpole ? composeFlagpoleTiles(flagpole) : [];
+      const flagTiles = flagpole ? composeFlagpoleTiles(flagpole) : NO_SPRITES;
       const flagWriteEnd = flagpole ? flagpole.oamOffset + 4 * (flagTiles.length || 6) : 0;
       const flagOverwrites = (address) => flagpole !== void 0 && address >= flagpole.oamOffset && address < flagWriteEnd;
-      const enemyTileReplaced = (address) => laterEnemyWrites.some((base) => address === base || address === base + 4);
-      const enemyTileSurvives = (address) => !enemyTileReplaced(address) && !flagOverwrites(address);
-      const castleFlagTiles = castleEndTask === void 0 ? castleFlagSprites.flatMap(composeCastleFlagTiles).filter(({ oamOffset }) => enemyTileSurvives(oamOffset)) : [];
-      const fireballs = castleEndTask === void 0 ? fireballDraw.sprites : [];
-      const bubbles = castleEndTask === void 0 ? bubbleSprites : [];
+      const enemyTileSurvives = (address) => !laterEnemyWrites.includes(address) && !laterEnemyWrites.includes(address - 4) && !flagOverwrites(address);
+      const castleFlagTiles = this.castleFlagTiles;
+      castleFlagTiles.length = 0;
+      if (castleEndTask === void 0) {
+        for (const flag of castleFlagSprites) {
+          for (const tile of composeCastleFlagTiles(flag)) {
+            if (enemyTileSurvives(tile.oamOffset)) castleFlagTiles.push(tile);
+          }
+        }
+      }
+      const fireballs = castleEndTask === void 0 ? fireballDraw.sprites : NO_SPRITES;
+      const bubbles = castleEndTask === void 0 ? bubbleSprites : NO_SPRITES;
       const block = castleEndTask === void 0 ? blockObjects.sprite : void 0;
-      const chunks = castleEndTask === void 0 ? blockObjects.chunks : [];
+      const chunks = castleEndTask === void 0 ? blockObjects.chunks : NO_SPRITES;
       const powerUp = castleEndTask === void 0 ? powerUpSprite : void 0;
-      const powerUpReplacedPairs = pickupScore?.oamOffset === powerUp?.oamOffset && powerUp?.oamOffset !== void 0 ? [...hammerOamWrites, powerUp.oamOffset] : hammerOamWrites;
-      const powerUpTiles = powerUp ? composePowerUpTiles(powerUp.x, powerUp.y, powerUp.oamOffset).filter(({ oamOffset, index }) => oamOffset === void 0 || !powerUpReplacedPairs.includes(oamOffset - 4 * (index & 1)) && !flagOverwrites(oamOffset)) : [];
-      const bursts = fireballs.flatMap((sprite) => sprite.kind === "explosion" && sprite.oamOffset !== void 0 ? [{ x: sprite.x - fireballDraw.scrollX, y: sprite.y, frame: sprite.frame, oamOffset: sprite.oamOffset }] : []);
-      if (castleEndTask === void 0) bursts.unshift(...fireworkSprites);
-      const explosionTiles = bursts.flatMap((burst) => Array.from({ length: 4 }, (_, index) => ({
-        burst,
-        index,
-        oamOffset: burst.oamOffset + 4 * index,
-        y: explosionTileY(burst.y, index)
-      }))).filter(({ oamOffset }) => enemyTileSurvives(oamOffset));
+      let powerUpReplacedPairs = hammerOamWrites;
+      if (powerUp?.oamOffset !== void 0 && pickupScore?.oamOffset === powerUp.oamOffset) {
+        const pairs = this.powerUpReplacedPairs;
+        pairs.length = 0;
+        for (const offset of hammerOamWrites) pairs.push(offset);
+        pairs.push(powerUp.oamOffset);
+        powerUpReplacedPairs = pairs;
+      }
+      const powerUpTiles = powerUp ? composePowerUpTiles(powerUp.x, powerUp.y, powerUp.oamOffset).filter(({ oamOffset, index }) => oamOffset === void 0 || !powerUpReplacedPairs.includes(oamOffset - 4 * (index & 1)) && !flagOverwrites(oamOffset)) : NO_SPRITES;
+      const explosionTiles = this.explosionTiles;
+      explosionTiles.length = 0;
+      const appendExplosion = (x, y, frame, base) => {
+        for (let index = 0; index < 4; index++) {
+          const oamOffset = base + 4 * index;
+          if (enemyTileSurvives(oamOffset)) explosionTiles.push({ x, y, frame, index, oamOffset });
+        }
+      };
+      if (castleEndTask === void 0) {
+        for (const { x, y, frame, oamOffset } of fireworkSprites) appendExplosion(x, y, frame, oamOffset);
+      }
+      for (const sprite of fireballs) {
+        if (sprite.kind === "explosion" && sprite.oamOffset !== void 0) {
+          appendExplosion(sprite.x - fireballDraw.scrollX, sprite.y, sprite.frame, sprite.oamOffset);
+        }
+      }
       const spriteBankY = (enemy) => enemy.bowserDisguise === void 0 ? attempt.enemies.normalSpriteOamY(enemy) : bowserDisguiseBankY(enemy.y, enemy.bowserDisguise);
       const linkedTileSurvives = (enemy, address) => !attempt.linkedTileOwners.has(address) || attempt.linkedTileOwners.get(address) === enemy;
-      const normalEntries = enemySprites.flatMap((enemy) => {
+      const firebarTileSurvives = (address) => enemyTileSurvives(address) && !attempt.specialBankWrites.some((base) => address >= base && address < base + 24) && !(castleEndTask === void 0 && castleFlagSprites.some(({ oamOffset }) => address >= oamOffset && address < oamOffset + 16)) && (powerUp?.oamOffset === void 0 || !powerUpOverwritesOam(powerUp.x, powerUp.y, powerUp.oamOffset, address));
+      const forEachFirebarTile = (enemy, visit) => {
+        const { firebar } = enemy;
+        if (!firebar || castleEndTask === "bridgeCollapse") return;
+        const survives = (offset) => offset === void 0 || linkedTileSurvives(enemy, offset) && firebarTileSurvives(offset);
+        if (survives(firebar.pivotOamOffset)) visit(firebar.pivotOamOffset, enemy.y, enemy.x);
+        for (const { x, y, oamOffset } of firebar.segments) {
+          if (survives(oamOffset)) visit(oamOffset, y, x);
+        }
+      };
+      const forEachFlameTile = (enemy, base, visit) => {
+        if (!enemy.bowserFlame || castleEndTask === "bridgeCollapse") return;
+        for (let segment = 0; segment < 3; segment++) {
+          const oamOffset = base === void 0 ? void 0 : base + 4 * segment;
+          if (bowserFlameTileX(enemy.x, segment) !== void 0 && (oamOffset === void 0 || linkedTileSurvives(enemy, oamOffset) && enemyTileSurvives(oamOffset))) {
+            visit(oamOffset, enemy.y & 255, segment);
+          }
+        }
+      };
+      const platformTiles = (enemy, base) => enemy.platformTiles === void 0 || castleEndTask === "bridgeCollapse" ? NO_SPRITES : composePlatformTiles(enemy.x, enemy.y, enemy.platformTiles, base).filter(({ oamOffset }) => oamOffset === void 0 || enemyTileSurvives(oamOffset) && linkedTileSurvives(enemy, oamOffset));
+      const vineTiles = (enemy, base) => enemy.vineHeight === void 0 || castleEndTask === "bridgeCollapse" ? NO_SPRITES : composeVineTiles(enemy.x, enemy.y, enemy.vineHeight, enemy.linkedVine === true, base, enemy.vineTailOamOffset, enemy.vineStartY).filter(({ oamOffset }) => oamOffset === void 0 || enemyTileSurvives(oamOffset) && linkedTileSurvives(enemy, oamOffset));
+      const append = this.appendOam;
+      this.scanlineEntryCount = 0;
+      append(SPRITE_ZERO_ENTRY.oamOffset, SPRITE_ZERO_ENTRY.y);
+      appendPlayerSpriteEntries(append, playerDrawY, player.isSpriteVisible);
+      for (const enemy of enemySprites) {
         const base = attempt.enemies.spriteOamOffset(enemy);
         const y = spriteBankY(enemy);
-        if (base === void 0 || y === void 0 || castleEndTask === "bridgeCollapse" && !enemy.bowserPose) return [];
+        if (base === void 0 || y === void 0 || castleEndTask === "bridgeCollapse" && !enemy.bowserPose) continue;
         const offscreenY = enemy.bowserPose ? bowserHalfOffscreenY(y, enemy.bowserPose, enemy.flipV) : enemy.bowserDisguise === void 0 ? y : enemy.y;
-        return normalEnemyEntries(base, enemy.x, y, laterEnemyWrites, offscreenY, enemy.bowserPose !== void 0).filter(({ oamOffset }) => linkedTileSurvives(enemy, oamOffset));
-      });
-      const firebarTileSurvives = (address) => enemyTileSurvives(address) && !attempt.specialBankWrites.some((base) => address >= base && address < base + 24) && !(castleEndTask === void 0 && castleFlagSprites.some(({ oamOffset }) => address >= oamOffset && address < oamOffset + 16)) && (powerUp?.oamOffset === void 0 || !powerUpOverwritesOam(powerUp.x, powerUp.y, powerUp.oamOffset, address));
-      const firebarParts = (enemy) => {
-        const { x, y, firebar } = enemy;
-        if (!firebar || castleEndTask === "bridgeCollapse") return [];
-        return [{ x, y, oamOffset: firebar.pivotOamOffset }, ...firebar.segments];
-      };
-      const firebarTiles = (enemy) => firebarParts(enemy).filter(({ oamOffset }) => oamOffset === void 0 || linkedTileSurvives(enemy, oamOffset) && firebarTileSurvives(oamOffset));
-      const flameTiles = (enemy, base) => !enemy.bowserFlame || castleEndTask === "bridgeCollapse" ? [] : [0, 1, 2].flatMap((segment) => {
-        const oamOffset = base === void 0 ? void 0 : base + 4 * segment;
-        return bowserFlameTileX(enemy.x, segment) !== void 0 && (oamOffset === void 0 || linkedTileSurvives(enemy, oamOffset) && enemyTileSurvives(oamOffset)) ? [{ segment, oamOffset, y: enemy.y & 255 }] : [];
-      });
-      const platformTiles = (enemy, base) => enemy.platformTiles === void 0 || castleEndTask === "bridgeCollapse" ? [] : composePlatformTiles(enemy.x, enemy.y, enemy.platformTiles, base).filter(({ oamOffset }) => oamOffset === void 0 || enemyTileSurvives(oamOffset) && linkedTileSurvives(enemy, oamOffset));
-      const vineTiles = (enemy, base) => enemy.vineHeight === void 0 || castleEndTask === "bridgeCollapse" ? [] : composeVineTiles(enemy.x, enemy.y, enemy.vineHeight, enemy.linkedVine === true, base, enemy.vineTailOamOffset, enemy.vineStartY).filter(({ oamOffset }) => oamOffset === void 0 || enemyTileSurvives(oamOffset) && linkedTileSurvives(enemy, oamOffset));
-      const admitted = evaluateSpriteScanlines([
-        SPRITE_ZERO_ENTRY,
-        ...playerSpriteEntries(playerDrawY, player.isSpriteVisible),
-        ...normalEntries,
-        ...flagTiles,
-        ...castleFlagTiles,
-        ...explosionTiles,
-        ...fireballs.flatMap(({ kind, oamOffset, y }) => kind === "fireball" && oamOffset !== void 0 ? [{ oamOffset, y: y & 255 }] : []),
-        ...bubbles.flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }]),
-        ...block ? composeSpriteQuad(block.x, block.y, block.oamOffset).flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }]) : [],
-        ...chunks.flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }]),
-        ...powerUpTiles.flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }]),
-        ...enemySprites.flatMap((enemy) => firebarTiles(enemy).flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }])),
-        ...enemySprites.flatMap((enemy) => flameTiles(enemy, attempt.enemies.spriteOamOffset(enemy)).flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }])),
-        ...enemySprites.flatMap((enemy) => platformTiles(enemy, attempt.enemies.spriteOamOffset(enemy)).flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }])),
-        ...enemySprites.flatMap((enemy) => vineTiles(enemy, attempt.enemies.spriteOamOffset(enemy)).flatMap(({ oamOffset, y }) => oamOffset === void 0 ? [] : [{ oamOffset, y }])),
-        ...enemyScores.flatMap(({ popup, oamOffset }) => spritePairEntries(oamOffset, popup.y)),
-        ...pickupScore ? spritePairEntries(pickupScore.oamOffset, pickupScore.y) : [],
-        ...castleEndTask === void 0 ? jumpingCoinSprites.flatMap((coin) => spritePairEntries(coin.oamOffset, coin.y, coin.y + (coin.spinFrame === void 0 ? 0 : 8))) : [],
-        ...castleEndTask === void 0 ? hammerSprites.flatMap((hammer) => spritePairEntries(hammer.oamOffset, ...hammerTileYs(hammer.y, hammer.pose)).filter(({ oamOffset }) => !flagOverwrites(oamOffset))) : []
-      ], maxSpritesPerScanline);
+        const appendOwned = (offset, origin) => {
+          if (linkedTileSurvives(enemy, offset)) append(offset, origin);
+        };
+        appendNormalEnemyEntries(appendOwned, base, enemy.x, y, laterEnemyWrites, offscreenY, enemy.bowserPose !== void 0);
+      }
+      for (const { oamOffset, y } of flagTiles) append(oamOffset, y);
+      for (const { oamOffset, y } of castleFlagTiles) append(oamOffset, y);
+      for (const { oamOffset, y, index } of explosionTiles) append(oamOffset, explosionTileY(y, index));
+      for (const { kind, oamOffset, y } of fireballs) {
+        if (kind === "fireball") append(oamOffset, y & 255);
+      }
+      for (const { oamOffset, y } of bubbles) append(oamOffset, y);
+      if (block?.oamOffset !== void 0) {
+        for (const { oamOffset, y } of composeSpriteQuad(block.x, block.y, block.oamOffset)) append(oamOffset, y);
+      }
+      for (const { oamOffset, y } of chunks) append(oamOffset, y);
+      for (const { oamOffset, y } of powerUpTiles) append(oamOffset, y);
+      for (const enemy of enemySprites) forEachFirebarTile(enemy, append);
+      for (const enemy of enemySprites) {
+        if (enemy.bowserFlame) forEachFlameTile(enemy, attempt.enemies.spriteOamOffset(enemy), append);
+      }
+      for (const enemy of enemySprites) {
+        if (enemy.platformTiles === void 0) continue;
+        for (const { oamOffset, y } of platformTiles(enemy, attempt.enemies.spriteOamOffset(enemy))) append(oamOffset, y);
+      }
+      for (const enemy of enemySprites) {
+        if (enemy.vineHeight === void 0) continue;
+        for (const { oamOffset, y } of vineTiles(enemy, attempt.enemies.spriteOamOffset(enemy))) append(oamOffset, y);
+      }
+      for (let i = 0; i < enemyScoreOffsets.length; i++) {
+        appendSpritePairEntries(append, enemyScoreOffsets[i], enemyScoreSprites[i].y);
+      }
+      if (pickupScore) appendSpritePairEntries(append, pickupScore.oamOffset, pickupScore.y);
+      if (castleEndTask === void 0) {
+        for (const { oamOffset, y, spinFrame } of jumpingCoinSprites) {
+          appendSpritePairEntries(append, oamOffset, y, y + (spinFrame === void 0 ? 0 : 8));
+        }
+        const appendHammer = (offset, y) => {
+          if (!flagOverwrites(offset)) append(offset, y);
+        };
+        for (const hammer of hammerSprites) {
+          const [firstY, secondY] = hammerTileYs(hammer.y, hammer.pose);
+          appendSpritePairEntries(appendHammer, hammer.oamOffset, firstY, secondY);
+        }
+      }
+      const admitted = evaluatePackedSpriteScanlines(
+        this.scanlineOffsets,
+        this.scanlineYs,
+        this.scanlineEntryCount,
+        maxSpritesPerScanline,
+        this.admittedScanlines
+      );
       const tileScanlines = (offset) => offset === void 0 ? void 0 : admitted[offset >> 2];
       const pairScanlines = (offset) => offset === void 0 ? void 0 : [admitted[offset >> 2], admitted[offset + 4 >> 2]];
       if (castleEndTask === void 0) {
@@ -3902,9 +3977,9 @@
           oamOffset: tile.oamOffset,
           paint: () => renderCastleFlagTile(ctx2, tile, palettes, occludeWinningSprite, admitted[tile.oamOffset >> 2])
         });
-        for (const { burst, index, oamOffset } of explosionTiles) layers.push({
+        for (const { x, y, frame, index, oamOffset } of explosionTiles) layers.push({
           oamOffset,
-          paint: () => renderExplosionTile(ctx2, burst.x, burst.y, burst.frame, palettes, index, admitted[oamOffset >> 2])
+          paint: () => renderExplosionTile(ctx2, x, y, frame, palettes, index, admitted[oamOffset >> 2])
         });
         for (const fireball of fireballs) {
           const { oamOffset } = fireball;
@@ -3931,18 +4006,18 @@
         if (castleEndTask === "bridgeCollapse" && !enemy.bowserPose) continue;
         if (enemy.firebar) {
           const { alternate } = enemy.firebar;
-          for (const { x, y, oamOffset } of firebarTiles(enemy)) layers.push({
+          forEachFirebarTile(enemy, (oamOffset, y, x) => layers.push({
             oamOffset,
             paint: () => renderFireballTile(ctx2, x, y, palettes, alternate, enemy.flipH, tileScanlines(oamOffset))
-          });
+          }));
           continue;
         }
         const offset = attempt.enemies.spriteOamOffset(enemy);
         if (enemy.bowserFlame) {
-          for (const { segment, oamOffset, y } of flameTiles(enemy, offset)) layers.push({
+          forEachFlameTile(enemy, offset, (oamOffset, y, segment) => layers.push({
             oamOffset,
             paint: () => renderBowserFlameTile(ctx2, enemy.x, y, palettes, segment, enemy.flipV, tileScanlines(oamOffset))
-          });
+          }));
         } else if (enemy.platformTiles !== void 0) {
           const cloud = enemy.platformTiles !== 3 && area.header.cloudTypeOverride !== 0;
           for (const { x, y, oamOffset } of platformTiles(enemy, offset)) layers.push({
@@ -3967,15 +4042,17 @@
         }
       }
       if (castleEndTask === void 0) {
-        for (const { popup, oamOffset } of enemyScores) layers.push({
-          oamOffset,
-          paint: () => renderScorePopup(ctx2, popup, palettes, pairScanlines(oamOffset))
-        });
+        for (let i = 0; i < enemyScoreOffsets.length; i++) {
+          const popup = enemyScoreSprites[i];
+          const oamOffset = enemyScoreOffsets[i];
+          layers.push({ oamOffset, paint: () => renderScorePopup(ctx2, popup, palettes, pairScanlines(oamOffset)) });
+        }
         if (powerUp) {
           const { x, y, flowerPalette, starPalette, behindBackground, extraLife, oamOffset } = powerUp;
           const occluded = behindBackground ? occludeWinningSprite : void 0;
-          const scanlines = oamOffset === void 0 ? void 0 : new Uint8Array(4);
+          const scanlines = oamOffset === void 0 ? void 0 : this.powerUpScanlines;
           if (scanlines) {
+            scanlines.fill(0);
             for (const tile of powerUpTiles) {
               if (tile.oamOffset !== void 0) scanlines[tile.index] = admitted[tile.oamOffset >> 2];
             }
@@ -4023,6 +4100,7 @@
         }
       }
       paintSpriteLayers(layers);
+      layers.length = 0;
       const spriteY = playerDrawY + SMALL_PLAYER_SPRITE_Y_OFFSET;
       if (player.isSpriteVisible) {
         const size = player.sizePose;
