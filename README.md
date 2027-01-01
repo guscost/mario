@@ -20,7 +20,8 @@ No copyrighted ROM assets are hardcoded in source: at startup, [`loadRomData`](.
    - [4. Enemy Slot Dispatch, Stream Spawning & Slot-5 Aliasing (`EnemySystem`)](#4-enemy-slot-dispatch-stream-spawning--slot-5-aliasing-enemysystem)
    - [5. PPU VRAM Upload, OAM Scanline Evaluation & Web Audio Pipeline](#5-ppu-vram-upload-oam-scanline-evaluation--web-audio-pipeline)
 5. [Hardware-Fidelity Subsystems in Detail](#hardware-fidelity-subsystems-in-detail)
-6. [Testing, TAS Movie Verification & Lag-Model Tooling](#testing-tas-movie-verification--lag-model-tooling)
+6. [Glitches & NES Compatibility](#glitches--nes-compatibility)
+7. [Testing, TAS Movie Verification & Lag-Model Tooling](#testing-tas-movie-verification--lag-model-tooling)
 
 ---
 
@@ -363,6 +364,26 @@ flowchart LR
 | **NMI Lag-Frame Estimator** | Post-Sprite-0 NMI Cycle Budget | Subsystem steps emit hardware work counts (`FireballEstimateCounts`, `EnemyEstimateCounts`, `MiscEstimateCounts`, `CannonEstimateCounts`), priced against a ~23,810-cycle budget in [`computeNmiEstimateBreakdown`](./src/nmiEstimate.ts#L537) to drop lag NMIs identically to real hardware. |
 | **APU Sound & Music** | `SoundEngine`, `ProcessMusicQueue` | Sample-accurate Pulse 1/2 (duty, quarter-frame envelope, hardware sweep muting), 32-step Triangle with linear counter gate, and 15-bit LFSR Noise in [`GameAudio`](./src/gameAudio.ts#L381) + [`MusicSequencer`](./src/musicSequencer.ts#L40). |
 | **TAS Movies & Quicksaves** | External Emulator / Harness | Auto-detects FCEUX `.fm2` ([`fm2.ts`](./src/fm2.ts)) and BizHawk `.bk2` ZIP archives ([`bk2.ts`](./src/bk2.ts)), modeling emulator-specific boot frames (6 QuickNES, 7 NesHawk/NewPPU, 8 FCEUX Old PPU) in [`movieBootFrames`](./src/movie.ts#L23), plus RLE input-replay saves in [`quicksave.ts`](./src/quicksave.ts). |
+
+---
+
+## Glitches & NES Compatibility
+
+This port reimplements the game engine rather than running the original program on an emulated 6502. Glitches that follow from the modeled collision, scrolling, and object rules can still work. The port also reproduces specific memory quirks, such as collision probes [wrapping into the next block-buffer bank](./src/blockBuffer.ts#L55) and power-ups sharing enemy slot 5. It does not emulate a general NES address space, so an out-of-range lookup cannot read unrelated RAM or ROM bytes unless that behavior is explicitly modeled.
+
+**Verified in the port:** The bundled [warped TAS](./movies/SMB1-45403-updated.fm2) wall-jumps in World 8-2, clips into the flagpole base in World 1-1 to finish without lowering the flag, and uses the 4-2 wrong warp: a pipe takes Mario to the vine's Warp Zone because scrolling hasn't replaced the vine's destination yet.
+
+**4-2 vine teleport:** A staged check in the real level confirmed that grabbing the leftover vine collision tile at the extreme left can put Mario at the right edge. This comes from the [vine snap's 8-bit position and page adjustment](./src/player.ts#L586), not from a read outside the collision buffer. Moving the camera even one pixel can leave Mario offscreen instead.
+
+**World 1-2 wall clip works; Minus World does not.** The bundled [4-2 playaround](./movies/4-2%20playaround.fm2) clips through the wall leading to the 1-2 Warp Zone. Taking over the controls after the clip confirms that Mario can reach the pipes before the warp sign appears: the left pipe won't take him anywhere, but the middle pipe still takes him to World 5-1. On the NES cartridge, the blank left-pipe entry instead produces an out-of-range world-table lookup and sends Mario to [Minus World](https://tasvideos.org/GameResources/NES/SuperMarioBros#MinusWorldSmb1).
+
+**Small Fire Mario / negative mushroom:** The [NES castle glitch](https://tasvideos.org/GameResources/NES/SuperMarioBros#SmallFieryMarioNegativeMushroom) can carry a mismatch between Mario's size and power-up status into the next level. In a staged World 1-4 check, the port [started bridge collapse](./src/areaAttempt.ts#L963) before processing Bowser contact on the axe frame. A hit during the collapse still shrank Mario normally, and he entered World 2-1 as ordinary Small Mario.
+
+**Shell chains and extra lives:** The port awards [1-Ups for long shell chains](./scripts/tests/collisions.ts#L544). A staged World 3-1 staircase setup reproduced consecutive shell bounces, but the full infinite 1-Up loop was not verified. The NES life-counter overflow does not carry over: in a staged check, a chain 1-Up raised the count from 255 to 256, and losing a life left 255 and let Mario retry.
+
+**Crash behavior:** The bundled [crash movie](./movies/Super_Mario_Bros_crash_1105f.bk2) loads and plays, but the port stays in gameplay instead of reproducing the crash.
+
+**Inputs and movies:** Keyboard and movie inputs can send Left + Right together, unlike a stock NES D-pad; emulator settings may allow or filter these inputs. One [tested vine quirk](./scripts/tests/gameMechanics.ts#L1899) uses both directions to make Mario's facing byte zero; the port explicitly models the nearby ROM table bytes that this would select on the NES. Movies that start from emulator savestates are not supported. For example, the [BizHawk wall-jump movie](./movies/SMB_walljump_Bizhawk.bk2) is rejected because of its starting state, not because wall jumps are missing.
 
 ---
 
