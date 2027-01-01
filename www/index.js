@@ -3966,7 +3966,7 @@
     enemyPlatformOnscreen: 2114,
     enemyPlatformOffscreen: 1169,
     enemyJumpspring: 1191,
-    enemyVineSpecial: 1545,
+    enemyVineSpecial: 1854,
     enemyVine: 112,
     enemyRetainer: 1e3,
     enemyNoRun: 109,

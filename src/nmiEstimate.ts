@@ -219,7 +219,7 @@ export const DEFAULT_NMI_ESTIMATE_PARAMS: NmiEstimateParams = {
   enemyPlatformOnscreen: 2114,
   enemyPlatformOffscreen: 1169,
   enemyJumpspring: 1191,
-  enemyVineSpecial: 1545,
+  enemyVineSpecial: 1854,
   enemyVine: 112,
   enemyRetainer: 1000,
   enemyNoRun: 109,
