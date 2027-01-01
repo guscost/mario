@@ -33,6 +33,65 @@ const EXPECTED_PRG_BANKS = 2
 const EXPECTED_CHR_BANKS = 1
 const PRG_ROM_SIZE = EXPECTED_PRG_BANKS * PRG_BANK_SIZE
 
+export const ROM_CACHE_STORAGE_KEY = 'smb-cached-rom'
+
+export interface RomCacheStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+export function encodeRomBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x2000
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const slice = bytes.subarray(offset, offset + chunkSize)
+    binary += String.fromCharCode(...slice)
+  }
+  return btoa(binary)
+}
+
+export function decodeRomBase64(encoded: string): Uint8Array {
+  const binary = atob(encoded)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
+export function saveCachedRom(
+  romBytes: Uint8Array,
+  storage: RomCacheStorage = window.localStorage,
+): void {
+  parseInesRom(romBytes)
+  storage.setItem(ROM_CACHE_STORAGE_KEY, encodeRomBase64(romBytes))
+}
+
+export function clearCachedRom(storage: RomCacheStorage = window.localStorage): void {
+  storage.removeItem(ROM_CACHE_STORAGE_KEY)
+}
+
+export function loadCachedRom(
+  storage: RomCacheStorage = window.localStorage,
+): Uint8Array | undefined {
+  let raw: string | null
+  try {
+    raw = storage.getItem(ROM_CACHE_STORAGE_KEY)
+  } catch {
+    return undefined
+  }
+  if (!raw) return undefined
+  try {
+    const bytes = decodeRomBase64(raw)
+    parseInesRom(bytes)
+    return bytes
+  } catch {
+    try { storage.removeItem(ROM_CACHE_STORAGE_KEY) } catch {}
+    return undefined
+  }
+}
+
 export interface ParsedRom {
   prgRom: Uint8Array
   chrRom: Uint8Array

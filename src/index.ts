@@ -5,6 +5,7 @@
  */
 import { resolveAreaData } from './areaPointer'
 import {
+  attachIosSwitchHapticOverlay,
   clampFloat,
   clampInt,
   DEFAULT_PRNG_SEED_HEX,
@@ -29,7 +30,7 @@ import { FrameRenderer } from './frameRenderer'
 import { GameAudio } from './gameAudio'
 import { MoviePlayer, parseMovieFile, type Movie, type MoviePlaybackOptions } from './movie'
 import { InputHistory, loadQuicksaveSlot, replayQuicksave, saveQuicksaveSlot } from './quicksave'
-import { loadRomData } from './romLoader'
+import { clearCachedRom, loadCachedRom, loadRomData, saveCachedRom } from './romLoader'
 import {
   formatRandomRegisterHex,
   parseRandomRegisterHex,
@@ -61,9 +62,13 @@ const paramPrngSeed = document.getElementById('param-prng-seed') as HTMLInputEle
 const paramPrngRandom = document.getElementById('param-prng-random') as HTMLButtonElement | null
 const paramPrngShifts = document.getElementById('param-prng-shifts') as HTMLInputElement | null
 const paramWorldSelect = document.getElementById('param-world-select') as HTMLInputElement | null
+const paramCacheRom = document.getElementById('param-cache-rom') as HTMLInputElement | null
 const paramApplyBoot = document.getElementById('param-apply-boot') as HTMLButtonElement | null
 const paramReplayMovie = document.getElementById('param-replay-movie') as HTMLButtonElement | null
 const paramResetDefaults = document.getElementById('param-reset-defaults') as HTMLButtonElement | null
+const fullscreenToggleBtn = document.getElementById('fullscreen-toggle') as HTMLButtonElement | null
+const fullscreenEnterIcon = fullscreenToggleBtn?.querySelector<SVGElement>('[data-fullscreen-icon="enter"]') ?? null
+const fullscreenExitIcon = fullscreenToggleBtn?.querySelector<SVGElement>('[data-fullscreen-icon="exit"]') ?? null
 const touchControlsEl = document.getElementById('touch-controls')
 const touchDpadEl = document.getElementById('touch-dpad')
 const touchAbEl = document.getElementById('touch-ab')
@@ -71,6 +76,108 @@ const touchBEl = document.getElementById('touch-b')
 const touchAEl = document.getElementById('touch-a')
 const hapticTriggerEl = document.getElementById('haptic-trigger') as HTMLLabelElement | null
 const stageEl = document.querySelector<HTMLElement>('.stage')
+
+// Mount trusted <label><input type="checkbox" switch></label> overlays on iOS 17.4+ Safari
+// so direct finger taps forward an `isTrusted === true` toggle to the Taptic Engine.
+for (const el of document.querySelectorAll<HTMLElement>(
+  '.ab-btn, .meta-btn, .dpad-arm, .btn, #fullscreen-toggle',
+)) {
+  attachIosSwitchHapticOverlay(el)
+}
+
+type WebkitFullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null
+  webkitExitFullscreen?: () => Promise<void> | void
+}
+
+type WebkitFullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void
+}
+
+let pseudoFullscreen = false
+
+function getNativeFullscreenElement(): Element | null {
+  return document.fullscreenElement ?? (document as WebkitFullscreenDocument).webkitFullscreenElement ?? null
+}
+
+function isFullscreenActive(): boolean {
+  return getNativeFullscreenElement() !== null || pseudoFullscreen
+}
+
+function syncFullscreenUi(): void {
+  const active = isFullscreenActive()
+  document.body.classList.toggle('is-fullscreen', active)
+  if (fullscreenToggleBtn) {
+    const label = active ? 'Exit full screen' : 'Enter full screen'
+    fullscreenToggleBtn.setAttribute('aria-label', label)
+    fullscreenToggleBtn.setAttribute('title', `${label} (F)`)
+    fullscreenToggleBtn.setAttribute('aria-pressed', String(active))
+  }
+  if (fullscreenEnterIcon) fullscreenEnterIcon.style.display = active ? 'none' : ''
+  if (fullscreenExitIcon) fullscreenExitIcon.style.display = active ? '' : 'none'
+}
+
+async function exitFullscreen(): Promise<void> {
+  const nativeEl = getNativeFullscreenElement()
+  pseudoFullscreen = false
+  if (nativeEl) {
+    const doc = document as WebkitFullscreenDocument
+    try {
+      if (typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen()
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        await doc.webkitExitFullscreen()
+      }
+    } catch {}
+  }
+  syncFullscreenUi()
+}
+
+async function toggleFullscreen(): Promise<void> {
+  if (isFullscreenActive()) {
+    await exitFullscreen()
+    return
+  }
+  const root = document.documentElement as WebkitFullscreenElement
+  let enteredNative = false
+  if (typeof root.requestFullscreen === 'function') {
+    try {
+      await root.requestFullscreen()
+      enteredNative = getNativeFullscreenElement() !== null
+    } catch {}
+  } else if (typeof root.webkitRequestFullscreen === 'function') {
+    try {
+      await root.webkitRequestFullscreen()
+      enteredNative = getNativeFullscreenElement() !== null
+    } catch {}
+  }
+  if (!enteredNative) {
+    // Fallback for browsers without Element Fullscreen API (such as iPhone Safari).
+    pseudoFullscreen = true
+    window.scrollTo(0, 0)
+  }
+  syncFullscreenUi()
+}
+
+fullscreenToggleBtn?.addEventListener('click', () => {
+  void toggleFullscreen()
+})
+document.addEventListener('fullscreenchange', syncFullscreenUi)
+document.addEventListener('webkitfullscreenchange', syncFullscreenUi)
+window.addEventListener('keydown', event => {
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
+  if (isFormControlTarget(event.target)) return
+  if (event.code === 'KeyF') {
+    event.preventDefault()
+    void toggleFullscreen()
+    return
+  }
+  if (event.code === 'Escape' && pseudoFullscreen) {
+    event.preventDefault()
+    pseudoFullscreen = false
+    syncFullscreenUi()
+  }
+})
 
 const supportsVibration = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
 let lastHapticTime = 0
@@ -154,6 +261,42 @@ const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
 const defaultRomUrl = new URL('smb.nes', scriptSrc || window.location.href).href
 
 let started = false
+let currentRomBytes: Uint8Array | undefined
+let notifyStatus: ((text: string, options?: { error?: boolean; persist?: boolean }) => void) | undefined
+
+function showGlobalStatus(text: string, options: { error?: boolean; persist?: boolean } = {}): void {
+  if (notifyStatus) {
+    notifyStatus(text, options)
+    return
+  }
+  if (!statusMessage) return
+  statusMessage.textContent = text
+  statusMessage.classList.toggle('error', options.error === true)
+}
+
+paramCacheRom?.addEventListener('change', () => {
+  if (paramCacheRom.checked) {
+    if (!currentRomBytes) {
+      showGlobalStatus('ROM will be cached in localStorage once loaded')
+      return
+    }
+    try {
+      saveCachedRom(currentRomBytes)
+      showGlobalStatus('Cached ROM in localStorage')
+    } catch (error) {
+      paramCacheRom.checked = false
+      showGlobalStatus(
+        error instanceof Error ? `Could not cache ROM: ${error.message}` : 'Could not cache ROM in localStorage.',
+        { error: true },
+      )
+    }
+  } else {
+    try {
+      clearCachedRom()
+      showGlobalStatus('Removed cached ROM from localStorage')
+    } catch {}
+  }
+})
 
 function startGame(activateAudio = false): void {
   if (started) return
@@ -261,6 +404,7 @@ function startGame(activateAudio = false): void {
       }, 3000)
     }
   }
+  notifyStatus = showStatus
 
   function syncRendererState(): void {
     renderer.syncFromGame(game)
@@ -479,58 +623,50 @@ function startGame(activateAudio = false): void {
     }
   }
 
-  if (touchDpadEl) {
-    const updateDpad = (event: PointerEvent): void => {
-      const center = elementCenter(touchDpadEl)
-      const mask = resolveDpadTouch(event.clientX - center.x, event.clientY - center.y)
-      activeTouchPointers.set(event.pointerId, { zone: 'dpad', mask })
-      syncTouchState()
-    }
-    touchDpadEl.addEventListener('pointerdown', event => {
-      try { touchDpadEl.setPointerCapture(event.pointerId) } catch {}
-      updateDpad(event)
-    })
-    touchDpadEl.addEventListener('pointermove', event => {
-      if (activeTouchPointers.get(event.pointerId)?.zone === 'dpad') updateDpad(event)
-    })
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-      touchDpadEl.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))
-    }
+  const updateDpad = (event: PointerEvent): void => {
+    if (!touchDpadEl) return
+    const center = elementCenter(touchDpadEl)
+    const mask = resolveDpadTouch(event.clientX - center.x, event.clientY - center.y)
+    activeTouchPointers.set(event.pointerId, { zone: 'dpad', mask })
+    syncTouchState()
   }
 
-  if (touchAbEl && touchBEl && touchAEl) {
-    const updateAb = (event: PointerEvent): void => {
-      const mask = resolveActionClusterTouch(
-        { x: event.clientX, y: event.clientY },
-        elementCenter(touchBEl),
-        elementCenter(touchAEl),
-      )
-      activeTouchPointers.set(event.pointerId, { zone: 'ab', mask })
-      syncTouchState()
-    }
-    touchAbEl.addEventListener('pointerdown', event => {
-      try { touchAbEl.setPointerCapture(event.pointerId) } catch {}
-      updateAb(event)
-    })
-    touchAbEl.addEventListener('pointermove', event => {
-      if (activeTouchPointers.get(event.pointerId)?.zone === 'ab') updateAb(event)
-    })
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-      touchAbEl.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))
-    }
+  const updateAb = (event: PointerEvent): void => {
+    if (!touchBEl || !touchAEl) return
+    const mask = resolveActionClusterTouch(
+      { x: event.clientX, y: event.clientY },
+      elementCenter(touchBEl),
+      elementCenter(touchAEl),
+    )
+    activeTouchPointers.set(event.pointerId, { zone: 'ab', mask })
+    syncTouchState()
   }
 
+  // Track pointer movement/release on `window` rather than calling `setPointerCapture`
+  // on parent containers so Mobile Safari does not retarget `pointerup` away from the
+  // button's `<label><input type="checkbox" switch></label>` haptic overlay.
+  touchDpadEl?.addEventListener('pointerdown', event => {
+    updateDpad(event)
+  })
+  touchAbEl?.addEventListener('pointerdown', event => {
+    updateAb(event)
+  })
   for (const btn of metaButtons) {
     const bit = mapTouchButtonName(btn.dataset.touchButton)
     if (bit === undefined) continue
     btn.addEventListener('pointerdown', event => {
-      try { btn.setPointerCapture(event.pointerId) } catch {}
       activeTouchPointers.set(event.pointerId, { zone: 'meta', mask: bit })
       syncTouchState()
     })
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-      btn.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))
-    }
+  }
+  window.addEventListener('pointermove', event => {
+    const entry = activeTouchPointers.get(event.pointerId)
+    if (!entry) return
+    if (entry.zone === 'dpad') updateDpad(event)
+    else if (entry.zone === 'ab') updateAb(event)
+  })
+  for (const type of ['pointerup', 'pointercancel'] as const) {
+    window.addEventListener(type, event => releaseTouchPointer(event.pointerId))
   }
 
   window.addEventListener('keydown', event => {
@@ -657,6 +793,14 @@ async function handleRomFile(file: File): Promise<void> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
     loadRomData(bytes)
+    currentRomBytes = bytes
+    if (paramCacheRom?.checked) {
+      try {
+        saveCachedRom(bytes)
+      } catch {
+        paramCacheRom.checked = false
+      }
+    }
     startGame(true)
   } catch (error) {
     showRomError(error instanceof Error ? error.message : 'Failed to load ROM file.')
@@ -694,6 +838,10 @@ async function tryLoadDefaultRom(): Promise<boolean> {
     if (!response.ok) return false
     const bytes = new Uint8Array(await response.arrayBuffer())
     loadRomData(bytes)
+    currentRomBytes = bytes
+    if (paramCacheRom?.checked) {
+      try { saveCachedRom(bytes) } catch {}
+    }
     return true
   } catch {
     return false
@@ -701,6 +849,19 @@ async function tryLoadDefaultRom(): Promise<boolean> {
 }
 
 async function bootstrap(): Promise<void> {
+  const cachedRom = loadCachedRom()
+  if (cachedRom) {
+    try {
+      loadRomData(cachedRom)
+      currentRomBytes = cachedRom
+      if (paramCacheRom) paramCacheRom.checked = true
+      startGame()
+      return
+    } catch {
+      try { clearCachedRom() } catch {}
+    }
+  }
+  if (paramCacheRom) paramCacheRom.checked = false
   if (await tryLoadDefaultRom()) {
     startGame()
     return

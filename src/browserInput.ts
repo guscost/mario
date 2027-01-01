@@ -139,3 +139,33 @@ export function clampFloat(raw: string | undefined, fallback: number, min: numbe
   if (!Number.isFinite(parsed)) return fallback
   return Math.max(min, Math.min(max, parsed))
 }
+
+export function isIosTouchDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+}
+
+/**
+ * Mounts an invisible `<label><input type="checkbox" switch></label>` overlay
+ * inside an interactive element so taps on iOS 17.4+ Safari forward a native
+ * `isTrusted === true` activation to WebKit's switch control and fire the
+ * iPhone Taptic Engine.
+ */
+export function attachIosSwitchHapticOverlay(element: HTMLElement | null | undefined): void {
+  if (!element || typeof document === 'undefined' || !isIosTouchDevice()) return
+  if (element.querySelector(':scope > [data-ios-haptic]')) return
+  const input = document.createElement('input')
+  input.type = 'checkbox'
+  input.setAttribute('switch', '')
+  if (!('switch' in input)) return
+  input.tabIndex = -1
+  input.addEventListener('click', event => event.stopPropagation())
+
+  const label = document.createElement('label')
+  label.setAttribute('data-ios-haptic', '')
+  label.setAttribute('aria-hidden', 'true')
+  label.className = 'ios-haptic-overlay'
+  label.appendChild(input)
+  element.appendChild(label)
+}
