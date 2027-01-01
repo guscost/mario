@@ -2839,8 +2839,11 @@ export class EnemySystem {
   }
 
   private spawnHammer(enemySlot: number, owner: HammerOwner): boolean {
-    return this.miscObjects?.spawnHammer(() => this.readHammerOwner(enemySlot, owner), this.randomBits[1], slot =>
-      this.slots[slot] !== undefined || (slot === ORDINARY_ENEMY_SLOTS && this.externalSpecialSlotActive)) ?? false
+    return this.miscObjects?.spawnHammer(
+      () => this.readHammerOwner(enemySlot, owner), this.randomBits[1],
+      slot => this.slots[slot] !== undefined || (slot === ORDINARY_ENEMY_SLOTS && this.externalSpecialSlotActive),
+      enemySlot,
+    ) ?? false
   }
 
   private replaceReleasedExternalSlot(): void {

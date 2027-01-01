@@ -6097,6 +6097,8 @@
     constructor(_params = DEFAULT_NMI_ESTIMATE_PARAMS, blockSlotX = [0, 0, 0, 0]) {
       this.blockSlotX = blockSlotX;
       this.slots = new Array(9).fill(void 0);
+      this.hammerOwnerSlots = new Uint8Array(this.slots.length);
+      this.lastCoinSlot = 0;
       this.slotResidue = Array.from({ length: 9 }, () => ({
         x: 0,
         xPositionFraction: 0,
@@ -6123,16 +6125,23 @@
     get hammerOamWrites() {
       return this.stagedHammerOamWrites;
     }
+    readProbeSpillByte(address) {
+      if (address >= 1710 && address <= 1718) return this.hammerOwnerSlots[address - 1710];
+      if (address === 1719) return this.lastCoinSlot;
+      if (address >= 1726 && address <= 1734) return Number(this.slotResidue[address - 1726].collisionFlag);
+    }
     spawnCoin(blockX, blockY) {
       const free = this.slots.lastIndexOf(void 0);
       const slot = free >= 6 ? free : 8;
+      this.lastCoinSlot = slot;
       const residue = this.slotResidue[slot];
       residue.x = blockX + 5;
       this.slots[slot] = new JumpingCoin(residue.x, blockY - 16, residue);
     }
-    spawnHammer(owner, random, enemySlotOccupied) {
+    spawnHammer(owner, random, enemySlotOccupied, ownerSlot = 0) {
       const slot = random & 7 || random & 8;
       if (this.slots[slot] !== void 0 || enemySlotOccupied(4 + Math.floor(slot / 3))) return false;
+      this.hammerOwnerSlots[slot] = ownerSlot;
       this.slots[slot] = new Hammer(typeof owner === "function" ? owner : () => owner, this.slotResidue[slot]);
       return true;
     }
@@ -10140,7 +10149,12 @@
       return frenzyHeights[index] + 8;
     }
     spawnHammer(enemySlot, owner) {
-      return this.miscObjects?.spawnHammer(() => this.readHammerOwner(enemySlot, owner), this.randomBits[1], (slot) => this.slots[slot] !== void 0 || slot === ORDINARY_ENEMY_SLOTS && this.externalSpecialSlotActive) ?? false;
+      return this.miscObjects?.spawnHammer(
+        () => this.readHammerOwner(enemySlot, owner),
+        this.randomBits[1],
+        (slot) => this.slots[slot] !== void 0 || slot === ORDINARY_ENEMY_SLOTS && this.externalSpecialSlotActive,
+        enemySlot
+      ) ?? false;
     }
     replaceReleasedExternalSlot() {
       if (this.specialSlotFlagOverride !== 0) return;
@@ -12148,6 +12162,8 @@
               return this.fireballs.counterByte;
             case 1743:
               return this.enemies.duplicateSlotByte;
+            default:
+              return this.blockObjects.miscObjects.readProbeSpillByte(address);
           }
         },
         clearProbeSpillByte: (address) => {

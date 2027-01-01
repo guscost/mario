@@ -158,6 +158,8 @@ class Hammer {
 
 export class MiscObjects {
   private readonly slots = new Array<JumpingCoin | Hammer | undefined>(9).fill(undefined)
+  private readonly hammerOwnerSlots = new Uint8Array(this.slots.length)
+  private lastCoinSlot = 0
   private readonly slotResidue: MiscSlotResidue[] = Array.from({ length: 9 }, () => ({
     x: 0, xPositionFraction: 0, yPositionFraction: 0, yMoveForce: 0, collisionFlag: false,
   }))
@@ -190,18 +192,26 @@ export class MiscObjects {
     return this.stagedHammerOamWrites
   }
 
+  readProbeSpillByte(address: number): number | undefined {
+    if (address >= 0x06ae && address <= 0x06b6) return this.hammerOwnerSlots[address - 0x06ae]
+    if (address === 0x06b7) return this.lastCoinSlot
+    if (address >= 0x06be && address <= 0x06c6) return Number(this.slotResidue[address - 0x06be].collisionFlag)
+  }
+
   spawnCoin(blockX: number, blockY: number): void {
     // FindEmptyMiscSlot scans slots 8 through 6, overwriting 8 only if all are occupied.
     const free = this.slots.lastIndexOf(undefined)
     const slot = free >= 6 ? free : 8
+    this.lastCoinSlot = slot
     const residue = this.slotResidue[slot]
     residue.x = blockX + 5
     this.slots[slot] = new JumpingCoin(residue.x, blockY - 16, residue)
   }
 
-  spawnHammer(owner: HammerOwner | (() => HammerOwner), random: number, enemySlotOccupied: (slot: number) => boolean): boolean {
+  spawnHammer(owner: HammerOwner | (() => HammerOwner), random: number, enemySlotOccupied: (slot: number) => boolean, ownerSlot = 0): boolean {
     const slot = (random & 7) || (random & 8)
     if (this.slots[slot] !== undefined || enemySlotOccupied(4 + Math.floor(slot / 3))) return false
+    this.hammerOwnerSlots[slot] = ownerSlot
     this.slots[slot] = new Hammer(typeof owner === 'function' ? owner : () => owner, this.slotResidue[slot])
     return true
   }

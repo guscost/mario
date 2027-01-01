@@ -1411,6 +1411,45 @@ test('a wrapped Star probe bounces on the last duplicate slot once a linked enem
   assert.equal(drop(), -3)
 })
 
+test('a bottom-edge Star turns around on the last jumping-coin slot after a coin spawns', () => {
+  const attempt = new AreaAttempt(resolveAreaData(0, 0), 0, false, 0, 0, createRandomRegister())
+  const { powerUp, miscObjects } = attempt.blockObjects
+  powerUp.spawn(352, 244, 'star')
+  const star = powerUp['item']
+  assert.ok(star)
+  const move = () => {
+    Object.assign(star, { x: 352, y: 236, state: 0x80, xSpeed: 0x10, ySpeed: 0, xPositionFraction: 0, yMoveForce: 0, yPositionFraction: 0 })
+    powerUp.step(2, 256, false)
+    return star.xSpeed
+  }
+  assert.equal(move(), 0x10)
+  miscObjects.spawnCoin(80, 144)
+  assert.equal(move(), -0x10)
+})
+
+test('wrapped terrain probes see hammer ownership and contact latches, including after a failed spawn', () => {
+  const attempt = new AreaAttempt(resolveAreaData(0, 0), 0, false, 0, 0, createRandomRegister())
+  const { miscObjects } = attempt.blockObjects
+  const blocks = attempt['parser'].blockBuffer
+  const owner = { x: 100, y: 100, movingDirection: Right_Dir }
+  const probeOwner = () => blocks.readProbeByteAtPixel(496, 0xf0)
+  const probeContact = () => blocks.readProbeByteAtPixel(496, 0)
+  assert.deepEqual([probeOwner(), probeContact()], [0, 0])
+  assert.equal(miscObjects.spawnHammer(owner, 1, () => false, 3), true)
+  assert.equal(miscObjects.spawnHammer(owner, 1, () => false, 4), false)
+  assert.deepEqual([probeOwner(), probeContact()], [3, 0])
+
+  for (let phase = 1; phase <= 16; phase++) miscObjects.step(phase, 0)
+  const player = new MarioPlayer(100, 56)
+  player.startStarInvincibility()
+  miscObjects.step(17, 0, 0, player)
+  assert.deepEqual([probeOwner(), probeContact()], [3, 1])
+  player.x = 200
+  miscObjects.step(18, 0, 0, player)
+  miscObjects.step(19, 0, 0, player)
+  assert.deepEqual([probeOwner(), probeContact()], [3, 0])
+})
+
 test('a released star checks its leading side even when its floor probe is gated off', () => {
   for (const [x, y, speed, wallColumn, wallRow, reverses] of [
     [96, 0xc2, 16, 7, 11, true],

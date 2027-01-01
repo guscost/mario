@@ -368,6 +368,7 @@ export class AreaAttempt {
           case 0x06cd: return this.enemies.areaFrenzyQueueByte
           case 0x06ce: return this.fireballs.counterByte
           case 0x06cf: return this.enemies.duplicateSlotByte
+          default: return this.blockObjects.miscObjects.readProbeSpillByte(address)
         }
       },
       clearProbeSpillByte: address => {
