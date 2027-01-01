@@ -15,7 +15,7 @@ import {
 import { findAreaPointer, getAreaDataAddrs, hasAreaData, resolveAreaData } from '../../src/areaPointer'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
 import { Bowser } from '../../src/constants/enemyIds'
-import { decodeTile } from '../../src/chrDecoder'
+import { BG_TILE_BANK_OFFSET, decodeTile } from '../../src/chrDecoder'
 import { evaluateSpriteScanlines } from '../../src/spriteEvaluation'
 import { GameAudio } from '../../src/gameAudio'
 import { areaMusicTracks, eventMusicTracks } from '../../src/constants/musicData'
@@ -38,8 +38,11 @@ import {
 import { Sfx_GrowVine } from '../../src/constants/bitmasks'
 import { Goomba } from '../../src/constants/enemyIds'
 import { EnemySystem } from '../../src/enemies'
-import { FrameRenderer, paletteKeyFor } from '../../src/frameRenderer'
+import { FrameRenderer, paletteKeyFor, resolvePlayfieldPalettes } from '../../src/frameRenderer'
+import { SPACE_TILE } from '../../src/gameText'
 import { Nametable } from '../../src/nametableModel'
+import { NES_PALETTE_RGBA32 } from '../../src/paletteModel'
+import { SMALL_PLAYER_SPRITE_Y_OFFSET } from '../../src/player'
 import { finishIntermission, TEST_ROM_BYTES } from './helpers'
 
 test('all 34 extracted area and enemy streams resolve for every world area', () => {
@@ -627,7 +630,7 @@ test('browserInput maps P1 keyboard and P2 numpad keys and clamps numeric parame
   assert.equal(resolveActionClusterTouch({ x: 320, y: 320 }, bCenter, aCenter), 0)
 })
 
-test('paletteKeyFor and FrameRenderer render title, intermission, transition, and playfield states', () => {
+test('paletteKeyFor and FrameRenderer reuse one framebuffer across title, intermission, transition, and playfield states', () => {
   const titleArea = resolveAreaData(0, 0)
   const castleArea = resolveAreaData(0, 3)
   assert.equal(
@@ -643,52 +646,84 @@ test('paletteKeyFor and FrameRenderer render title, intermission, transition, an
   const renderer = new FrameRenderer(titleArea, game)
   game.screen = 'title'
 
-  const pixels = new Uint8ClampedArray(256 * 240 * 4)
-  let fillRectCount = 0
+  const pixels = new Uint32Array(256 * 240)
+  let frame: ImageData | undefined
+  let createImageCount = 0
   let putImageCount = 0
   const ctx = {
-    fillStyle: '',
-    createImageData: (width: number, height: number): ImageData => ({
-      width,
-      height,
-      colorSpace: 'srgb',
-      data: new Uint8ClampedArray(width * height * 4),
-    }),
-    putImageData: (image: ImageData) => {
-      putImageCount++
-      pixels.set(image.data.subarray(0, pixels.length))
+    createImageData(width: number, height: number): ImageData {
+      createImageCount++
+      return { width, height, colorSpace: 'srgb', data: new Uint8ClampedArray(width * height * 4) }
     },
-    fillRect: () => {
-      fillRectCount++
+    putImageData(image: ImageData, ...coords: number[]) {
+      putImageCount++
+      frame ??= image
+      assert.equal(image, frame)
+      assert.deepEqual(coords, [0, 0], 'expected one full-frame upload, not a dirty rectangle')
+      pixels.set(new Uint32Array(image.data.buffer, image.data.byteOffset, pixels.length))
     },
   }
+  const render = () => {
+    const nextUpload = putImageCount + 1
+    renderer.render(ctx, game)
+    assert.equal(putImageCount, nextUpload)
+    assert.equal(createImageCount, 1)
+  }
 
-  renderer.render(ctx, game)
-  assert.equal(putImageCount, 1)
-  assert.ok(fillRectCount > 0, 'expected standing Mario tiles on title screen')
+  render()
+  assert.equal(pixels[193 * 256 + 48], NES_PALETTE_RGBA32[0x16], 'standing Mario is part of the title upload')
 
   // Start a 1P game: enters areaIntro intermission (initially blanked during setup, then life card, then playing).
   game.step(Start_Button)
-  fillRectCount = 0
-  putImageCount = 0
-  renderer.render(ctx, game)
-  assert.equal(putImageCount, 0)
-  assert.equal(fillRectCount, 1, 'preparing intermission blanks the screen to black')
+  render()
+  assert.ok(pixels.every(pixel => pixel === NES_PALETTE_RGBA32[0x0f]), 'preparing intermission clears the entire frame to black')
 
   for (let i = 0; i < 10 && game.visibleIntermissionCard === undefined; i++) game.step()
   assert.equal(game.visibleIntermissionCard, 'areaIntro')
-  putImageCount = 0
-  renderer.render(ctx, game)
-  assert.equal(putImageCount, 1, 'intermission life card renders background')
+  render()
+  assert.equal(pixels[105 * 256 + 104], NES_PALETTE_RGBA32[0x16], 'the intermission upload includes Mario')
 
   finishIntermission(game)
   game.step(Right_Dir)
   renderer.syncFromGame(game)
-  putImageCount = 0
-  fillRectCount = 0
+  render()
+  assert.notEqual(pixels[81 * 256 + 200], NES_PALETTE_RGBA32[0x0f], 'playfield replaces the black intermission backdrop')
+})
+
+test('FrameRenderer restores scrolled background priority in the composited frame and refreshes changed palettes', t => {
+  const area = resolveAreaData(0, 0)
+  const game = new WorldOneGame(area)
+  const renderer = new FrameRenderer(area, game)
+  const { attempt, attempt: { world } } = game
+  attempt.backgroundScrollX = 3
+  world.tiles.fill(BG_TILE_BANK_OFFSET + SPACE_TILE)
+  world.setTile(6, 10, BG_TILE_BANK_OFFSET + 0x3d)
+  world.setPalette(6, 10, 2)
+  attempt.jumpingCoinSprites = [{ x: 44, y: 80, spinFrame: 3, oamOffset: 0x40 }]
+  const player = { ...attempt.playerSprite, x: 104, y: 80 - SMALL_PLAYER_SPRITE_Y_OFFSET, behindBackground: true }
+  attempt['uploadedPlayerDraw'] = { player }
+
+  const pixels = new Uint32Array(256 * 240)
+  const ctx = {
+    createImageData: (width: number, height: number): ImageData =>
+      ({ width, height, colorSpace: 'srgb', data: new Uint8ClampedArray(pixels.buffer) }),
+    putImageData: () => {},
+  }
+  const pixel = (x: number, y: number) => pixels[y * 256 + x]
   renderer.render(ctx, game)
-  assert.equal(putImageCount, 1, 'playfield renders scrolled nametable')
-  assert.ok(fillRectCount > 0, 'playfield renders Mario and HUD/sprite pixels')
+  assert.equal(pixel(47, 81), NES_PALETTE_RGBA32[0x30], 'the jumping coin initially covers the opaque background')
+  const originalBackdrop = pixel(200, 81)
+
+  player.x = 40
+  renderer.render(ctx, game)
+  const { palettes } = resolvePlayfieldPalettes(attempt)
+  assert.equal(pixel(47, 81), NES_PALETTE_RGBA32[palettes.bg[2][3]], 'the winning Mario sprite restores the scrolled background')
+  assert.equal(pixel(48, 81), NES_PALETTE_RGBA32[0x16], 'the neighboring transparent background lets Mario through')
+
+  t.mock.getter(attempt, 'backgroundColorCtrl', () => 6)
+  renderer.render(ctx, game)
+  assert.notEqual(pixel(200, 81), originalBackdrop)
+  assert.equal(pixel(200, 81), NES_PALETTE_RGBA32[resolvePlayfieldPalettes(attempt).palettes.bg[0][0]])
 })
 
 test('BlockObjects and EnemySystem options constructors match positional constructors', () => {
