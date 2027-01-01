@@ -475,3 +475,55 @@ test('BK2/FM2 header helpers, format detectors, and quicksaveStorageKey validate
   assert.throws(() => quicksaveStorageKey(0), RangeError)
   assert.throws(() => quicksaveStorageKey(10), RangeError)
 })
+
+test('MoviePlayer replays lag-heavy smb1 playaround2.fm2 and 4-2 playaround.fm2 without desyncing', async () => {
+  const playaroundPath = path.resolve(__dirname, '../../movies/smb1 playaround2.fm2')
+  const playaroundMovie = await parseMovieFile(new Uint8Array(fs.readFileSync(playaroundPath)), 'smb1 playaround2.fm2')
+  const playaroundGame = new WorldOneGame(resolveAreaData(0, 0))
+  playaroundGame.preparePowerOnTitle()
+  const playaroundAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const playaroundPlayer = new MoviePlayer(playaroundMovie)
+  const playaroundGameplayLags: number[] = []
+  let axeFrame = -1
+  while (!playaroundPlayer.finished) {
+    const res = playaroundPlayer.step(playaroundGame, playaroundAudio)
+    if (res?.ranNmi && playaroundGame.nmiOverranOnLastStep) {
+      playaroundGameplayLags.push(playaroundPlayer.frameIndex + 1)
+    }
+    if (axeFrame < 0 && playaroundGame.worldNumber === 7 && playaroundGame.levelNumber === 3
+      && playaroundGame.attempt.castleEndTask === 'bridgeCollapse') {
+      axeFrame = playaroundPlayer.frameIndex
+    }
+  }
+  assert.equal(playaroundGameplayLags.length, 68)
+  assert.ok(playaroundGameplayLags.includes(35618))
+  assert.equal(axeFrame, 84990)
+  assert.equal(playaroundGame.worldNumber, 7)
+  assert.equal(playaroundGame.levelNumber, 3)
+  assert.equal(playaroundGame.attempt.castleEndTask, 'victoryWalk')
+  assert.deepEqual(
+    [playaroundGame.attempt.player.x, playaroundGame.attempt.player.y, playaroundGame.lives, playaroundGame.coins, playaroundGame.score],
+    [4864, 3430, 6, 41, 569550],
+  )
+
+  const fourTwoPath = path.resolve(__dirname, '../../movies/4-2 playaround.fm2')
+  const fourTwoMovie = await parseMovieFile(new Uint8Array(fs.readFileSync(fourTwoPath)), '4-2 playaround.fm2')
+  const fourTwoGame = new WorldOneGame(resolveAreaData(0, 0))
+  fourTwoGame.preparePowerOnTitle()
+  const fourTwoAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  const fourTwoPlayer = new MoviePlayer(fourTwoMovie)
+  const fourTwoGameplayLags: number[] = []
+  while (!fourTwoPlayer.finished) {
+    const res = fourTwoPlayer.step(fourTwoGame, fourTwoAudio)
+    if (res?.ranNmi && fourTwoGame.nmiOverranOnLastStep) {
+      fourTwoGameplayLags.push(fourTwoPlayer.frameIndex + 1)
+    }
+  }
+  assert.deepEqual(fourTwoGameplayLags, [9910, 9915, 9921, 9923, 9927, 9929, 9931])
+  assert.equal(fourTwoGame.worldNumber, 3)
+  assert.equal(fourTwoGame.levelNumber, 1)
+  assert.deepEqual(
+    [fourTwoGame.attempt.player.x, fourTwoGame.attempt.player.y, fourTwoGame.lives, fourTwoGame.coins, fourTwoGame.score],
+    [3175, 160, 3, 53, 58350],
+  )
+})

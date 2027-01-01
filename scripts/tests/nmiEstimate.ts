@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { BlockObjects } from '../../src/blockObjects'
+import { GreenKoopa, HammerBro } from '../../src/constants/enemyIds'
+import { EnemySystem } from '../../src/enemies'
+import { Nametable } from '../../src/nametableModel'
+import { MarioPlayer } from '../../src/player'
 import {
   computeNmiEstimateBreakdown, DEFAULT_NMI_ESTIMATE_PARAMS, resolveNmiEstimateParams,
   type CannonEstimateCounts, type EnemyEstimateCounts, type FireballEstimateCounts,
   type MiscEstimateCounts, type NmiEstimateInput, type NmiEstimateParams,
 } from '../../src/nmiEstimate'
+import { flatGround } from './helpers'
 
 function emptyFireball(): FireballEstimateCounts {
   return {
@@ -288,5 +294,102 @@ describe('computeNmiEstimateBreakdown', () => {
       })
       assert.ok(moved, `${key} is not priced`)
     }
+  })
+})
+
+describe('subsystem estimate count instrumentation', () => {
+  test('BlockObjects charges collectedCoinsThisStep on coin-block bumps and coin-above combos only', () => {
+    const blocks = flatGround()
+    const world = new Nametable(64)
+    const blockObjects = new BlockObjects(blocks, world)
+
+    // Power-up ? block without a coin above awards no coin.
+    assert.equal(blockObjects.tryHit(4, 7, 0xc1, true), 'bumped')
+    assert.equal(blockObjects.collectedCoinsThisStep, 0)
+
+    // Settle cooldown/active state before next bump.
+    for (let i = 0; i < 20; i++) {
+      blockObjects.tickTimers(false)
+      blockObjects.step(0, i)
+    }
+
+    // Coin ? block increments collectedCoinsThisStep via GiveOneCoin.
+    assert.equal(blockObjects.tryHit(6, 7, 0xc0, false), 'bumped')
+    assert.equal(blockObjects.collectedCoinsThisStep, 1)
+
+    for (let i = 0; i < 20; i++) {
+      blockObjects.tickTimers(false)
+      blockObjects.step(0, i)
+    }
+
+    // Multi-coin brick with a 0xc2 coin directly above counts both GiveOneCoin calls.
+    blocks.setMetatile(8, 6, 0xc2)
+    assert.equal(blockObjects.tryHit(8, 7, 0x58, true), 'bumped')
+    assert.equal(blockObjects.collectedCoinsThisStep, 2)
+
+    blockObjects.tickTimers(false)
+    assert.equal(blockObjects.collectedCoinsThisStep, 0)
+  })
+
+  test('EnemySystem charges HammerBro pair collisions when alive and normalDefeated classes when defeated', () => {
+    const player = new MarioPlayer(300, 176)
+    const enemies = new EnemySystem(
+      Uint8Array.of(0x6b, 0x80 | GreenKoopa, 0x6b, HammerBro, 0xff),
+      flatGround(),
+    )
+    enemies.step(97, 0, player)
+    const bro = enemies['slots'][1]
+    assert.ok(bro && 'throwingHammer' in bro)
+
+    // 2nd step => frame=2 (even contact frame): charges hammerBro with no odd-frame pair check.
+    enemies.step(128, 0, player)
+    assert.equal(enemies.enemyCounts.hammerBro, 1)
+    assert.equal(enemies.enemyCounts.normalPairOdd, 0)
+    assert.equal(enemies.enemyCounts.normalDefeated, 0)
+
+    // 3rd step => frame=3 (odd contact frame): alive onscreen Hammer Bro behind Koopa charges hammerBro + 1 normalPairOdd.
+    enemies.step(128, 0, player)
+    assert.equal(enemies.enemyCounts.hammerBro, 1)
+    assert.equal(enemies.enemyCounts.normalPairOdd, 1)
+
+    // Defeated onscreen Hammer Bro takes the MoveDefeatedEnemy path (normalDefeated), even on odd frame=5.
+    enemies.step(128, 0, player) // frame=4
+    bro.defeated = true
+    enemies.step(128, 0, player) // frame=5 (odd)
+    assert.equal(enemies.enemyCounts.hammerBro, 0)
+    assert.equal(enemies.enemyCounts.normalPairOdd, 0)
+    assert.equal(enemies.enemyCounts.normalDefeated, 1)
+    assert.equal(enemies.enemyCounts.normalDefeatedOffscreen, 0)
+
+    // Defeated offscreen Hammer Bro (relX = 352 - 50 = 302 > 255, within despawn margin) charges normalDefeatedOffscreen.
+    bro.y = 120
+    enemies.step(50, 0, player)
+    assert.equal(enemies.enemyCounts.hammerBro, 0)
+    assert.equal(enemies.enemyCounts.normalDefeated, 0)
+    assert.equal(enemies.enemyCounts.normalDefeatedOffscreen, 1)
+  })
+
+  test('EnemySystem charges passive or orphaned BalanceLift slots as large platforms and linked drivers as balanceLift', () => {
+    const enemies = new EnemySystem(Uint8Array.of(0x48, 0xa4, 0x68, 0x24, 0xff), flatGround())
+    enemies.step(50, 0)
+    assert.equal(enemies.balanceLifts.length, 2)
+
+    // Both lifts onscreen at scrollX=130: passive partner -> platformOnscreen, active driver -> balanceLift.
+    enemies.step(130, 0)
+    assert.equal(enemies.enemyCounts.balanceLift, 1)
+    assert.equal(enemies.enemyCounts.platformOnscreen, 1)
+    assert.equal(enemies.enemyCounts.platformOffscreen, 0)
+
+    // At scrollX=60, passive partner (x=320 >= 60+256) is offscreen without despawning driver (x=352 < 60+255+72).
+    enemies.step(60, 0)
+    assert.equal(enemies.enemyCounts.balanceLift, 1)
+    assert.equal(enemies.enemyCounts.platformOnscreen, 0)
+    assert.equal(enemies.enemyCounts.platformOffscreen, 1)
+
+    // Once the partner slot is cleared, the orphaned driver also falls back to platformOnscreen.
+    enemies['slots'][0] = undefined
+    enemies.step(130, 0)
+    assert.equal(enemies.enemyCounts.balanceLift, 0)
+    assert.equal(enemies.enemyCounts.platformOnscreen, 1)
   })
 })
