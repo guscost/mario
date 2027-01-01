@@ -1209,14 +1209,14 @@ test('area music selects the area type unless cloud or pipe-intro takes preceden
   }
 })
 
-test('Mobile Safari unlock sets playback audioSession, plays silent unlock buffer, and avoids suspended tick drift', async t => {
+test('Mobile Safari unlock uses interactive latency, plays silent unlock buffer, and clamps stalled clock drift', async t => {
   let state: 'suspended' | 'interrupted' | 'running' = 'suspended'
+  let currentTime = 0
   let resumeCalls = 0
+  let receivedOptions: AudioContextOptions | undefined
   const startedSources: { startedAt: number; length: number }[] = []
-  const audioSession = { type: 'ambient' }
   const origContext = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext')
   const origWebkit = Object.getOwnPropertyDescriptor(globalThis, 'webkitAudioContext')
-  const origNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
 
   Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: undefined })
   Object.defineProperty(globalThis, 'webkitAudioContext', {
@@ -1224,7 +1224,10 @@ test('Mobile Safari unlock sets playback audioSession, plays silent unlock buffe
     value: class {
       readonly sampleRate = 48000
       readonly destination = {}
-      get currentTime(): number { return 0 }
+      constructor(options?: AudioContextOptions) {
+        receivedOptions = options
+      }
+      get currentTime(): number { return currentTime }
       get state(): string { return state }
       createBuffer(_channels: number, samples: number, rate: number) {
         const pcm = new Float32Array(samples)
@@ -1249,24 +1252,17 @@ test('Mobile Safari unlock sets playback audioSession, plays silent unlock buffe
       }
     },
   })
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { audioSession },
-  })
   t.after(() => {
     if (origContext) Object.defineProperty(globalThis, 'AudioContext', origContext)
     else Reflect.deleteProperty(globalThis, 'AudioContext')
     if (origWebkit) Object.defineProperty(globalThis, 'webkitAudioContext', origWebkit)
     else Reflect.deleteProperty(globalThis, 'webkitAudioContext')
-    if (origNavigator) Object.defineProperty(globalThis, 'navigator', origNavigator)
-    else Reflect.deleteProperty(globalThis, 'navigator')
   })
 
   const audio = new GameAudio()
   await audio.activate()
-  assert.equal(audioSession.type, 'playback')
+  assert.deepEqual(receivedOptions, { latencyHint: 'interactive' })
   assert.equal(resumeCalls, 1)
-  // Exactly one 1-sample silent unlock buffer started synchronously at t=0.
   assert.deepEqual(startedSources, [{ startedAt: 0, length: 1 }])
   assert.equal(audio.isRunning, false)
 
@@ -1276,13 +1272,17 @@ test('Mobile Safari unlock sets playback audioSession, plays silent unlock buffe
   for (let i = 0; i < 60; i++) audio.step({ squareOne: Sfx_SmallJump })
   assert.equal(startedSources.length, 1)
 
-  // Re-activating transitions to running; the very next effect schedules at 1 frame, not 121 frames out.
+  // Simulate iOS CoreAudio waking up: state is 'running' while currentTime stays at 0 for 180 frames (3s).
   state = 'running'
-  await audio.activate()
-  assert.equal(audio.isRunning, true)
+  for (let i = 0; i < 180; i++) {
+    audio.syncRealtimeClock()
+    audio.step()
+  }
+  currentTime = 0.5
+  audio.syncRealtimeClock()
   audio.step({ squareOne: Sfx_SmallJump })
-  assert.equal(startedSources.length, 2)
-  assert.equal(Math.round(startedSources[1].startedAt * NTSC_FRAME_RATE), 1)
+  // Effect must schedule within ~1 frame of currentTime (0.5s), never 3 seconds in the future.
+  assert.equal(Math.round((startedSources.at(-1)!.startedAt - currentTime) * NTSC_FRAME_RATE), 1)
 })
 
 test('the stomp cue has two audible parts separated by its silent envelope gap', () => {

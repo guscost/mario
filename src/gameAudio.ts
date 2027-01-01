@@ -370,13 +370,11 @@ function getAudioContextConstructor(): AudioContextConstructor | undefined {
   return g.AudioContext ?? g.webkitAudioContext
 }
 
-function configureMobileAudioSession(): void {
-  if (typeof navigator === 'undefined') return
-  const nav = navigator as Navigator & { audioSession?: { type: string } }
-  if (nav.audioSession && nav.audioSession.type !== 'playback') {
-    try {
-      nav.audioSession.type = 'playback'
-    } catch {}
+function createInteractiveAudioContext(AudioContextCtor: AudioContextConstructor): AudioContext {
+  try {
+    return new AudioContextCtor({ latencyHint: 'interactive' })
+  } catch {
+    return new AudioContextCtor()
   }
 }
 
@@ -433,10 +431,9 @@ export class GameAudio {
   }
 
   activate(): Promise<void> {
-    configureMobileAudioSession()
     const AudioContextCtor = getAudioContextConstructor()
     if (!AudioContextCtor) return Promise.resolve()
-    const context = this.context ??= new AudioContextCtor()
+    const context = this.context ??= createInteractiveAudioContext(AudioContextCtor)
     if ((context.state as string) === 'running') return Promise.resolve()
     // Play a 1-sample silent buffer synchronously inside the user-gesture stack
     // so Mobile Safari wakes its hardware audio output pipeline immediately.
@@ -451,6 +448,32 @@ export class GameAudio {
       return context.resume().catch(() => {})
     }
     return Promise.resolve()
+  }
+
+  /**
+   * Bounds `nextAudioTick` to `context.currentTime` once per animation frame so
+   * CoreAudio startup stalls or clock skew on Mobile Safari cannot accumulate
+   * multi-second scheduling latency.
+   */
+  syncRealtimeClock(): void {
+    const context = this.context
+    if (!context || (context.state as string) !== 'running') {
+      this.nextAudioTick = 0
+      return
+    }
+    const now = context.currentTime
+    const frameSeconds = FRAME_SECONDS / this.playbackSpeed
+    const maxLead = frameSeconds * 2.5
+    if (this.nextAudioTick > now + maxLead) {
+      const rebased = now + frameSeconds
+      const shift = this.nextAudioTick - rebased
+      this.nextAudioTick = rebased
+      if (this.squareOne.effectUntil > now) this.squareOne.effectUntil = Math.max(now, this.squareOne.effectUntil - shift)
+      if (this.squareTwo.effectUntil > now) this.squareTwo.effectUntil = Math.max(now, this.squareTwo.effectUntil - shift)
+      if (this.squareTwoLockedUntil > now) this.squareTwoLockedUntil = Math.max(now, this.squareTwoLockedUntil - shift)
+      if (this.noise.effectUntil > now) this.noise.effectUntil = Math.max(now, this.noise.effectUntil - shift)
+      if (this.squareOnePlayback) this.squareOnePlayback.start -= shift
+    }
   }
 
   transferAudioContextFrom(previous: GameAudio): void {
