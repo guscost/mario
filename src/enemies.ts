@@ -3734,7 +3734,15 @@ export class EnemySystem {
     }
     if (enemy instanceof PipePlant) return charge('pipePlant')
     if (enemy instanceof PodobooEnemy) return charge(enemy.y >= 240 ? 'podobooHigh' : 'podobooLow')
-    if (enemy instanceof HammerBroEnemy) return charge('hammerBro')
+    if (enemy instanceof HammerBroEnemy) {
+      const relX = enemy.x - screenLeftX
+      if (enemy.defeated) return charge(relX < -7 || relX > 255 ? 'normalDefeatedOffscreen' : 'normalDefeated')
+      if (!evenContactFrame && relX >= -7 && relX <= 255 && enemy.y >= 0 && enemy.y < 240) {
+        counts.normalPairOdd += this.slots.slice(0, slot).filter(other => other !== undefined
+          && !(other instanceof PipePlant) && !(other instanceof LakituEnemy)).length
+      }
+      return charge('hammerBro')
+    }
     if (enemy instanceof BulletBillEnemy) return charge(enemy.fromCannon ? 'bulletBillCannon' : 'bulletBill')
     if (enemy instanceof LakituEnemy) return charge('lakitu')
     if (enemy instanceof SpinyEnemy) return charge('spiny')
@@ -3742,7 +3750,13 @@ export class EnemySystem {
     if (enemy instanceof ParatroopaEnemy) {
       return charge(enemy.x - screenLeftX > 255 ? 'paratroopaOffscreen' : 'paratroopa')
     }
-    if (enemy instanceof BalanceLift) return charge('balanceLift')
+    if (enemy instanceof BalanceLift) {
+      if (!enemy.partner || this.slots[enemy.partner.slot] !== enemy.partner) {
+        const width = this.largePlatformBoxControl === 5 ? 32 : 48
+        return charge(enemy.x < screenLeftX + 256 && enemy.x + width >= screenLeftX ? 'platformOnscreen' : 'platformOffscreen')
+      }
+      return charge('balanceLift')
+    }
     if (enemy instanceof VerticalLift && enemy.boundBoxControl === 4) {
       const x = enemy.x - screenLeftX
       return charge(x >= -7 && x <= 239 ? 'smallLiftOnscreen' : 'smallLiftOffscreen')

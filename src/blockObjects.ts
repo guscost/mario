@@ -261,6 +261,7 @@ export class BlockObjects {
     if (coinBlock) {
       this.miscObjects.spawnCoin(x, y)
       this.awardCoin()
+      this._collectedCoinsThisStep++
     } else if (vineBlock) {
       this.spawnVine?.(x, y)
       this.queueSquareTwoCue(Sfx_GrowVine)
