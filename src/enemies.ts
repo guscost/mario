@@ -3077,6 +3077,7 @@ export class EnemySystem {
         if (linked) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, enemy instanceof FlyingCheepCheepEnemy ? enemy.boundBoxControl : 9)
         if (enemy.y >= 0x100) {
+          if (enemy.y < 0x200 && !areaPlayer?.isFrozen) moveObjectHorizontally(enemy)
           this.eraseSlot(slot)
           continue
         }
@@ -3359,6 +3360,7 @@ export class EnemySystem {
         if (linked) this.writeLinkedBank(ownOffset, draw)
         this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl)
         if (bouncing && enemy.y >= 0x100) {
+          if (enemy.y < 0x200 && !frozen) moveObjectHorizontally(enemy)
           this.eraseSlot(slot)
           continue
         }

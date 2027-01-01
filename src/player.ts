@@ -473,7 +473,8 @@ export class MarioPlayer {
 
   checkPlatformContact(box: CollisionBox): 'miss' | 'contact' | 'landing' {
     if (this.state === PlayerState.Climbing || !playerInVerticalContactRange(this.y)) return 'miss'
-    const playerBox = this.collisionBox
+    const playerBox = this.controlCollisionBox && this.x === this.postStepX && this.y === this.postStepY
+      ? this.controlCollisionBox : this.collisionBox
     if (!boxesOverlap(box, playerBox, true)) return 'miss'
     const { left, right, top, bottom } = playerBox
     const platformBottom = box.bottom & 0xff

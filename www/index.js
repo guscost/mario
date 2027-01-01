@@ -2345,7 +2345,7 @@
     }
     checkPlatformContact(box) {
       if (this.state === PlayerState.Climbing || !playerInVerticalContactRange(this.y)) return "miss";
-      const playerBox = this.collisionBox;
+      const playerBox = this.controlCollisionBox && this.x === this.postStepX && this.y === this.postStepY ? this.controlCollisionBox : this.collisionBox;
       if (!boxesOverlap(box, playerBox, true)) return "miss";
       const { left, right, top, bottom } = playerBox;
       const platformBottom = box.bottom & 255;
@@ -6942,6 +6942,7 @@
           if (linked) this.writeLinkedBank(ownOffset, draw);
           this.saveFireballBox(slot, enemy, screenLeftX, enemy instanceof FlyingCheepCheepEnemy ? enemy.boundBoxControl : 9);
           if (enemy.y >= 256) {
+            if (enemy.y < 512 && !areaPlayer?.isFrozen) moveObjectHorizontally(enemy);
             this.eraseSlot(slot);
             continue;
           }
@@ -7210,6 +7211,7 @@
           if (linked) this.writeLinkedBank(ownOffset, draw);
           this.saveFireballBox(slot, enemy, screenLeftX, enemy.boundBoxControl);
           if (bouncing && enemy.y >= 256) {
+            if (enemy.y < 512 && !frozen) moveObjectHorizontally(enemy);
             this.eraseSlot(slot);
             continue;
           }
