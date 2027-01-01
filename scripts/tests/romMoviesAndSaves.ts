@@ -16,7 +16,15 @@ import { isZipArchive, parseBk2File, parseBk2Header, parseBk2InputLog } from '..
 import { isFm2Content, parseFm2File, parseFm2Header, parseFm2Text } from '../../src/fm2'
 import { MoviePlayer, movieBootFrames, parseMovieFile } from '../../src/movie'
 import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, quicksaveStorageKey, replayQuicksave, saveQuicksaveSlot } from '../../src/quicksave'
-import { TEST_ROM_BYTES } from './helpers'
+import { BlockBuffer } from '../../src/blockBuffer'
+import { BlockObjects } from '../../src/blockObjects'
+import { clampFloat, clampInt, isFormControlTarget, mapKeyCodeToJoypad } from '../../src/browserInput'
+import { Sfx_GrowVine } from '../../src/constants/bitmasks'
+import { Goomba } from '../../src/constants/enemyIds'
+import { EnemySystem } from '../../src/enemies'
+import { FrameRenderer, paletteKeyFor } from '../../src/frameRenderer'
+import { Nametable } from '../../src/nametableModel'
+import { finishIntermission, TEST_ROM_BYTES } from './helpers'
 
 test('all 34 extracted area and enemy streams resolve for every world area', () => {
   for (let world = 0; world < 8; world++) {
@@ -526,4 +534,130 @@ test('MoviePlayer replays lag-heavy smb1 playaround2.fm2 and 4-2 playaround.fm2 
     [fourTwoGame.attempt.player.x, fourTwoGame.attempt.player.y, fourTwoGame.lives, fourTwoGame.coins, fourTwoGame.score],
     [3175, 160, 3, 53, 58350],
   )
+})
+
+test('browserInput maps P1 keyboard and P2 numpad keys and clamps numeric parameters', () => {
+  assert.deepEqual(mapKeyCodeToJoypad('ArrowLeft'), { player: 1, button: Left_Dir })
+  assert.deepEqual(mapKeyCodeToJoypad('Space'), { player: 1, button: A_Button })
+  assert.deepEqual(mapKeyCodeToJoypad('ShiftRight'), { player: 1, button: B_Button })
+  assert.deepEqual(mapKeyCodeToJoypad('Enter'), { player: 1, button: Start_Button })
+  assert.deepEqual(mapKeyCodeToJoypad('KeyC'), { player: 1, button: Select_Button })
+
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad4'), { player: 2, button: Left_Dir })
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad6'), { player: 2, button: Right_Dir })
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad8'), { player: 2, button: Up_Dir })
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad5'), { player: 2, button: Down_Dir })
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad1'), { player: 2, button: B_Button })
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad2'), { player: 2, button: A_Button })
+  assert.deepEqual(mapKeyCodeToJoypad('Numpad0'), { player: 2, button: Start_Button })
+  assert.deepEqual(mapKeyCodeToJoypad('NumpadDecimal'), { player: 2, button: Select_Button })
+  assert.equal(mapKeyCodeToJoypad('KeyQ'), undefined)
+
+  assert.equal(clampInt(undefined, 7, 0, 32), 7)
+  assert.equal(clampInt('abc', 7, 0, 32), 7)
+  assert.equal(clampInt('-5', 7, 0, 32), 0)
+  assert.equal(clampInt('99', 7, 0, 32), 32)
+  assert.equal(clampInt('12', 7, 0, 32), 12)
+
+  assert.equal(clampFloat(undefined, 60.0988, 1, 240), 60.0988)
+  assert.equal(clampFloat('not-a-number', 1, 0.1, 16), 1)
+  assert.equal(clampFloat('0.01', 1, 0.1, 16), 0.1)
+  assert.equal(clampFloat('50.007', 60, 1, 240), 50.007)
+  assert.equal(clampFloat('500', 60, 1, 240), 240)
+
+  assert.equal(isFormControlTarget(null), false)
+})
+
+test('paletteKeyFor and FrameRenderer render title, intermission, transition, and playfield states', () => {
+  const titleArea = resolveAreaData(0, 0)
+  const castleArea = resolveAreaData(0, 3)
+  assert.equal(
+    paletteKeyFor({ area: titleArea, backgroundColorCtrl: 0, bowserPaletteLoaded: false }),
+    `${titleArea.areaType}:0:${titleArea.header.areaStyle}:0`,
+  )
+  assert.notEqual(
+    paletteKeyFor({ area: castleArea, backgroundColorCtrl: 0, bowserPaletteLoaded: false }),
+    paletteKeyFor({ area: castleArea, backgroundColorCtrl: 0, bowserPaletteLoaded: true }),
+  )
+
+  const game = new WorldOneGame(titleArea)
+  const renderer = new FrameRenderer(titleArea, game)
+  game.screen = 'title'
+
+  const pixels = new Uint8ClampedArray(256 * 240 * 4)
+  let fillRectCount = 0
+  let putImageCount = 0
+  const ctx = {
+    fillStyle: '',
+    createImageData: (width: number, height: number): ImageData => ({
+      width,
+      height,
+      colorSpace: 'srgb',
+      data: new Uint8ClampedArray(width * height * 4),
+    }),
+    putImageData: (image: ImageData) => {
+      putImageCount++
+      pixels.set(image.data.subarray(0, pixels.length))
+    },
+    fillRect: () => {
+      fillRectCount++
+    },
+  }
+
+  renderer.render(ctx, game)
+  assert.equal(putImageCount, 1)
+  assert.ok(fillRectCount > 0, 'expected standing Mario tiles on title screen')
+
+  // Start a 1P game: enters areaIntro intermission (initially blanked during setup, then life card, then playing).
+  game.step(Start_Button)
+  fillRectCount = 0
+  putImageCount = 0
+  renderer.render(ctx, game)
+  assert.equal(putImageCount, 0)
+  assert.equal(fillRectCount, 1, 'preparing intermission blanks the screen to black')
+
+  for (let i = 0; i < 10 && game.visibleIntermissionCard === undefined; i++) game.step()
+  assert.equal(game.visibleIntermissionCard, 'areaIntro')
+  putImageCount = 0
+  renderer.render(ctx, game)
+  assert.equal(putImageCount, 1, 'intermission life card renders background')
+
+  finishIntermission(game)
+  game.step(Right_Dir)
+  renderer.syncFromGame(game)
+  putImageCount = 0
+  fillRectCount = 0
+  renderer.render(ctx, game)
+  assert.equal(putImageCount, 1, 'playfield renders scrolled nametable')
+  assert.ok(fillRectCount > 0, 'playfield renders Mario and HUD/sprite pixels')
+})
+
+test('BlockObjects and EnemySystem options constructors match positional constructors', () => {
+  const spawnedVines: [number, number][] = []
+  const blocksA = new BlockBuffer()
+  const blocksB = new BlockBuffer()
+  const worldA = new Nametable(64)
+  const worldB = new Nametable(64)
+
+  const byOptions = new BlockObjects(blocksA, worldA, {
+    spawnVine: (x, y) => spawnedVines.push([x, y]),
+    areaType: 1,
+  })
+  const byPositional = new BlockObjects(blocksB, worldB, undefined, 1)
+  assert.equal(byOptions.tryHit(3, 5, 0x56), 'bumped')
+  assert.equal(byPositional.tryHit(3, 5, 0x56), 'bumped')
+  assert.deepEqual(spawnedVines, [[48, 112]])
+  assert.equal(byOptions.takeSquareTwoCue(), Sfx_GrowVine)
+  assert.equal(byPositional.takeSquareTwoCue(), Sfx_GrowVine)
+
+  const stream = Uint8Array.of(0x6b, 0x80 | Goomba, 0xff)
+  const enemiesOpt = new EnemySystem(stream, new BlockBuffer(), { primaryHardMode: true, worldNumber: 0 })
+  const enemiesPos = new EnemySystem(stream, new BlockBuffer(), 0, undefined, 1, undefined, undefined, false, true)
+  enemiesOpt.step(80, 0)
+  enemiesPos.step(80, 0)
+  enemiesOpt.step(120, 0)
+  enemiesPos.step(120, 0)
+  assert.equal(enemiesOpt.sprites.length, 1)
+  assert.equal(enemiesOpt.sprites[0]?.buzzy, true)
+  assert.deepEqual(enemiesOpt.sprites, enemiesPos.sprites)
 })
