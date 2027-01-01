@@ -14086,6 +14086,7 @@
   }
   document.addEventListener("click", (event) => {
     if (!event.isTrusted || !(event.target instanceof Element)) return;
+    if (event.target.closest("[data-ios-haptic]")) return;
     if (touchControlsEl?.contains(event.target)) {
       triggerIosSwitchHaptic();
       return;
@@ -14105,23 +14106,27 @@
   if (touchControlsEl) {
     touchControlsEl.addEventListener("contextmenu", (event) => event.preventDefault());
     let touchStartPoint;
+    let didDrag = false;
     touchControlsEl.addEventListener("touchstart", (event) => {
       const t = event.changedTouches[0];
       if (t && event.touches.length === 1) {
         touchStartPoint = { x: t.clientX, y: t.clientY };
+        didDrag = false;
       }
     }, { passive: true });
     touchControlsEl.addEventListener("touchmove", (event) => {
       const t = event.touches[0];
       if (t && touchStartPoint && Math.hypot(t.clientX - touchStartPoint.x, t.clientY - touchStartPoint.y) > 8) {
+        didDrag = true;
         event.preventDefault();
       }
     }, { passive: false });
     touchControlsEl.addEventListener("touchend", (event) => {
       if (!event.isTrusted) return;
       if (event.touches.length === 0) {
+        if (didDrag) triggerIosSwitchHaptic();
         touchStartPoint = void 0;
-        triggerIosSwitchHaptic();
+        didDrag = false;
       }
     }, { passive: true });
   }

@@ -213,6 +213,9 @@ for (const type of ['touchend', 'click', 'keydown', 'mousedown', 'touchstart'] a
 
 document.addEventListener('click', event => {
   if (!event.isTrusted || !(event.target instanceof Element)) return
+  // Direct taps on elements with `[data-ios-haptic]` already toggled their own
+  // trusted `<label><input type="checkbox" switch></label>` overlay in Safari.
+  if (event.target.closest('[data-ios-haptic]')) return
   if (touchControlsEl?.contains(event.target)) {
     triggerIosSwitchHaptic()
     return
@@ -236,23 +239,27 @@ gameContainer?.addEventListener('contextmenu', event => event.preventDefault())
 if (touchControlsEl) {
   touchControlsEl.addEventListener('contextmenu', event => event.preventDefault())
   let touchStartPoint: { x: number; y: number } | undefined
+  let didDrag = false
   touchControlsEl.addEventListener('touchstart', event => {
     const t = event.changedTouches[0]
     if (t && event.touches.length === 1) {
       touchStartPoint = { x: t.clientX, y: t.clientY }
+      didDrag = false
     }
   }, { passive: true })
   touchControlsEl.addEventListener('touchmove', event => {
     const t = event.touches[0]
     if (t && touchStartPoint && Math.hypot(t.clientX - touchStartPoint.x, t.clientY - touchStartPoint.y) > 8) {
+      didDrag = true
       event.preventDefault()
     }
   }, { passive: false })
   touchControlsEl.addEventListener('touchend', event => {
     if (!event.isTrusted) return
     if (event.touches.length === 0) {
+      if (didDrag) triggerIosSwitchHaptic()
       touchStartPoint = undefined
-      triggerIosSwitchHaptic()
+      didDrag = false
     }
   }, { passive: true })
 }

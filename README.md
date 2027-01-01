@@ -67,11 +67,12 @@ On mobile and touch devices, an on-screen NES touch pad (D-pad with slide suppor
 
 | Shortcut | Behavior | Implementation |
 | :--- | :--- | :--- |
+| `F` | Toggle full-screen mode (native Fullscreen API with viewport fallback on iOS) | [`toggleFullscreen`](./src/index.ts) |
 | `R` | Warm reset (retains top score via `$a5` signature, resets to title) | [`WorldOneGame.reset`](./src/worldOneGame.ts#L186), [`TopScoreStore.reset`](./src/topScore.ts#L31) |
 | `Ctrl` + `1`..`9` | Save deterministic RLE input-history quicksave to `localStorage` slot `1..9` | [`saveQuicksaveSlot`](./src/quicksave.ts#L201), [`InputHistory`](./src/quicksave.ts#L104) |
 | `1`..`9` | Replay and restore quicksave slot `1..9` | [`loadQuicksaveSlot`](./src/quicksave.ts#L221), [`replayQuicksave`](./src/quicksave.ts#L230) |
 | `M` or Drag & Drop | Load and play a `.fm2` (FCEUX) or `.bk2` (BizHawk) TAS movie | [`handleMovieFile`](./src/index.ts#L203), [`parseMovieFile`](./src/movie.ts#L112) |
-| `Escape` | Stop active TAS movie playback and resume live keyboard control | [`stopMovie`](./src/index.ts#L183) |
+| `Escape` | Exit full screen or stop active TAS movie playback | [`stopMovie`](./src/index.ts#L183) |
 
 ### Configurable Hardware Parameters
 
@@ -79,6 +80,7 @@ The browser UI exposes live and boot-time hardware controls read by [`readBootOp
 
 - **Frame Rate & Speed**: NTSC (`60.0988 Hz`), PAL (`50.007 Hz`), custom FPS, and `0.1×–16×` playback speed (with pitch-compensated Web Audio synthesis in [`GameAudio.setPlaybackSpeed`](./src/gameAudio.ts#L397)).
 - **Scanline Sprite Limit**: Hardware `8` sprites/scanline or uncapped `64` via [`evaluateSpriteScanlines`](./src/spriteEvaluation.ts#L15).
+- **ROM `localStorage` Cache**: Optional `"Cache ROM in localStorage"` toggle ([`saveCachedRom`](./src/romLoader.ts), [`loadCachedRom`](./src/romLoader.ts), [`clearCachedRom`](./src/romLoader.ts)) that boots immediately on reload when cached and removes the stored ROM when unchecked.
 - **Power-On State (`PowerOnBootOptions`)**: Initial `IntervalTimerControl` (`$077f`), `FrameCounter` (`$09`), 7-byte `PseudoRandomBitReg` hex seed (`$07a7–$07ad`, default `a5000000000000`), boot LFSR shifts, World Select unlock, and TAS boot/area-init lag-frame counts ([`preparePowerOnTitle`](./src/worldOneGame.ts#L378)).
 
 ---

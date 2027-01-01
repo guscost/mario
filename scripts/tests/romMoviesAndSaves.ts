@@ -3,7 +3,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { chrBytes, TitleScreenData, TITLE_SCREEN_DATA_OFFSET, loadChrBytes } from '../../src/constants/chrBytes'
-import { loadRomData, parseInesRom } from '../../src/romLoader'
+import {
+  clearCachedRom,
+  loadCachedRom,
+  loadRomData,
+  parseInesRom,
+  ROM_CACHE_STORAGE_KEY,
+  saveCachedRom,
+  type RomCacheStorage,
+} from '../../src/romLoader'
 import { findAreaPointer, getAreaDataAddrs, hasAreaData, resolveAreaData } from '../../src/areaPointer'
 import { A_Button, B_Button, Down_Dir, Left_Dir, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
 import { Bowser } from '../../src/constants/enemyIds'
@@ -92,6 +100,29 @@ test('ROM loader rejects invalid or non-SMB1 ROM files without corrupting loaded
   const badMusicPrg = TEST_ROM_BYTES.slice()
   badMusicPrg[16 + 0x790d] = 0x00
   assert.throws(() => loadRomData(badMusicPrg), /music header offset/)
+
+  // ROM localStorage cache round-trips valid ROMs, clears on uncheck, and purges corrupt entries.
+  const store = new Map<string, string>()
+  const storage: RomCacheStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => { store.set(key, value) },
+    removeItem: key => { store.delete(key) },
+  }
+  assert.equal(loadCachedRom(storage), undefined)
+  assert.throws(() => saveCachedRom(new Uint8Array([1, 2, 3]), storage), /missing iNES header/)
+  assert.equal(store.has(ROM_CACHE_STORAGE_KEY), false)
+
+  saveCachedRom(TEST_ROM_BYTES, storage)
+  assert.equal(store.has(ROM_CACHE_STORAGE_KEY), true)
+  assert.deepEqual(loadCachedRom(storage), TEST_ROM_BYTES)
+
+  clearCachedRom(storage)
+  assert.equal(store.has(ROM_CACHE_STORAGE_KEY), false)
+  assert.equal(loadCachedRom(storage), undefined)
+
+  store.set(ROM_CACHE_STORAGE_KEY, 'not-valid-rom-data')
+  assert.equal(loadCachedRom(storage), undefined)
+  assert.equal(store.has(ROM_CACHE_STORAGE_KEY), false)
 
   const badAreaPrg = TEST_ROM_BYTES.slice()
   badAreaPrg[16 + 0x1d4e] = 0x00
