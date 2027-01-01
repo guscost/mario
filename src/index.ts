@@ -1,6 +1,6 @@
 /**
  * Browser entrypoint: loads `smb.nes` (automatically or via file upload / drag-and-drop),
- * wires keyboard/numpad joypads, quicksaves, `.fm2`/`.bk2` movie playback, and hardware
+ * wires keyboard/numpad/touch joypads, quicksaves, `.fm2`/`.bk2` movie playback, and hardware
  * parameter controls, and drives the 256x240 canvas + Web Audio loop via `FrameRenderer`.
  */
 import { resolveAreaData } from './areaPointer'
@@ -10,8 +10,19 @@ import {
   DEFAULT_PRNG_SEED_HEX,
   isFormControlTarget,
   mapKeyCodeToJoypad,
+  mapTouchButtonName,
   PAL_FRAME_RATE,
+  resolveActionClusterTouch,
+  resolveDpadTouch,
 } from './browserInput'
+import {
+  A_Button,
+  B_Button,
+  Down_Dir,
+  Left_Dir,
+  Right_Dir,
+  Up_Dir,
+} from './constants/gameConstants'
 import { INTERVAL_TIMER_RELOAD, NTSC_FRAME_RATE } from './constants/gameTimers'
 import { areaMusicTracks, eventMusicTracks } from './constants/musicData'
 import { FrameRenderer } from './frameRenderer'
@@ -53,6 +64,13 @@ const paramWorldSelect = document.getElementById('param-world-select') as HTMLIn
 const paramApplyBoot = document.getElementById('param-apply-boot') as HTMLButtonElement | null
 const paramReplayMovie = document.getElementById('param-replay-movie') as HTMLButtonElement | null
 const paramResetDefaults = document.getElementById('param-reset-defaults') as HTMLButtonElement | null
+const touchControlsEl = document.getElementById('touch-controls')
+const touchDpadEl = document.getElementById('touch-dpad')
+const touchAbEl = document.getElementById('touch-ab')
+const touchBEl = document.getElementById('touch-b')
+const touchAEl = document.getElementById('touch-a')
+
+touchControlsEl?.addEventListener('contextmenu', event => event.preventDefault())
 
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src
 const defaultRomUrl = new URL('smb.nes', scriptSrc || window.location.href).href
@@ -331,6 +349,109 @@ function startGame(activateAudio = false): void {
 
   const pressedKeys = new Map<string, number>()
   const pressedKeys2 = new Map<string, number>()
+  const activeTouchPointers = new Map<number, { zone: 'dpad' | 'ab' | 'meta'; mask: number }>()
+  let touchButtons = 0
+
+  const dpadIndicators: ReadonlyArray<{ el: HTMLElement | null; bit: number }> = [
+    { el: touchDpadEl?.querySelector<HTMLElement>('[data-dpad="up"]') ?? null, bit: Up_Dir },
+    { el: touchDpadEl?.querySelector<HTMLElement>('[data-dpad="down"]') ?? null, bit: Down_Dir },
+    { el: touchDpadEl?.querySelector<HTMLElement>('[data-dpad="left"]') ?? null, bit: Left_Dir },
+    { el: touchDpadEl?.querySelector<HTMLElement>('[data-dpad="right"]') ?? null, bit: Right_Dir },
+  ]
+  const metaButtons = Array.from(
+    touchControlsEl?.querySelectorAll<HTMLButtonElement>('.meta-btn[data-touch-button]') ?? [],
+  )
+
+  function elementCenter(el: Element): { x: number; y: number } {
+    const rect = el.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  }
+
+  function syncTouchState(): void {
+    let nextMask = 0
+    for (const entry of activeTouchPointers.values()) nextMask |= entry.mask
+    touchButtons = nextMask
+    for (const { el, bit } of dpadIndicators) {
+      el?.classList.toggle('active', (nextMask & bit) !== 0)
+    }
+    touchBEl?.classList.toggle('active', (nextMask & B_Button) !== 0)
+    touchAEl?.classList.toggle('active', (nextMask & A_Button) !== 0)
+    for (const btn of metaButtons) {
+      const bit = mapTouchButtonName(btn.dataset.touchButton) ?? 0
+      btn.classList.toggle('active', bit !== 0 && (nextMask & bit) !== 0)
+    }
+  }
+
+  function releaseTouchPointer(pointerId: number): void {
+    if (activeTouchPointers.delete(pointerId)) syncTouchState()
+  }
+
+  function activateAudioFromGesture(isTrusted: boolean): void {
+    if (isTrusted) {
+      void gameAudio.activate().catch(error => console.error('Could not activate game audio', error))
+    }
+  }
+
+  if (touchDpadEl) {
+    const updateDpad = (event: PointerEvent): void => {
+      const center = elementCenter(touchDpadEl)
+      const mask = resolveDpadTouch(event.clientX - center.x, event.clientY - center.y)
+      activeTouchPointers.set(event.pointerId, { zone: 'dpad', mask })
+      syncTouchState()
+    }
+    touchDpadEl.addEventListener('pointerdown', event => {
+      event.preventDefault()
+      activateAudioFromGesture(event.isTrusted)
+      try { touchDpadEl.setPointerCapture(event.pointerId) } catch {}
+      updateDpad(event)
+    })
+    touchDpadEl.addEventListener('pointermove', event => {
+      if (activeTouchPointers.get(event.pointerId)?.zone === 'dpad') updateDpad(event)
+    })
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      touchDpadEl.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))
+    }
+  }
+
+  if (touchAbEl && touchBEl && touchAEl) {
+    const updateAb = (event: PointerEvent): void => {
+      const mask = resolveActionClusterTouch(
+        { x: event.clientX, y: event.clientY },
+        elementCenter(touchBEl),
+        elementCenter(touchAEl),
+      )
+      activeTouchPointers.set(event.pointerId, { zone: 'ab', mask })
+      syncTouchState()
+    }
+    touchAbEl.addEventListener('pointerdown', event => {
+      event.preventDefault()
+      activateAudioFromGesture(event.isTrusted)
+      try { touchAbEl.setPointerCapture(event.pointerId) } catch {}
+      updateAb(event)
+    })
+    touchAbEl.addEventListener('pointermove', event => {
+      if (activeTouchPointers.get(event.pointerId)?.zone === 'ab') updateAb(event)
+    })
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      touchAbEl.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))
+    }
+  }
+
+  for (const btn of metaButtons) {
+    const bit = mapTouchButtonName(btn.dataset.touchButton)
+    if (bit === undefined) continue
+    btn.addEventListener('pointerdown', event => {
+      event.preventDefault()
+      activateAudioFromGesture(event.isTrusted)
+      try { btn.setPointerCapture(event.pointerId) } catch {}
+      activeTouchPointers.set(event.pointerId, { zone: 'meta', mask: bit })
+      syncTouchState()
+    })
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      btn.addEventListener(type, event => releaseTouchPointer((event as PointerEvent).pointerId))
+    }
+  }
+
   window.addEventListener('keydown', event => {
     if (isFormControlTarget(event.target)) return
     const mapped = mapKeyCodeToJoypad(event.code)
@@ -338,7 +459,7 @@ function startGame(activateAudio = false): void {
     event.preventDefault()
     if (!event.repeat) {
       ;(mapped.player === 2 ? pressedKeys2 : pressedKeys).set(event.code, mapped.button)
-      if (event.isTrusted) void gameAudio.activate().catch(error => console.error('Could not activate game audio', error))
+      activateAudioFromGesture(event.isTrusted)
     }
   })
   window.addEventListener('keyup', event => {
@@ -381,40 +502,52 @@ function startGame(activateAudio = false): void {
       }
     }
   })
-  window.addEventListener('blur', () => { pressedKeys.clear(); pressedKeys2.clear() })
+
+  function clearAllInputs(): void {
+    pressedKeys.clear()
+    pressedKeys2.clear()
+    if (activeTouchPointers.size > 0) {
+      activeTouchPointers.clear()
+      syncTouchState()
+    }
+  }
+  window.addEventListener('blur', clearAllInputs)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearAllInputs()
+  })
 
   let previousFrameTime = performance.now()
   let elapsed = 0
 
   function loop(now: number): void {
-  const effectiveFrameMs = 1000 / (playerConfig.frameRate * playerConfig.playbackSpeed)
-  const maxCatchUpFrames = Math.max(5, Math.ceil(5 * playerConfig.playbackSpeed))
-  elapsed += Math.min(now - previousFrameTime, maxCatchUpFrames * effectiveFrameMs)
-  previousFrameTime = now
-  let buttons = 0
-  let buttons2 = 0
-  for (const button of pressedKeys.values()) buttons |= button
-  for (const button of pressedKeys2.values()) buttons2 |= button
-  while (elapsed >= effectiveFrameMs) {
-    if (activeMovie) {
-      const result = activeMovie.player.step(game, gameAudio, {
-        onPower: () => coldBootGame(readBootOptions()),
-        onReset: () => inputHistory.recordReset(),
-      })
-      if (result?.ranNmi) {
-        inputHistory.recordFrame(result.frame.buttons, result.frame.buttons2)
-      }
-      if (activeMovie.player.finished) {
-        const { name, player } = activeMovie
-        activeMovie = undefined
-        showStatus(`Movie finished: ${name} (${player.movie.frames.length} frames)`)
+    const effectiveFrameMs = 1000 / (playerConfig.frameRate * playerConfig.playbackSpeed)
+    const maxCatchUpFrames = Math.max(5, Math.ceil(5 * playerConfig.playbackSpeed))
+    elapsed += Math.min(now - previousFrameTime, maxCatchUpFrames * effectiveFrameMs)
+    previousFrameTime = now
+    let buttons = touchButtons
+    let buttons2 = 0
+    for (const button of pressedKeys.values()) buttons |= button
+    for (const button of pressedKeys2.values()) buttons2 |= button
+    while (elapsed >= effectiveFrameMs) {
+      if (activeMovie) {
+        const result = activeMovie.player.step(game, gameAudio, {
+          onPower: () => coldBootGame(readBootOptions()),
+          onReset: () => inputHistory.recordReset(),
+        })
+        if (result?.ranNmi) {
+          inputHistory.recordFrame(result.frame.buttons, result.frame.buttons2)
+        }
+        if (activeMovie.player.finished) {
+          const { name, player } = activeMovie
+          activeMovie = undefined
+          showStatus(`Movie finished: ${name} (${player.movie.frames.length} frames)`)
+        } else {
+          updatePlaybackStatus()
+        }
       } else {
-        updatePlaybackStatus()
+        game.stepWithAudio(buttons, gameAudio, buttons2)
+        inputHistory.recordFrame(buttons, buttons2)
       }
-    } else {
-      game.stepWithAudio(buttons, gameAudio, buttons2)
-      inputHistory.recordFrame(buttons, buttons2)
-    }
       elapsed -= effectiveFrameMs
     }
     renderer.render(ctx, game, playerConfig.maxSpritesPerScanline)

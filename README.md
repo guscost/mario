@@ -61,6 +61,8 @@ Input bindings and parameter clamping live in [`src/browserInput.ts`](./src/brow
 | **Start (Start / Pause)** | `Enter` | `Numpad0` |
 | **Select (1P / 2P Toggle)** | `C` | `NumpadDecimal` |
 
+On mobile and touch devices, an on-screen NES touch pad (D-pad with slide support, B/A buttons with single-thumb `B+A` seam bridging, and `Select`/`Start`) appears automatically between the game viewport and hardware configuration panel.
+
 ### Session & TAS Shortcuts
 
 | Shortcut | Behavior | Implementation |

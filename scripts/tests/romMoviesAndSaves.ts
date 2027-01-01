@@ -18,7 +18,15 @@ import { MoviePlayer, movieBootFrames, parseMovieFile } from '../../src/movie'
 import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, quicksaveStorageKey, replayQuicksave, saveQuicksaveSlot } from '../../src/quicksave'
 import { BlockBuffer } from '../../src/blockBuffer'
 import { BlockObjects } from '../../src/blockObjects'
-import { clampFloat, clampInt, isFormControlTarget, mapKeyCodeToJoypad } from '../../src/browserInput'
+import {
+  clampFloat,
+  clampInt,
+  isFormControlTarget,
+  mapKeyCodeToJoypad,
+  mapTouchButtonName,
+  resolveActionClusterTouch,
+  resolveDpadTouch,
+} from '../../src/browserInput'
 import { Sfx_GrowVine } from '../../src/constants/bitmasks'
 import { Goomba } from '../../src/constants/enemyIds'
 import { EnemySystem } from '../../src/enemies'
@@ -566,6 +574,26 @@ test('browserInput maps P1 keyboard and P2 numpad keys and clamps numeric parame
   assert.equal(clampFloat('500', 60, 1, 240), 240)
 
   assert.equal(isFormControlTarget(null), false)
+
+  assert.equal(mapTouchButtonName('start'), Start_Button)
+  assert.equal(mapTouchButtonName('select'), Select_Button)
+  assert.equal(mapTouchButtonName('unknown'), undefined)
+
+  // D-pad deadzone, pure cardinals (ignoring slight vertical drift), and deliberate diagonals
+  assert.equal(resolveDpadTouch(3, -4, 10), 0)
+  assert.equal(resolveDpadTouch(42, 10, 10), Right_Dir)
+  assert.equal(resolveDpadTouch(-38, -8, 10), Left_Dir)
+  assert.equal(resolveDpadTouch(6, 40, 10), Down_Dir)
+  assert.equal(resolveDpadTouch(32, 32, 10), Right_Dir | Down_Dir)
+  assert.equal(resolveDpadTouch(-30, -28, 10), Left_Dir | Up_Dir)
+
+  // B/A cluster single button, thumb-roll seam bridge (B+A), and out-of-range drop
+  const bCenter = { x: 100, y: 108 }
+  const aCenter = { x: 172, y: 92 }
+  assert.equal(resolveActionClusterTouch({ x: 96, y: 108 }, bCenter, aCenter), B_Button)
+  assert.equal(resolveActionClusterTouch({ x: 176, y: 92 }, bCenter, aCenter), A_Button)
+  assert.equal(resolveActionClusterTouch({ x: 136, y: 100 }, bCenter, aCenter), B_Button | A_Button)
+  assert.equal(resolveActionClusterTouch({ x: 320, y: 320 }, bCenter, aCenter), 0)
 })
 
 test('paletteKeyFor and FrameRenderer render title, intermission, transition, and playfield states', () => {
