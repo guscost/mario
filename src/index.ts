@@ -105,6 +105,27 @@ function isFullscreenActive(): boolean {
   return getNativeFullscreenElement() !== null || pseudoFullscreen
 }
 
+const FULLSCREEN_EXIT_HIDE_DELAY_MS = 2500
+let fullscreenExitHideTimeout: ReturnType<typeof window.setTimeout> | undefined
+
+function clearFullscreenExitHideTimer(): void {
+  if (fullscreenExitHideTimeout !== undefined) {
+    window.clearTimeout(fullscreenExitHideTimeout)
+    fullscreenExitHideTimeout = undefined
+  }
+}
+
+function showFullscreenExitButton(): void {
+  if (!fullscreenToggleBtn) return
+  clearFullscreenExitHideTimer()
+  fullscreenToggleBtn.classList.remove('is-hidden')
+  if (!isFullscreenActive()) return
+  fullscreenExitHideTimeout = window.setTimeout(() => {
+    fullscreenExitHideTimeout = undefined
+    fullscreenToggleBtn?.classList.add('is-hidden')
+  }, FULLSCREEN_EXIT_HIDE_DELAY_MS)
+}
+
 function syncFullscreenUi(): void {
   const active = isFullscreenActive()
   document.body.classList.toggle('is-fullscreen', active)
@@ -116,6 +137,12 @@ function syncFullscreenUi(): void {
   }
   if (fullscreenEnterIcon) fullscreenEnterIcon.style.display = active ? 'none' : ''
   if (fullscreenExitIcon) fullscreenExitIcon.style.display = active ? '' : 'none'
+  if (active) {
+    showFullscreenExitButton()
+  } else {
+    clearFullscreenExitHideTimer()
+    fullscreenToggleBtn?.classList.remove('is-hidden')
+  }
 }
 
 async function exitFullscreen(): Promise<void> {
@@ -163,8 +190,22 @@ async function toggleFullscreen(): Promise<void> {
 fullscreenToggleBtn?.addEventListener('click', () => {
   void toggleFullscreen()
 })
+fullscreenToggleBtn?.addEventListener('mouseenter', () => {
+  if (isFullscreenActive()) {
+    clearFullscreenExitHideTimer()
+    fullscreenToggleBtn.classList.remove('is-hidden')
+  }
+})
+fullscreenToggleBtn?.addEventListener('mouseleave', () => {
+  if (isFullscreenActive()) showFullscreenExitButton()
+})
 document.addEventListener('fullscreenchange', syncFullscreenUi)
 document.addEventListener('webkitfullscreenchange', syncFullscreenUi)
+for (const activityEvent of ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'focusin'] as const) {
+  window.addEventListener(activityEvent, () => {
+    if (isFullscreenActive()) showFullscreenExitButton()
+  }, { passive: true })
+}
 window.addEventListener('keydown', event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
   if (isFormControlTarget(event.target)) return
