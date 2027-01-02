@@ -697,6 +697,22 @@ test('walking preserves fractional X, skids on reversal, and stops after release
   assert.deepEqual([player.x, player.xSpeed, player.pose], [72, 0, 'standing'])
 })
 
+test('holding Left and Right preserves rightward speed but brakes leftward speed as on the NES', () => {
+  const blocks = flatGround()
+  for (const [initialDirection, afterFour, afterFifty] of [
+    [Right_Dir, [49, 16, 236, 64], [117, 24, 140, 0]],
+    [Left_Dir, [31, 1, 48, 112], [34, 1, 48, 80]],
+  ] as const) {
+    const player = new MarioPlayer(40, 176)
+    for (let i = 0; i < 14; i++) player.step(blocks, initialDirection | B_Button)
+    const movement = () => [player.x, player.xSpeed, player['xMoveForce'], player.xPositionFraction]
+    for (let i = 0; i < 4; i++) player.step(blocks, Left_Dir | Right_Dir)
+    assert.deepEqual(movement(), afterFour)
+    for (let i = 4; i < 50; i++) player.step(blocks, Left_Dir | Right_Dir)
+    assert.deepEqual(movement(), afterFifty)
+  }
+})
+
 test('neutral braking can carry across zero when facing against the drift', () => {
   const blocks = flatGround()
   for (const [facing, moving, speed, force, fraction, crossed, stopped] of [
