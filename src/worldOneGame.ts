@@ -120,6 +120,7 @@ export class WorldOneGame {
   private scoreBeforeAttempt = 0
   private coinsBeforeAttempt = 0
   private intermissionIntervals = 0
+  private intermissionFrameDelay = 0
   private intervalControl = 0
   private frameCounter = 0
   private readonly randomRegister = createRandomRegister()
@@ -440,7 +441,7 @@ export class WorldOneGame {
     this.areaInitializedSinceStep = false
     this.nmiOverranSinceStep = false
     const cues = this.advanceGameplay(buttons, buttons2)
-    if (this.screen === 'playing' && !this._paused && !this.areaInitializedSinceStep) {
+    if (this.screen === 'playing' && !this._paused && !this.areaInitializedSinceStep && this.glitches.nmiLagFrames) {
       this.nmiOverranSinceStep = this.attempt.estimatedNmiOverran
     }
     if (!cues) return
@@ -501,6 +502,7 @@ export class WorldOneGame {
     const timersRunning = this.screen === 'playing' ? this.attempt.player.timersRunOnNextTick
       : !finalLifeScreen || this.attempt.player.tickDeathTimer() === 0
     const intervalEdge = !paused && timersRunning && --this.intervalControl < 0
+    if (!paused && timersRunning && this.intermissionFrameDelay > 0) this.intermissionFrameDelay--
     if (intervalEdge) {
       this.intervalControl = INTERVAL_TIMER_RELOAD
       if (this.intermissionIntervals > 0) this.intermissionIntervals--
@@ -529,7 +531,7 @@ export class WorldOneGame {
     if (this.preparingIntermission) {
       if (--this.intermissionSetupTicks === 0) {
         if (this.screen === 'areaTransition') this.areaPreload = 'pending'
-        else if (this.screen !== 'gameOver') this.intermissionIntervals = INTERMISSION_INTERVALS
+        else if (this.screen !== 'gameOver') this.startIntermissionDelay()
         else this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS
       }
       if (this.areaInitializationSilencePending) {
@@ -584,18 +586,22 @@ export class WorldOneGame {
         return { eventMusic: Silence }
       }
     } else if (this.screen === 'retry' || this.screen === 'areaIntro') {
-      if (this.intermediateScreenTimer === 0 && this.intermissionIntervals === 0) this.stepAreaPreload()
+      if (this.intermediateScreenTimer === 0 && this.intermissionIntervals === 0 && this.intermissionFrameDelay === 0) this.stepAreaPreload()
     } else if (this.screen === 'areaTransition') {
-      if (this.intermissionIntervals === 0) this.stepAreaPreload()
+      if (this.intermissionIntervals === 0 && this.intermissionFrameDelay === 0) this.stepAreaPreload()
     } else if (this.screen === 'timeUp') {
       if (this.timeUpExitPending) {
         this.timeUpExitPending = false
         this.screen = this.lives > 0 ? 'retry' : 'gameOver'
-        this.intermissionIntervals = this.screen === 'retry' ? INTERMISSION_INTERVALS : 0
-        if (this.screen === 'retry') this.intermediateScreenTimer = INTERMEDIATE_SCREEN_TICKS
-        else this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS
-      } else if (this.intermissionIntervals === 0) {
-        this.intermissionIntervals = INTERMISSION_INTERVALS
+        if (this.screen === 'retry') {
+          this.startIntermissionDelay(true)
+        } else {
+          this.intermissionIntervals = 0
+          this.intermissionFrameDelay = 0
+          this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS
+        }
+      } else if (this.intermissionIntervals === 0 && this.intermissionFrameDelay === 0) {
+        this.startIntermissionDelay()
         this.timeUpExitPending = true
       }
     } else if (this.attempt.castleFlagTask === 'areaReady') {
@@ -675,6 +681,7 @@ export class WorldOneGame {
       if (!this.preparingIntermission) {
         this.intermissionSetupTicks = this.screen === 'timeUp' ? TIME_UP_SETUP_TICKS : INTERMEDIATE_SETUP_TICKS
         this.intermissionIntervals = 0
+        this.intermissionFrameDelay = 0
       }
       return { eventMusic: Silence }
     } else {
@@ -791,6 +798,7 @@ export class WorldOneGame {
     this.areaPreload = undefined
     this.postPreloadScreenTicks = 0
     this.intermissionIntervals = 0
+    this.intermissionFrameDelay = 0
     this.intermissionSetupTicks = 0
     this.uploadedIntermissionCard = undefined
     this.outgoingPlayfieldDisplay = undefined
@@ -850,6 +858,7 @@ export class WorldOneGame {
       this.intermediateScreenTimer = INTERMEDIATE_SCREEN_TICKS
       this.intermissionSetupTicks = INTERMEDIATE_SETUP_TICKS
       this.intermissionIntervals = 0
+      this.intermissionFrameDelay = 0
       this.areaInitializationSilencePending = true
       return
     }
@@ -954,7 +963,20 @@ export class WorldOneGame {
     this.screen = displayLivesCard ? 'areaIntro' : 'areaTransition'
     this.intermissionSetupTicks = INTERMEDIATE_SETUP_TICKS
     this.intermissionIntervals = 0
+    this.intermissionFrameDelay = 0
     return true
+  }
+
+  private startIntermissionDelay(withIntermediateScreen = false): void {
+    if (this.glitches.frameRule21) {
+      this.intermissionIntervals = INTERMISSION_INTERVALS
+      this.intermissionFrameDelay = 0
+      if (withIntermediateScreen) this.intermediateScreenTimer = INTERMEDIATE_SCREEN_TICKS
+    } else {
+      this.intermissionIntervals = 0
+      this.intermediateScreenTimer = 0
+      this.intermissionFrameDelay = INTERMISSION_INTERVALS * (INTERVAL_TIMER_RELOAD + 1)
+    }
   }
 
   private requestArea(areaNumber: number, levelNumber: number, worldNumber = this.worldNumber): AreaHandoff {

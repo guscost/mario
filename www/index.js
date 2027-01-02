@@ -8030,6 +8030,7 @@ void main() {
       this.onSpecialSlotErased = opts.onSpecialSlotErased;
       this.castleActors = opts.castleActors;
       this.takeSlotFivePickupScore = opts.takeSlotFivePickupScore;
+      this.glitches = opts.glitches ?? DEFAULT_GLITCH_TOGGLES;
       this.randomBits = this.sharedRandomRegister ?? createRandomRegister();
       this.stream = new EnemyDataStream(data);
       this.largePlatformBoxControl = this.areaType === AreaType.Castle || this.secondaryHardMode ? 5 : 6;
@@ -8496,7 +8497,7 @@ void main() {
     }
     checkBillContact(bill, player, phase) {
       const box = bill.collisionBox;
-      if (box && !player.isFrozen && (phase & 1) === 0) {
+      if (box && !player.isFrozen && (!this.glitches.alternatingFrameCollisions || (phase & 1) === 0)) {
         if (!player.overlapsBox(box)) {
           bill.playerContact = false;
         } else if (player.isStarInvincible || !bill.playerContact) {
@@ -8799,7 +8800,8 @@ void main() {
       const outsideOrdinaryBounds = (x, leftMargin = 72) => x < screenLeftX - leftMargin || x >= screenRightX + 72;
       this.frame++;
       const phase = nmiFrame ?? this.frame;
-      const evenContactFrame = (phase & 1) === 0;
+      const rawEvenFrame = (phase & 1) === 0;
+      const evenContactFrame = !this.glitches.alternatingFrameCollisions || rawEvenFrame;
       const canLoadEnemies = (areaTasksRemaining & 7) !== 7;
       if (timersRunning && this.frenzyTimer > 0) this.frenzyTimer--;
       if (slotLimit > ORDINARY_ENEMY_SLOTS && timersRunning && !slotFiveTimerTicked) this.tickSlotFiveBowserFrameTimer();
@@ -8870,7 +8872,7 @@ void main() {
           prePlantVisible,
           this.slots[slot],
           screenLeftX,
-          evenContactFrame,
+          rawEvenFrame,
           counts
         );
         finishSlot(slot);
@@ -8885,7 +8887,7 @@ void main() {
           this.slots,
           slot,
           screenLeftX,
-          evenContactFrame,
+          rawEvenFrame,
           canLoadEnemies,
           this.largePlatformBoxControl,
           counts
@@ -10848,7 +10850,7 @@ void main() {
       }
     }
     checkEnemyContacts(slot, enemy, box, playerX, phase) {
-      if ((phase & 1) === 0 || this.areaType === AreaType.Water) return;
+      if (this.glitches.alternatingFrameCollisions && (phase & 1) === 0 || this.areaType === AreaType.Water) return;
       const mask = 128 >> slot;
       for (let otherSlot = slot - 1; otherSlot >= 0; otherSlot--) {
         const other = this.slots[otherSlot];
@@ -12271,6 +12273,8 @@ void main() {
       this.axeContactFrame = false;
       this.axeSpriteUploadEmpty = false;
       this.worldEndTimer = 0;
+      this.areaEndDelayFrames = 0;
+      this.worldEndDelayFrames = 0;
       this.castleScore = 0;
       this.fireworksRemaining = 0;
       this.powerUpScore = 0;
@@ -12436,7 +12440,8 @@ void main() {
           this.flagpoleOwnsSlot = false;
           return koopa;
         },
-        estimateParams
+        estimateParams,
+        glitches: this.glitches
       });
       this.tasks = new AreaParserTaskHandler(this.parser, startPage);
       this.columnStream = new AreaColumnStream(this.tasks, this.world);
@@ -12565,9 +12570,10 @@ void main() {
           }
         },
         takeSlotFivePickupScore: () => this.blockObjects.powerUp.takePendingScore(),
-        estimateParams
+        estimateParams,
+        glitches: this.glitches
       });
-      this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates, estimateParams);
+      this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates, estimateParams, this.glitches);
       if (!deferPreload) {
         this.columnStream.preload();
         this.upload();
@@ -12694,7 +12700,7 @@ void main() {
       return this.blockObjects.hasPendingRemoval || this.vramBuffer1.offset !== 0;
     }
     isWorldEnding(buttons) {
-      return this.castleEndTask === "endWorld" && this.worldEndTimer === 0 && (this.worldNumber < World8 || (buttons & B_Button) !== 0);
+      return this.castleEndTask === "endWorld" && this.worldEndTimer === 0 && this.worldEndDelayFrames === 0 && (this.worldNumber < World8 || (buttons & B_Button) !== 0);
     }
     get castleFlagSprite() {
       const x = this.enemies.castleFlagWorldX;
@@ -12779,7 +12785,8 @@ void main() {
       const useBuffer2 = this.blockObjects.hasPendingRemoval || this.columnStream.upload();
       if (useBuffer2) {
         this.blockObjects.upload(2);
-      } else {
+      }
+      if (!useBuffer2 || !this.glitches.vramBufferContention) {
         this.enemies.uploadPlatformRopes(this.world);
         this.blockObjects.upload(1);
         if (this.vramBuffer1.hasScoreWrite) this.uploadedScore = this.score;
@@ -12880,9 +12887,11 @@ void main() {
         if (powerUp.intervalTimer > 0) powerUp.intervalTimer--;
         this.player.tickIntervalTimers();
       }
+      if (timersRunning && this.areaEndDelayFrames > 0) this.areaEndDelayFrames--;
       if (previousUpload === "injury" && !this.player.isInjuryBlinking) this.entranceSpriteUploadPending = void 0;
       if (this.castleEndTask !== void 0) {
         if (intervalTick && this.worldEndTimer > 0) this.worldEndTimer--;
+        if (timersRunning && this.worldEndDelayFrames > 0) this.worldEndDelayFrames--;
         return this.stepCastleEnd(buttons, phase);
       }
       if (timersRunning && this.timerTicks > 0) this.timerTicks--;
@@ -13125,7 +13134,7 @@ void main() {
       if (this.area.areaType === AreaType.Water) this.processWhirlpools(phase);
       if (flagpole && this.flagpoleOwnsSlot && this.player.state === PlayerState.Climbing) {
         const previousScore = flagpole.score;
-        powerUp.yPositionFraction = flagpole.step(this.player.y, powerUp.yPositionFraction);
+        powerUp.yPositionFraction = flagpole.step(this.player.y, powerUp.yPositionFraction, this.glitches.flagpoleGlitch);
         if (flagpole.score !== previousScore) this.vramBuffer1.addScoreAndCoinWrite();
       }
       this.nextFlagpoleSprite = this.flagpoleOwnsSlot ? flagpole?.sprite(this.scrollX, this.enemySpriteOffsets[5]) : void 0;
@@ -13269,7 +13278,12 @@ void main() {
         if (finalWorld && beat === 3) eventMusic = VictoryMusic;
       }
       if (!finalWorld && beat === 4 || ++this.victoryMessageTicks === 7 * VICTORY_MESSAGE_BEAT) {
-        this.worldEndTimer = 6;
+        if (this.glitches.frameRule21) {
+          this.worldEndTimer = 6;
+        } else {
+          this.worldEndTimer = 0;
+          this.worldEndDelayFrames = 6 * (INTERVAL_TIMER_RELOAD + 1);
+        }
         this.castleEndTask = "endWorld";
       }
       return eventMusic;
@@ -13319,12 +13333,18 @@ void main() {
           requestFirework = true;
         } else {
           this.castleFlagTask = "areaEndDelay";
-          if (slot === 5) this.blockObjects.powerUp.intervalTimer = 6;
-          else flag.intervalTimer = 6;
+          if (this.glitches.frameRule21) {
+            if (slot === 5) this.blockObjects.powerUp.intervalTimer = 6;
+            else flag.intervalTimer = 6;
+          } else {
+            if (slot === 5) this.blockObjects.powerUp.intervalTimer = 0;
+            else flag.intervalTimer = 0;
+            this.areaEndDelayFrames = 6 * (INTERVAL_TIMER_RELOAD + 1);
+          }
         }
       } else if (this.castleFlagTask === "areaEndDelay") {
         const interval = slot === 5 ? this.blockObjects.powerUp.intervalTimer : flag.intervalTimer;
-        if (interval === 0) this.castleExitCheckSlot ??= slot;
+        if (interval === 0 && this.areaEndDelayFrames === 0) this.castleExitCheckSlot ??= slot;
       } else return false;
       if (flag.x !== void 0) {
         this.stagedCastleFlagDraws.set(slot, { x: flag.x - this.scrollX, y: flag.y ?? 144, oamOffset: this.enemySpriteOffsets[slot] });
@@ -13526,6 +13546,7 @@ void main() {
       this.scoreBeforeAttempt = 0;
       this.coinsBeforeAttempt = 0;
       this.intermissionIntervals = 0;
+      this.intermissionFrameDelay = 0;
       this.intervalControl = 0;
       this.frameCounter = 0;
       this.randomRegister = createRandomRegister();
@@ -13785,7 +13806,7 @@ void main() {
       this.areaInitializedSinceStep = false;
       this.nmiOverranSinceStep = false;
       const cues = this.advanceGameplay(buttons, buttons2);
-      if (this.screen === "playing" && !this._paused && !this.areaInitializedSinceStep) {
+      if (this.screen === "playing" && !this._paused && !this.areaInitializedSinceStep && this.glitches.nmiLagFrames) {
         this.nmiOverranSinceStep = this.attempt.estimatedNmiOverran;
       }
       if (!cues) return;
@@ -13832,6 +13853,7 @@ void main() {
       const finalLifeScreen = this.lives === 0 && (this.screen === "timeUp" || this.screen === "gameOver");
       const timersRunning = this.screen === "playing" ? this.attempt.player.timersRunOnNextTick : !finalLifeScreen || this.attempt.player.tickDeathTimer() === 0;
       const intervalEdge = !paused && timersRunning && --this.intervalControl < 0;
+      if (!paused && timersRunning && this.intermissionFrameDelay > 0) this.intermissionFrameDelay--;
       if (intervalEdge) {
         this.intervalControl = INTERVAL_TIMER_RELOAD;
         if (this.intermissionIntervals > 0) this.intermissionIntervals--;
@@ -13857,7 +13879,7 @@ void main() {
       if (this.preparingIntermission) {
         if (--this.intermissionSetupTicks === 0) {
           if (this.screen === "areaTransition") this.areaPreload = "pending";
-          else if (this.screen !== "gameOver") this.intermissionIntervals = INTERMISSION_INTERVALS;
+          else if (this.screen !== "gameOver") this.startIntermissionDelay();
           else this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS;
         }
         if (this.areaInitializationSilencePending) {
@@ -13911,18 +13933,22 @@ void main() {
           return { eventMusic: Silence };
         }
       } else if (this.screen === "retry" || this.screen === "areaIntro") {
-        if (this.intermediateScreenTimer === 0 && this.intermissionIntervals === 0) this.stepAreaPreload();
+        if (this.intermediateScreenTimer === 0 && this.intermissionIntervals === 0 && this.intermissionFrameDelay === 0) this.stepAreaPreload();
       } else if (this.screen === "areaTransition") {
-        if (this.intermissionIntervals === 0) this.stepAreaPreload();
+        if (this.intermissionIntervals === 0 && this.intermissionFrameDelay === 0) this.stepAreaPreload();
       } else if (this.screen === "timeUp") {
         if (this.timeUpExitPending) {
           this.timeUpExitPending = false;
           this.screen = this.lives > 0 ? "retry" : "gameOver";
-          this.intermissionIntervals = this.screen === "retry" ? INTERMISSION_INTERVALS : 0;
-          if (this.screen === "retry") this.intermediateScreenTimer = INTERMEDIATE_SCREEN_TICKS;
-          else this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS;
-        } else if (this.intermissionIntervals === 0) {
-          this.intermissionIntervals = INTERMISSION_INTERVALS;
+          if (this.screen === "retry") {
+            this.startIntermissionDelay(true);
+          } else {
+            this.intermissionIntervals = 0;
+            this.intermissionFrameDelay = 0;
+            this.gameOverScreenTimer = GAME_OVER_SCREEN_TICKS;
+          }
+        } else if (this.intermissionIntervals === 0 && this.intermissionFrameDelay === 0) {
+          this.startIntermissionDelay();
           this.timeUpExitPending = true;
         }
       } else if (this.attempt.castleFlagTask === "areaReady") {
@@ -13998,6 +14024,7 @@ void main() {
         if (!this.preparingIntermission) {
           this.intermissionSetupTicks = this.screen === "timeUp" ? TIME_UP_SETUP_TICKS : INTERMEDIATE_SETUP_TICKS;
           this.intermissionIntervals = 0;
+          this.intermissionFrameDelay = 0;
         }
         return { eventMusic: Silence };
       } else {
@@ -14106,6 +14133,7 @@ void main() {
       this.areaPreload = void 0;
       this.postPreloadScreenTicks = 0;
       this.intermissionIntervals = 0;
+      this.intermissionFrameDelay = 0;
       this.intermissionSetupTicks = 0;
       this.uploadedIntermissionCard = void 0;
       this.outgoingPlayfieldDisplay = void 0;
@@ -14173,6 +14201,7 @@ void main() {
         this.intermediateScreenTimer = INTERMEDIATE_SCREEN_TICKS;
         this.intermissionSetupTicks = INTERMEDIATE_SETUP_TICKS;
         this.intermissionIntervals = 0;
+        this.intermissionFrameDelay = 0;
         this.areaInitializationSilencePending = true;
         return;
       }
@@ -14275,7 +14304,19 @@ void main() {
       this.screen = displayLivesCard ? "areaIntro" : "areaTransition";
       this.intermissionSetupTicks = INTERMEDIATE_SETUP_TICKS;
       this.intermissionIntervals = 0;
+      this.intermissionFrameDelay = 0;
       return true;
+    }
+    startIntermissionDelay(withIntermediateScreen = false) {
+      if (this.glitches.frameRule21) {
+        this.intermissionIntervals = INTERMISSION_INTERVALS;
+        this.intermissionFrameDelay = 0;
+        if (withIntermediateScreen) this.intermediateScreenTimer = INTERMEDIATE_SCREEN_TICKS;
+      } else {
+        this.intermissionIntervals = 0;
+        this.intermediateScreenTimer = 0;
+        this.intermissionFrameDelay = INTERMISSION_INTERVALS * (INTERVAL_TIMER_RELOAD + 1);
+      }
     }
     requestArea(areaNumber, levelNumber, worldNumber = this.worldNumber) {
       return this.pendingArea ??= { worldNumber, levelNumber, areaNumber, areaPointer: findAreaPointer(worldNumber, areaNumber) };
@@ -14695,12 +14736,24 @@ void main() {
   var paramGlitchMoonwalking = document.getElementById("param-glitch-moonwalking");
   var paramGlitchMinusWorld = document.getElementById("param-glitch-minus-world");
   var paramGlitchSmallFireMario = document.getElementById("param-glitch-small-fire-mario");
+  var paramGlitchWallJumps = document.getElementById("param-glitch-wall-jumps");
+  var paramGlitchFlagpoleGlitch = document.getElementById("param-glitch-flagpole-glitch");
+  var paramGlitchAlternatingFrameCollisions = document.getElementById("param-glitch-alternating-frame-collisions");
+  var paramGlitchFrameRule21 = document.getElementById("param-glitch-frame-rule-21");
+  var paramGlitchVramBufferContention = document.getElementById("param-glitch-vram-buffer-contention");
+  var paramGlitchNmiLagFrames = document.getElementById("param-glitch-nmi-lag-frames");
   var glitchToggleInputs = [
     paramGlitchCollisionProbeSpillover,
     paramGlitchVineTeleport,
     paramGlitchMoonwalking,
     paramGlitchMinusWorld,
-    paramGlitchSmallFireMario
+    paramGlitchSmallFireMario,
+    paramGlitchWallJumps,
+    paramGlitchFlagpoleGlitch,
+    paramGlitchAlternatingFrameCollisions,
+    paramGlitchFrameRule21,
+    paramGlitchVramBufferContention,
+    paramGlitchNmiLagFrames
   ];
   var paramApplyBoot = document.getElementById("param-apply-boot");
   var paramReplayMovie = document.getElementById("param-replay-movie");
@@ -14965,7 +15018,13 @@ void main() {
         vineTeleport: paramGlitchVineTeleport?.checked ?? true,
         moonwalking: paramGlitchMoonwalking?.checked ?? true,
         minusWorld: paramGlitchMinusWorld?.checked ?? true,
-        smallFireMario: paramGlitchSmallFireMario?.checked ?? true
+        smallFireMario: paramGlitchSmallFireMario?.checked ?? true,
+        wallJumps: paramGlitchWallJumps?.checked ?? true,
+        flagpoleGlitch: paramGlitchFlagpoleGlitch?.checked ?? true,
+        alternatingFrameCollisions: paramGlitchAlternatingFrameCollisions?.checked ?? true,
+        frameRule21: paramGlitchFrameRule21?.checked ?? true,
+        vramBufferContention: paramGlitchVramBufferContention?.checked ?? true,
+        nmiLagFrames: paramGlitchNmiLagFrames?.checked ?? true
       });
     }
     const titleArea = resolveAreaData(0, 0);

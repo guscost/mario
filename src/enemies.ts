@@ -22,6 +22,7 @@ import {
   Spiny, Stop_Frenzy, VerticalMovingPlatform, WarpZoneObject,
 } from './constants/enemyIds'
 import { Left_Dir, Right_Dir, World1, World2, World6, World8 } from './constants/gameConstants'
+import { DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import { BlooberEnemy, CheepCheepEnemy, FlyingCheepCheepEnemy, SwimmingCheepCheepEnemy } from './enemyActors/aquatic'
 import {
   BowserEnemy, BowserFlameEnemy, FirebarEnemy, OccupiedBowserRear,
@@ -138,6 +139,7 @@ export interface EnemySystemOptions {
   castleActors?: CastleActorCallbacks
   takeSlotFivePickupScore?: () => FloatingScore | undefined
   estimateParams?: NmiEstimateParams
+  glitches?: Readonly<Pick<GlitchToggles, 'alternatingFrameCollisions'>>
 }
 
 
@@ -163,6 +165,7 @@ export class EnemySystem {
   private readonly dispatchOrdinaryPowerUp?: EnemySystemOptions['dispatchOrdinaryPowerUp']
   private readonly releasePowerUpKoopa?: () => ActiveSlotKoopa | undefined
   private readonly onSpecialSlotErased?: EnemySystemOptions['onSpecialSlotErased']
+  private readonly glitches: Readonly<Pick<GlitchToggles, 'alternatingFrameCollisions'>>
   private readonly castleActors?: CastleActorCallbacks
   private readonly takeSlotFivePickupScore?: () => FloatingScore | undefined
 
@@ -329,6 +332,7 @@ export class EnemySystem {
     this.onSpecialSlotErased = opts.onSpecialSlotErased
     this.castleActors = opts.castleActors
     this.takeSlotFivePickupScore = opts.takeSlotFivePickupScore
+    this.glitches = opts.glitches ?? DEFAULT_GLITCH_TOGGLES
 
     this.randomBits = this.sharedRandomRegister ?? createRandomRegister()
     this.stream = new EnemyDataStream(data)
@@ -884,7 +888,7 @@ export class EnemySystem {
 
   private checkBillContact(bill: BulletBillEnemy, player: MarioPlayer, phase: number): void {
     const box = bill.collisionBox
-    if (box && !player.isFrozen && (phase & 1) === 0) {
+    if (box && !player.isFrozen && (!this.glitches.alternatingFrameCollisions || (phase & 1) === 0)) {
       if (!player.overlapsBox(box)) {
         bill.playerContact = false
       } else if (player.isStarInvincible || !bill.playerContact) {
@@ -1247,7 +1251,8 @@ export class EnemySystem {
     const outsideOrdinaryBounds = (x: number, leftMargin = 0x48) => x < screenLeftX - leftMargin || x >= screenRightX + 0x48
     this.frame++
     const phase = nmiFrame ?? this.frame
-    const evenContactFrame = (phase & 1) === 0
+    const rawEvenFrame = (phase & 1) === 0
+    const evenContactFrame = !this.glitches.alternatingFrameCollisions || rawEvenFrame
     const canLoadEnemies = (areaTasksRemaining & 7) !== 7
     if (timersRunning && this.frenzyTimer > 0) this.frenzyTimer--
     if (slotLimit > ORDINARY_ENEMY_SLOTS && timersRunning && !slotFiveTimerTicked) this.tickSlotFiveBowserFrameTimer()
@@ -1315,7 +1320,7 @@ export class EnemySystem {
     const accountSlotCounts = (slot: number) => {
       accountPostStepSlotCounts(
         slot, preSlotEnemy, preSlotClass, prePlantVisible, this.slots[slot],
-        screenLeftX, evenContactFrame, counts,
+        screenLeftX, rawEvenFrame, counts,
       )
       finishSlot(slot)
     }
@@ -1326,7 +1331,7 @@ export class EnemySystem {
         prePlantVisible = preSlotEnemy.ySpeed < 0 || nextTimer === 0
       } else prePlantVisible = false
       preSlotClass = estimateEnemySlotCounts(
-        this.slots, slot, screenLeftX, evenContactFrame, canLoadEnemies, this.largePlatformBoxControl, counts,
+        this.slots, slot, screenLeftX, rawEvenFrame, canLoadEnemies, this.largePlatformBoxControl, counts,
       )
       const ownOffset = spriteOffsets?.[slot]
       const special = slot === ORDINARY_ENEMY_SLOTS
@@ -3377,7 +3382,7 @@ export class EnemySystem {
   private checkEnemyContacts(
     slot: number, enemy: EnemyPairTarget, box: CollisionBox, playerX: number | undefined, phase: number,
   ): NormalEnemy | undefined {
-    if ((phase & 1) === 0 || this.areaType === AreaType.Water) return
+    if ((this.glitches.alternatingFrameCollisions && (phase & 1) === 0) || this.areaType === AreaType.Water) return
     // Lower slots have already moved; their boxes still describe this tick's pre-move positions.
     const mask = 0x80 >> slot
     for (let otherSlot = slot - 1; otherSlot >= 0; otherSlot--) {

@@ -41,8 +41,11 @@ import { Sfx_GrowVine, Sfx_PipeDown_Injury } from '../../src/constants/bitmasks'
 import { Goomba } from '../../src/constants/enemyIds'
 import { EnemySystem } from '../../src/enemies'
 import { FrameRenderer, paletteKeyFor, resolvePlayfieldPalettes } from '../../src/frameRenderer'
+import { Flagpole } from '../../src/flagpole'
+import { FireballSystem } from '../../src/fireballs'
 import { DASH_TILE, SPACE_TILE } from '../../src/gameText'
 import { createGlitchToggles } from '../../src/glitches'
+import { MiscObjects } from '../../src/miscObjects'
 import { Nametable } from '../../src/nametableModel'
 import { NES_PALETTE_RGBA32 } from '../../src/paletteModel'
 import { MarioPlayer, PlayerState, SMALL_PLAYER_SPRITE_Y_OFFSET } from '../../src/player'
@@ -953,6 +956,12 @@ test('glitch toggles default on and gate each glitch path when disabled', async 
     moonwalking: true,
     minusWorld: true,
     smallFireMario: true,
+    wallJumps: true,
+    flagpoleGlitch: true,
+    alternatingFrameCollisions: true,
+    frameRule21: true,
+    vramBufferContention: true,
+    nmiLagFrames: true,
   })
 
   // 1. Collision probe spillover: disabling blocks cross-bank and adjacent-RAM reads/clears while keeping normal probes.
@@ -1040,4 +1049,99 @@ test('glitch toggles default on and gate each glitch path when disabled', async 
   desynced.growFromMushroom()
   for (let i = 0; i < 60; i++) desynced.step(new BlockBuffer())
   assert.deepEqual([desynced.form, desynced.isBig], ['big', true])
+
+  // 6. Wall jumps: disabling blocks landing on interior seams of vertical walls while keeping normal floor landings.
+  const wallBlocks = new BlockBuffer()
+  for (let col = 0; col < 16; col++) wallBlocks.setMetatile(col, 11, 0x54)
+  for (let row = 7; row <= 10; row++) wallBlocks.setMetatile(5, row, 0x54)
+  for (const [allowWallJumps, expectedState] of [[true, PlayerState.Grounded], [false, PlayerState.Falling]] as const) {
+    const wallPlayer = new MarioPlayer(68, 144, 'small', false, undefined, false, createGlitchToggles({ wallJumps: allowWallJumps }))
+    wallPlayer.state = PlayerState.Falling
+    wallPlayer.xSpeed = 0x10
+    wallPlayer.ySpeed = 1
+    wallPlayer.step(wallBlocks, Right_Dir)
+    assert.equal(wallPlayer.state, expectedState, `wallJumps=${allowWallJumps}`)
+  }
+  const floorPlayer = new MarioPlayer(60, 176, 'small', false, undefined, false, createGlitchToggles({ wallJumps: false }))
+  floorPlayer.state = PlayerState.Falling
+  floorPlayer.ySpeed = 1
+  floorPlayer.step(wallBlocks)
+  assert.equal(floorPlayer.state, PlayerState.Grounded)
+
+  // 7. Flagpole glitch: disabling requires flag descent instead of finishing immediately at playerY >= 0xa2.
+  const glitchPole = new Flagpole(3168)
+  glitchPole.grab(0xa2)
+  glitchPole.step(0xa2, 0, true)
+  assert.equal(glitchPole.phase, 'finished')
+  const strictPole = new Flagpole(3168)
+  strictPole.grab(0xa2)
+  strictPole.step(0xa2, 0, false)
+  assert.equal(strictPole.phase, 'sliding')
+  strictPole.flagY = 0xaa
+  strictPole.step(0xa2, 0, false)
+  assert.equal(strictPole.phase, 'finished')
+
+  // 8. Alternating-frame hitboxes: disabling runs fireball, enemy, and hammer contact checks on every frame.
+  for (const [alternating, hitsOnOdd] of [[true, false], [false, true]] as const) {
+    let fireballHits = 0
+    const shots = new FireballSystem(new BlockBuffer(), {
+      hitByFireball: () => { fireballHits++; return true },
+    }, undefined, undefined, createGlitchToggles({ alternatingFrameCollisions: alternating }))
+    const firePlayer = new MarioPlayer(40, 100, 'fire')
+    shots.step(1, 0, B_Button, firePlayer)
+    assert.equal(fireballHits, hitsOnOdd ? 1 : 0, `fireball alternating=${alternating}`)
+
+    const misc = new MiscObjects(undefined, undefined, createGlitchToggles({ alternatingFrameCollisions: alternating }))
+    const hammerPlayer = new MarioPlayer(100, 100)
+    misc.spawnHammer({ x: 100, y: 110, movingDirection: Right_Dir }, 1, () => false)
+    for (let f = 1; f <= 16; f++) misc.step(f, 0)
+    const hammer = misc.hammers[0]
+    assert.ok(hammer)
+    hammerPlayer.x = hammer.x
+    hammerPlayer.y = hammer.y - 20
+    misc.step(18, 0, 0, hammerPlayer)
+    assert.equal(hammerPlayer.isDying, hitsOnOdd, `hammer alternating=${alternating}`)
+  }
+
+  // 9. 21-frame rule: disabling removes global IntervalTimerControl bus quantization on intermissions.
+  const measureTitleToPlay = (frameRule21: boolean, intervalControl: number): number => {
+    const g = new WorldOneGame(resolveAreaData(0, 0), undefined, { frameRule21 })
+    g.preparePowerOnTitle({ intervalControl, titleSetupTicks: 0 })
+    g.step(Start_Button)
+    let frames = 1
+    while (g.screen !== 'playing' && frames < 400) {
+      g.step(0)
+      frames++
+    }
+    assert.equal(g.screen, 'playing')
+    return frames
+  }
+  assert.notEqual(measureTitleToPlay(true, 0), measureTitleToPlay(true, 15))
+  assert.equal(measureTitleToPlay(false, 0), measureTitleToPlay(false, 15))
+
+  // 10. VRAM buffer contention: disabling flushes Buffer 1 in the same VBlank as Buffer 2.
+  for (const [contention, updatedImmediately] of [[true, false], [false, true]] as const) {
+    const g = new WorldOneGame(resolveAreaData(0, 0), undefined, { vramBufferContention: contention })
+    const { attempt } = g
+    attempt['vramBuffer1'].addPlayerPaletteWrite(true)
+    attempt.blockObjects['pendingRemoval'] = { column: 2, row: 5, metatile: 0 }
+    attempt.upload()
+    assert.equal(attempt.player.usesFieryPalette, updatedImmediately, `vramBufferContention=${contention}`)
+  }
+
+  // 11. NMI lag frames: disabling suppresses gameplay NMI overrun lag flags.
+  const fourTwoFile = '4-2 playaround.fm2'
+  const fourTwoMovie = await parseMovieFile(fs.readFileSync(path.resolve(__dirname, '../../movies', fourTwoFile)), fourTwoFile)
+  const lagGame = new WorldOneGame(resolveAreaData(0, 0))
+  lagGame.preparePowerOnTitle()
+  const lagPlayer = new MoviePlayer(fourTwoMovie)
+  const lagAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (lagPlayer.frameIndex < 9908) lagPlayer.step(lagGame, lagAudio)
+  lagGame.setGlitches({ nmiLagFrames: false })
+  let sawLag = false
+  while (lagPlayer.frameIndex < 9915) {
+    lagPlayer.step(lagGame, lagAudio)
+    if (lagGame.nmiOverranOnLastStep) sawLag = true
+  }
+  assert.equal(sawLag, false)
 })

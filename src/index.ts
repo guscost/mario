@@ -71,12 +71,24 @@ const paramGlitchVineTeleport = document.getElementById('param-glitch-vine-telep
 const paramGlitchMoonwalking = document.getElementById('param-glitch-moonwalking') as HTMLInputElement | null
 const paramGlitchMinusWorld = document.getElementById('param-glitch-minus-world') as HTMLInputElement | null
 const paramGlitchSmallFireMario = document.getElementById('param-glitch-small-fire-mario') as HTMLInputElement | null
+const paramGlitchWallJumps = document.getElementById('param-glitch-wall-jumps') as HTMLInputElement | null
+const paramGlitchFlagpoleGlitch = document.getElementById('param-glitch-flagpole-glitch') as HTMLInputElement | null
+const paramGlitchAlternatingFrameCollisions = document.getElementById('param-glitch-alternating-frame-collisions') as HTMLInputElement | null
+const paramGlitchFrameRule21 = document.getElementById('param-glitch-frame-rule-21') as HTMLInputElement | null
+const paramGlitchVramBufferContention = document.getElementById('param-glitch-vram-buffer-contention') as HTMLInputElement | null
+const paramGlitchNmiLagFrames = document.getElementById('param-glitch-nmi-lag-frames') as HTMLInputElement | null
 const glitchToggleInputs = [
   paramGlitchCollisionProbeSpillover,
   paramGlitchVineTeleport,
   paramGlitchMoonwalking,
   paramGlitchMinusWorld,
   paramGlitchSmallFireMario,
+  paramGlitchWallJumps,
+  paramGlitchFlagpoleGlitch,
+  paramGlitchAlternatingFrameCollisions,
+  paramGlitchFrameRule21,
+  paramGlitchVramBufferContention,
+  paramGlitchNmiLagFrames,
 ]
 const paramApplyBoot = document.getElementById('param-apply-boot') as HTMLButtonElement | null
 const paramReplayMovie = document.getElementById('param-replay-movie') as HTMLButtonElement | null
@@ -376,6 +388,12 @@ function startGame(activateAudio = false): void {
       moonwalking: paramGlitchMoonwalking?.checked ?? true,
       minusWorld: paramGlitchMinusWorld?.checked ?? true,
       smallFireMario: paramGlitchSmallFireMario?.checked ?? true,
+      wallJumps: paramGlitchWallJumps?.checked ?? true,
+      flagpoleGlitch: paramGlitchFlagpoleGlitch?.checked ?? true,
+      alternatingFrameCollisions: paramGlitchAlternatingFrameCollisions?.checked ?? true,
+      frameRule21: paramGlitchFrameRule21?.checked ?? true,
+      vramBufferContention: paramGlitchVramBufferContention?.checked ?? true,
+      nmiLagFrames: paramGlitchNmiLagFrames?.checked ?? true,
     })
   }
 

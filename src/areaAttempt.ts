@@ -201,6 +201,8 @@ export class AreaAttempt {
   axeContactFrame = false
   axeSpriteUploadEmpty = false
   worldEndTimer = 0
+  private areaEndDelayFrames = 0
+  private worldEndDelayFrames = 0
   castleScore = 0
   fireworksRemaining = 0
   pipeIntroPhase?: PipeIntroPhase
@@ -422,6 +424,7 @@ export class AreaAttempt {
         return koopa
       },
       estimateParams,
+      glitches: this.glitches,
     })
     this.tasks = new AreaParserTaskHandler(this.parser, startPage)
     this.columnStream = new AreaColumnStream(this.tasks, this.world)
@@ -547,8 +550,9 @@ export class AreaAttempt {
       },
       takeSlotFivePickupScore: () => this.blockObjects.powerUp.takePendingScore(),
       estimateParams,
+      glitches: this.glitches,
     })
-    this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates, estimateParams)
+    this.fireballs = new FireballSystem(this.parser.blockBuffer, this.enemies, fireballSlotStates, estimateParams, this.glitches)
     if (!deferPreload) {
       this.columnStream.preload()
       this.upload()
@@ -704,7 +708,7 @@ export class AreaAttempt {
   }
 
   isWorldEnding(buttons: number): boolean {
-    return this.castleEndTask === 'endWorld' && this.worldEndTimer === 0
+    return this.castleEndTask === 'endWorld' && this.worldEndTimer === 0 && this.worldEndDelayFrames === 0
       && (this.worldNumber < World8 || (buttons & B_Button) !== 0)
   }
 
@@ -808,7 +812,8 @@ export class AreaAttempt {
     const useBuffer2 = this.blockObjects.hasPendingRemoval || this.columnStream.upload()
     if (useBuffer2) {
       this.blockObjects.upload(2)
-    } else {
+    }
+    if (!useBuffer2 || !this.glitches.vramBufferContention) {
       this.enemies.uploadPlatformRopes(this.world)
       this.blockObjects.upload(1)
       if (this.vramBuffer1.hasScoreWrite) this.uploadedScore = this.score
@@ -923,9 +928,11 @@ export class AreaAttempt {
       if (powerUp.intervalTimer > 0) powerUp.intervalTimer--
       this.player.tickIntervalTimers()
     }
+    if (timersRunning && this.areaEndDelayFrames > 0) this.areaEndDelayFrames--
     if (previousUpload === 'injury' && !this.player.isInjuryBlinking) this.entranceSpriteUploadPending = undefined
     if (this.castleEndTask !== undefined) {
       if (intervalTick && this.worldEndTimer > 0) this.worldEndTimer--
+      if (timersRunning && this.worldEndDelayFrames > 0) this.worldEndDelayFrames--
       return this.stepCastleEnd(buttons, phase)
     }
     if (timersRunning && this.timerTicks > 0) this.timerTicks--
@@ -1167,7 +1174,7 @@ export class AreaAttempt {
     if (this.area.areaType === AreaType.Water) this.processWhirlpools(phase)
     if (flagpole && this.flagpoleOwnsSlot && this.player.state === PlayerState.Climbing) {
       const previousScore = flagpole.score
-      powerUp.yPositionFraction = flagpole.step(this.player.y, powerUp.yPositionFraction)
+      powerUp.yPositionFraction = flagpole.step(this.player.y, powerUp.yPositionFraction, this.glitches.flagpoleGlitch)
       if (flagpole.score !== previousScore) this.vramBuffer1.addScoreAndCoinWrite()
     }
     this.nextFlagpoleSprite = this.flagpoleOwnsSlot ? flagpole?.sprite(this.scrollX, this.enemySpriteOffsets[5]) : undefined
@@ -1329,7 +1336,12 @@ export class AreaAttempt {
     }
     // The retainer checks beat four before incrementing; the princess exits on the carry into seven.
     if ((!finalWorld && beat === 4) || (++this.victoryMessageTicks === 7 * VICTORY_MESSAGE_BEAT)) {
-      this.worldEndTimer = 6
+      if (this.glitches.frameRule21) {
+        this.worldEndTimer = 6
+      } else {
+        this.worldEndTimer = 0
+        this.worldEndDelayFrames = 6 * (INTERVAL_TIMER_RELOAD + 1)
+      }
       this.castleEndTask = 'endWorld'
     }
     return eventMusic
@@ -1383,12 +1395,18 @@ export class AreaAttempt {
         requestFirework = true
       } else {
         this.castleFlagTask = 'areaEndDelay'
-        if (slot === 5) this.blockObjects.powerUp.intervalTimer = 6
-        else flag.intervalTimer = 6
+        if (this.glitches.frameRule21) {
+          if (slot === 5) this.blockObjects.powerUp.intervalTimer = 6
+          else flag.intervalTimer = 6
+        } else {
+          if (slot === 5) this.blockObjects.powerUp.intervalTimer = 0
+          else flag.intervalTimer = 0
+          this.areaEndDelayFrames = 6 * (INTERVAL_TIMER_RELOAD + 1)
+        }
       }
     } else if (this.castleFlagTask === 'areaEndDelay') {
       const interval = slot === 5 ? this.blockObjects.powerUp.intervalTimer : flag.intervalTimer
-      if (interval === 0) this.castleExitCheckSlot ??= slot
+      if (interval === 0 && this.areaEndDelayFrames === 0) this.castleExitCheckSlot ??= slot
     } else return false
 
     if (flag.x !== undefined) {
