@@ -600,6 +600,24 @@ test('the 1-1 moonwalk movie keeps the camera scrolling after both directions ar
   assert.ok(attempt.scrollX > scroll)
 })
 
+test('holding Left and Right into the first pipe matches wall contact and scroll in Mesen', async () => {
+  const file = 'smb1 playaround2.fm2'
+  const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))
+  const { header, frames } = await parseMovieFile(bytes, file)
+  const held = { buttons: Left_Dir | Right_Dir | B_Button, buttons2: 0, power: false, reset: false }
+  const movie = new MoviePlayer({ header, frames: [...frames.slice(0, 391), ...Array.from({ length: 104 }, () => held)] })
+  const game = new WorldOneGame(resolveAreaData(0, 0))
+  game.preparePowerOnTitle()
+  const audio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (movie.frameIndex < 400) movie.step(game, audio)
+  const { attempt } = game
+  assert.deepEqual([attempt.player.x, attempt.player.xSpeed, attempt.player.rightBlocked, attempt.scrollX],
+    [434, 0, true, 323])
+  while (!movie.finished) movie.step(game, audio)
+  assert.deepEqual([attempt.player.x, attempt.player.xSpeed, attempt.player.xPositionFraction, attempt.scrollX],
+    [434, 1, 160, 327])
+})
+
 test('the Small Fire Mario movie carries the castle hit through both pickups and fires from a small hitbox', async () => {
   const file = 'Super Mario Bros. Small Fire Mario.fm2'
   const bytes = fs.readFileSync(path.resolve(__dirname, '../../movies', file))

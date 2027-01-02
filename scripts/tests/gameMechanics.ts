@@ -713,6 +713,17 @@ test('holding Left and Right preserves rightward speed but brakes leftward speed
   }
 })
 
+test('holding Left and Right in a jump keeps the old facing until ground movement resumes', () => {
+  const blocks = flatGround()
+  const both = Left_Dir | Right_Dir
+  const player = new MarioPlayer(40, 176)
+  for (let i = 0; i < 15; i++) player.step(blocks, Left_Dir | B_Button)
+  for (let i = 0; i < 23; i++) player.step(blocks, both | A_Button)
+  assert.deepEqual([player.x, player.y, player.xSpeed, player.facingBits], [22, 115, 0, Left_Dir])
+  for (let i = 0; i < 29; i++) player.step(blocks, both)
+  assert.deepEqual([player.x, player.y, player.xSpeed, player.facingBits], [49, 176, 24, both])
+})
+
 test('neutral braking can carry across zero when facing against the drift', () => {
   const blocks = flatGround()
   for (const [facing, moving, speed, force, fraction, crossed, stopped] of [
