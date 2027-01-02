@@ -30,6 +30,7 @@ import {
   WATER_BLANK_METATILE,
 } from './constants/metatiles'
 import { MiscObjects } from './miscObjects'
+import type { GlitchToggles } from './glitches'
 import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
 import { isCoinMetatile, resolveMetatileTilePair } from './metatileResolver'
 import type { Nametable } from './nametableModel'
@@ -71,6 +72,7 @@ export interface BlockObjectsOptions {
   vramBuffer1?: VramBuffer1Budget
   claimPowerUpSlot?: () => RetainedSlotKoopa | undefined
   estimateParams?: NmiEstimateParams
+  glitches?: Readonly<Pick<GlitchToggles, 'alternatingFrameCollisions'>>
 }
 
 interface BlockClassification {
@@ -202,6 +204,7 @@ export class BlockObjects {
       this.miscObjects = new MiscObjects(
         spawnVineOrOptions.estimateParams ?? DEFAULT_NMI_ESTIMATE_PARAMS,
         this.blockSlotX,
+        spawnVineOrOptions.glitches,
       )
       this.powerUp = new PowerUpSlot(
         blocks,

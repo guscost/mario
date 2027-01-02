@@ -163,7 +163,7 @@ export class MarioPlayer {
     public x: number, public y: number, form: PlayerForm = 'small', private readonly underwater = false,
     private readonly queuePlayerPalette?: (fiery: boolean) => void,
     big = form !== 'small',
-    private readonly glitches: Readonly<Pick<GlitchToggles, 'vineTeleport' | 'moonwalking' | 'smallFireMario'>> = DEFAULT_GLITCH_TOGGLES,
+    private readonly glitches: Readonly<Pick<GlitchToggles, 'vineTeleport' | 'moonwalking' | 'smallFireMario' | 'wallJumps'>> = DEFAULT_GLITCH_TOGGLES,
   ) {
     this.big = big
     this.status = form
@@ -943,7 +943,11 @@ export class MarioPlayer {
     }
     if (blocksMovement(metatile) && this.ySpeed >= 0) {
       if (!this.jumpspring) {
-        if ((this.y & 0x0f) >= 5) {
+        const isWallSeam = !this.glitches.wallJumps && footRow > 0 && blocksMovement(blocks.getMetatile(footColumn, footRow - 1))
+        const canLandOnOtherFoot = isWallSeam && footColumn === leftColumn && rightColumn !== leftColumn
+          && blocksMovement(blocks.getMetatile(rightColumn, footRow))
+          && !blocksMovement(blocks.getMetatile(rightColumn, footRow - 1))
+        if ((this.y & 0x0f) >= 5 || (isWallSeam && !canLandOnOtherFoot)) {
           this.impedeMovement(this.movingDirection)
           return
         }

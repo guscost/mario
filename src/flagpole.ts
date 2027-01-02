@@ -45,9 +45,9 @@ export class Flagpole {
     return this.phase === 'sliding' && playerY < 0x9e ? Down_Dir : 0
   }
 
-  step(playerY: number, yPositionFraction = this.flagFraction): number {
+  step(playerY: number, yPositionFraction = this.flagFraction, allowBaseClipSkip = true): number {
     if (this.phase !== 'sliding') return yPositionFraction
-    if (this.flagY >= 0xaa || playerY >= 0xa2) {
+    if (this.flagY >= 0xaa || (allowBaseClipSkip && playerY >= 0xa2)) {
       const index = this.scoreIndex
       this.score = FlagpoleScoreMods[index] * 10 ** (6 - FlagpoleScoreDigits[index])
       this.phase = 'finished'

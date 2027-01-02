@@ -1,6 +1,7 @@
 /**
- * Runtime toggles for modeled NES SMB1 glitches. All glitches default to enabled
- * so stock gameplay, TAS replays, and unit tests preserve NES behavior out of the box.
+ * Runtime toggles for modeled NES SMB1 glitches and engine quirks/limitations.
+ * All toggles default to enabled so stock gameplay, TAS replays, and unit tests
+ * preserve NES behavior out of the box.
  */
 export interface GlitchToggles {
   collisionProbeSpillover: boolean
@@ -8,6 +9,12 @@ export interface GlitchToggles {
   moonwalking: boolean
   minusWorld: boolean
   smallFireMario: boolean
+  wallJumps: boolean
+  flagpoleGlitch: boolean
+  alternatingFrameCollisions: boolean
+  frameRule21: boolean
+  vramBufferContention: boolean
+  nmiLagFrames: boolean
 }
 
 export const DEFAULT_GLITCH_TOGGLES: Readonly<GlitchToggles> = {
@@ -16,6 +23,12 @@ export const DEFAULT_GLITCH_TOGGLES: Readonly<GlitchToggles> = {
   moonwalking: true,
   minusWorld: true,
   smallFireMario: true,
+  wallJumps: true,
+  flagpoleGlitch: true,
+  alternatingFrameCollisions: true,
+  frameRule21: true,
+  vramBufferContention: true,
+  nmiLagFrames: true,
 }
 
 export function createGlitchToggles(overrides?: Partial<GlitchToggles>): GlitchToggles {

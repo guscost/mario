@@ -7,6 +7,7 @@ import type { BlockBuffer } from './blockBuffer'
 import { Sfx_Bump } from './constants/bitmasks'
 import { B_Button } from './constants/gameConstants'
 import type { EnemySystem } from './enemies'
+import { DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import { blocksEnemy } from './metatileResolver'
 import { imposeGravity, moveObjectHorizontally } from './objectMotion'
 import { PlayerState, type MarioPlayer } from './player'
@@ -103,6 +104,7 @@ export class FireballSystem {
     initialSlotStates?: readonly FireballSlotState[],
     // Retained for API compatibility; the engine prices `estimateCounts`.
     _params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+    private readonly glitches: Readonly<Pick<GlitchToggles, 'alternatingFrameCollisions'>> = DEFAULT_GLITCH_TOGGLES,
   ) {
     if (initialSlotStates) {
       for (let i = 0; i < 2; i++) {
@@ -185,12 +187,12 @@ export class FireballSystem {
       counts.spawned++
     }
 
-    const evenFrame = (frame & 1) === 0
+    const checkHit = !this.glitches.alternatingFrameCollisions || (frame & 1) === 0
     for (const [index, fireball] of this.slots.entries()) {
       const prevState = fireball.state
       const sprite = fireball.step(this.blocks, scrollX, frame, player)
       let hit = false
-      if (sprite?.kind === 'fireball' && fireball.state === 1 && evenFrame) {
+      if (sprite?.kind === 'fireball' && fireball.state === 1 && checkHit) {
         const result = this.enemies?.checkFireballHit?.(sprite.x, sprite.y, scrollX, player.x)
         if (result !== undefined) {
           hit = result.hit

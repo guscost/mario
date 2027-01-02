@@ -4,6 +4,7 @@
  * block-spawned jumping coins) with shared `Misc_OffscreenBits` contact gating.
  */
 import { Right_Dir } from './constants/gameConstants'
+import { DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import { imposeGravity, moveObjectHorizontally } from './objectMotion'
 import { boxesOverlap, type CollisionBox, type MarioPlayer } from './player'
 import { DEFAULT_NMI_ESTIMATE_PARAMS, type MiscEstimateCounts, type NmiEstimateParams } from './nmiEstimate'
@@ -109,12 +110,13 @@ class Hammer {
 
   step(
     frame: number, screenLeftX: number, offscreenBitsSet: boolean, refX: number, player?: MarioPlayer,
+    checkContact = (frame & 1) !== 0,
   ): HammerSprite | false | undefined {
     if (!player?.isFrozen) {
       if (this.state === 1) {
         imposeGravity(this, 0x10, 4)
         moveObjectHorizontally(this)
-        if ((frame & 1) !== 0 && !offscreenBitsSet && this.collisionBox && player) {
+        if (checkContact && !offscreenBitsSet && this.collisionBox && player) {
           const box = this.collisionBox
           const scroll = screenLeftX - this.boxScreenLeftX
           const overlap = boxesOverlap({ ...box, left: box.left + scroll, right: box.right + scroll },
@@ -173,6 +175,7 @@ export class MiscObjects {
     // Retained for API compatibility; the engine prices `estimateCounts`.
     _params: NmiEstimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
     private readonly blockSlotX: readonly number[] = [0, 0, 0, 0],
+    private readonly glitches: Readonly<Pick<GlitchToggles, 'alternatingFrameCollisions'>> = DEFAULT_GLITCH_TOGGLES,
   ) {}
 
   /** Work counts for the last step; the engine prices them (see `nmiEstimate.ts`). */
@@ -229,9 +232,10 @@ export class MiscObjects {
       const oamOffset = spriteBases === undefined ? undefined : spriteBases[Math.floor(i / 3)] + (i % 3) * 8
       if (object instanceof Hammer) {
         const airborne = object.state === 1
+        const checkContact = !this.glitches.alternatingFrameCollisions || oddFrame
         const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen
         const refX = i < 4 ? (this.blockSlotX[i] ?? 0) : this.slotResidue[i - 4].x
-        const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, refX, player)
+        const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, refX, player, checkContact)
         if (sprite === undefined) counts.hammerUnpositioned++
         else if (sprite === false) counts.hammerOffscreen++
         else if (airborne) {

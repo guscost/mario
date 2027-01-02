@@ -42,7 +42,13 @@
     vineTeleport: true,
     moonwalking: true,
     minusWorld: true,
-    smallFireMario: true
+    smallFireMario: true,
+    wallJumps: true,
+    flagpoleGlitch: true,
+    alternatingFrameCollisions: true,
+    frameRule21: true,
+    vramBufferContention: true,
+    nmiLagFrames: true
   };
   function createGlitchToggles(overrides) {
     return { ...DEFAULT_GLITCH_TOGGLES, ...overrides };
@@ -2724,7 +2730,9 @@
       }
       if (blocksMovement(metatile) && this.ySpeed >= 0) {
         if (!this.jumpspring) {
-          if ((this.y & 15) >= 5) {
+          const isWallSeam = !this.glitches.wallJumps && footRow > 0 && blocksMovement(blocks.getMetatile(footColumn, footRow - 1));
+          const canLandOnOtherFoot = isWallSeam && footColumn === leftColumn && rightColumn !== leftColumn && blocksMovement(blocks.getMetatile(rightColumn, footRow)) && !blocksMovement(blocks.getMetatile(rightColumn, footRow - 1));
+          if ((this.y & 15) >= 5 || isWallSeam && !canLandOnOtherFoot) {
             this.impedeMovement(this.movingDirection);
             return;
           }
@@ -6251,12 +6259,12 @@ void main() {
       this.yPositionFraction = residue.yPositionFraction;
       this.yMoveForce = residue.yMoveForce;
     }
-    step(frame, screenLeftX, offscreenBitsSet, refX, player) {
+    step(frame, screenLeftX, offscreenBitsSet, refX, player, checkContact = (frame & 1) !== 0) {
       if (!player?.isFrozen) {
         if (this.state === 1) {
           imposeGravity(this, 16, 4);
           moveObjectHorizontally(this);
-          if ((frame & 1) !== 0 && !offscreenBitsSet && this.collisionBox && player) {
+          if (checkContact && !offscreenBitsSet && this.collisionBox && player) {
             const box = this.collisionBox;
             const scroll = screenLeftX - this.boxScreenLeftX;
             const overlap = boxesOverlap(
@@ -6300,8 +6308,9 @@ void main() {
     }
   };
   var MiscObjects = class {
-    constructor(_params = DEFAULT_NMI_ESTIMATE_PARAMS, blockSlotX = [0, 0, 0, 0]) {
+    constructor(_params = DEFAULT_NMI_ESTIMATE_PARAMS, blockSlotX = [0, 0, 0, 0], glitches = DEFAULT_GLITCH_TOGGLES) {
       this.blockSlotX = blockSlotX;
+      this.glitches = glitches;
       this.slots = new Array(9).fill(void 0);
       this.hammerOwnerSlots = new Uint8Array(this.slots.length);
       this.lastCoinSlot = 0;
@@ -6364,9 +6373,10 @@ void main() {
         const oamOffset = spriteBases === void 0 ? void 0 : spriteBases[Math.floor(i / 3)] + i % 3 * 8;
         if (object instanceof Hammer) {
           const airborne = object.state === 1;
+          const checkContact = !this.glitches.alternatingFrameCollisions || oddFrame;
           const checkHit = airborne && oddFrame && !this.offscreenBitsSet && !player?.isFrozen;
           const refX = i < 4 ? this.blockSlotX[i] ?? 0 : this.slotResidue[i - 4].x;
-          const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, refX, player);
+          const sprite = object.step(frame, screenLeftX, this.offscreenBitsSet, refX, player, checkContact);
           if (sprite === void 0) counts.hammerUnpositioned++;
           else if (sprite === false) counts.hammerOffscreen++;
           else if (airborne) {
@@ -11570,7 +11580,8 @@ void main() {
         this.vramBuffer1 = spawnVineOrOptions.vramBuffer1;
         this.miscObjects = new MiscObjects(
           spawnVineOrOptions.estimateParams ?? DEFAULT_NMI_ESTIMATE_PARAMS,
-          this.blockSlotX
+          this.blockSlotX,
+          spawnVineOrOptions.glitches
         );
         this.powerUp = new PowerUpSlot(
           blocks,
@@ -11933,9 +11944,10 @@ void main() {
     }
   };
   var FireballSystem = class {
-    constructor(blocks, enemies, initialSlotStates, _params = DEFAULT_NMI_ESTIMATE_PARAMS) {
+    constructor(blocks, enemies, initialSlotStates, _params = DEFAULT_NMI_ESTIMATE_PARAMS, glitches = DEFAULT_GLITCH_TOGGLES) {
       this.blocks = blocks;
       this.enemies = enemies;
+      this.glitches = glitches;
       this.slots = [new Fireball(), new Fireball()];
       this.visible = [];
       this._spriteScrollX = 0;
@@ -12007,12 +12019,12 @@ void main() {
         this.counter = this.counter + 1 & 255;
         counts.spawned++;
       }
-      const evenFrame = (frame & 1) === 0;
+      const checkHit = !this.glitches.alternatingFrameCollisions || (frame & 1) === 0;
       for (const [index, fireball] of this.slots.entries()) {
         const prevState = fireball.state;
         const sprite = fireball.step(this.blocks, scrollX, frame, player);
         let hit = false;
-        if (sprite?.kind === "fireball" && fireball.state === 1 && evenFrame) {
+        if (sprite?.kind === "fireball" && fireball.state === 1 && checkHit) {
           const result = this.enemies?.checkFireballHit?.(sprite.x, sprite.y, scrollX, player.x);
           if (result !== void 0) {
             hit = result.hit;
@@ -12099,9 +12111,9 @@ void main() {
     slideButtons(playerY) {
       return this.phase === "sliding" && playerY < 158 ? Down_Dir : 0;
     }
-    step(playerY, yPositionFraction = this.flagFraction) {
+    step(playerY, yPositionFraction = this.flagFraction, allowBaseClipSkip = true) {
       if (this.phase !== "sliding") return yPositionFraction;
-      if (this.flagY >= 170 || playerY >= 162) {
+      if (this.flagY >= 170 || allowBaseClipSkip && playerY >= 162) {
         const index = this.scoreIndex;
         this.score = FlagpoleScoreMods[index] * 10 ** (6 - FlagpoleScoreDigits[index]);
         this.phase = "finished";
