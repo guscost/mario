@@ -7,11 +7,13 @@ import {
   clearCachedRom,
   loadCachedRom,
   loadRomData,
+  loadRomDataWithPatch,
   parseInesRom,
   ROM_CACHE_STORAGE_KEY,
   saveCachedRom,
   type RomCacheStorage,
 } from '../../src/romLoader'
+import { applyIpsPatch, isIpsContent } from '../../src/ipsPatch'
 import { findAreaPointer, getAreaDataAddrs, hasAreaData, resolveAreaData } from '../../src/areaPointer'
 import { A_Button, B_Button, Down_Dir, Left_Dir, MinusWorld, Right_Dir, Select_Button, Start_Button, Up_Dir } from '../../src/constants/gameConstants'
 import { Bowser } from '../../src/constants/enemyIds'
@@ -133,6 +135,75 @@ test('ROM loader rejects invalid or non-SMB1 ROM files without corrupting loaded
   assert.throws(() => loadRomData(badAreaPrg), /area stream address/)
 
   assert.deepEqual(chrBytes, snapshotChr)
+})
+
+const ipsBytes = (...parts: (string | number)[]): Uint8Array => {
+  const bytes: number[] = []
+  for (const part of parts) {
+    if (typeof part === 'string') bytes.push(...[...part].map(char => char.charCodeAt(0)))
+    else bytes.push(part)
+  }
+  return new Uint8Array(bytes)
+}
+
+test('applyIpsPatch applies literal and RLE records without mutating the base ROM', () => {
+  const rom = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  const patch = ipsBytes(
+    'PATCH',
+    0x00, 0x00, 0x02, 0x00, 0x03, 0xaa, 0xbb, 0xcc, // literal: bytes 2..4
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x02, 0xee, // RLE: bytes 6..7 = 0xee
+    'EOF',
+  )
+  assert.equal(isIpsContent(patch), true)
+  assert.equal(isIpsContent(rom), false)
+  const patched = applyIpsPatch(rom, patch)
+  assert.deepEqual(patched, new Uint8Array([0, 1, 0xaa, 0xbb, 0xcc, 5, 0xee, 0xee, 8, 9]))
+  assert.deepEqual(rom, new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
+})
+
+test('applyIpsPatch rejects bad headers, truncated records, and out-of-range writes', () => {
+  const rom = new Uint8Array(16)
+  assert.throws(() => applyIpsPatch(rom, new Uint8Array([1, 2, 3])), /missing PATCH header/)
+  assert.throws(() => applyIpsPatch(rom, ipsBytes('PATCH')), /Truncated IPS patch/)
+  assert.throws(
+    () => applyIpsPatch(rom, ipsBytes('PATCH', 0, 0, 0x0e, 0, 4, 1, 2, 3, 4, 'EOF')),
+    /past the end of the 16-byte ROM/,
+  )
+  assert.throws(
+    () => applyIpsPatch(rom, ipsBytes('PATCH', 0, 0, 0x0e, 0, 0, 0, 4, 0xee, 'EOF')),
+    /past the end of the 16-byte ROM/,
+  )
+})
+
+test('Super Kaizo Bros.ips loads on top of the base ROM and keeps fixed table offsets', () => {
+  const patchPath = path.resolve(__dirname, '../Super Kaizo Bros.ips')
+  if (!fs.existsSync(patchPath)) return
+  const patchBytes = new Uint8Array(fs.readFileSync(patchPath))
+  assert.equal(isIpsContent(patchBytes), true)
+
+  const patched = applyIpsPatch(TEST_ROM_BYTES, patchBytes)
+  assert.equal(patched.length, TEST_ROM_BYTES.length)
+  // Pointer tables ($9cb4-$9d70) are untouched, so every fixed-offset loader
+  // still reads the same tables; the CHR write lands on TitleScreenData.
+  assert.deepEqual(
+    patched.subarray(16 + 0x1cb4, 16 + 0x1d70),
+    TEST_ROM_BYTES.subarray(16 + 0x1cb4, 16 + 0x1d70),
+  )
+  assert.notEqual(patched[16 + 0x8000 + TITLE_SCREEN_DATA_OFFSET], TEST_ROM_BYTES[16 + 0x8000 + TITLE_SCREEN_DATA_OFFSET])
+
+  const snapshotChr = chrBytes.slice()
+  try {
+    loadRomDataWithPatch(TEST_ROM_BYTES, patchBytes)
+    assert.notDeepEqual(chrBytes, snapshotChr)
+    // All 34 streams still resolve through the unchanged pointer tables.
+    for (let world = 0; world < 8; world++) {
+      for (let area = 0; area < (world === 2 || world === 7 ? 4 : 5); area++) {
+        assert.equal(hasAreaData(findAreaPointer(world, area)), true)
+      }
+    }
+  } finally {
+    loadRomData(TEST_ROM_BYTES)
+  }
 })
 
 test('parseBk2File extracts and parses Super_Mario_Bros_crash_1105f.bk2 and runs on WorldOneGame', async () => {

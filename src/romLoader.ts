@@ -5,6 +5,7 @@
  * CHR pattern tables.
  */
 import { loadAreaParserData } from './areaParser'
+import { applyIpsPatch } from './ipsPatch'
 import { loadAreaPointerData } from './constants/areaPointers'
 import { CHR_ROM_SIZE, TITLE_SCREEN_DATA_LENGTH, TITLE_SCREEN_DATA_OFFSET, loadChrBytes } from './constants/chrBytes'
 import { loadGameConstantsData } from './constants/gameConstants'
@@ -142,7 +143,17 @@ export function parseInesRom(romBytes: Uint8Array): ParsedRom {
 }
 
 export function loadRomData(romBytes: Uint8Array): void {
-  const { prgRom, chrRom } = parseInesRom(romBytes)
+  loadRomDataWithPatch(romBytes)
+}
+
+/**
+ * Applies an IPS patch to a copy of `romBytes`, then loads the patched image.
+ * The patch is applied before parsing, so every table loader reads the
+ * patched bytes; this only works for patches that keep the fixed PRG/CHR
+ * table offsets intact (as `Super Kaizo Bros.ips` does).
+ */
+export function loadRomDataWithPatch(romBytes: Uint8Array, patchBytes?: Uint8Array): void {
+  const { prgRom, chrRom } = parseInesRom(patchBytes ? applyIpsPatch(romBytes, patchBytes) : romBytes)
   // Validate level and music tables before committing any PRG/CHR buffers.
   const levelData = extractLevelData(prgRom)
   loadMusicData(prgRom)

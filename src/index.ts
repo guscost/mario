@@ -32,7 +32,7 @@ import { createFrameSink } from './frameSink'
 import { GameAudio } from './gameAudio'
 import { MoviePlayer, parseMovieFile, type Movie, type MoviePlaybackOptions } from './movie'
 import { InputHistory, loadQuicksaveSlot, replayQuicksave, saveQuicksaveSlot } from './quicksave'
-import { clearCachedRom, loadCachedRom, loadRomData, saveCachedRom } from './romLoader'
+import { clearCachedRom, loadCachedRom, loadRomData, loadRomDataWithPatch, saveCachedRom } from './romLoader'
 import {
   formatRandomRegisterHex,
   parseRandomRegisterHex,
@@ -68,6 +68,8 @@ const paramCacheRom = document.getElementById('param-cache-rom') as HTMLInputEle
 const paramApplyBoot = document.getElementById('param-apply-boot') as HTMLButtonElement | null
 const paramReplayMovie = document.getElementById('param-replay-movie') as HTMLButtonElement | null
 const paramResetDefaults = document.getElementById('param-reset-defaults') as HTMLButtonElement | null
+const patchUploadButton = document.getElementById('patch-upload-button') as HTMLButtonElement | null
+const patchFileInput = document.getElementById('patch-file-input') as HTMLInputElement | null
 const fullscreenToggleBtn = document.getElementById('fullscreen-toggle') as HTMLButtonElement | null
 const fullscreenEnterIcon = fullscreenToggleBtn?.querySelector<SVGElement>('[data-fullscreen-icon="enter"]') ?? null
 const fullscreenExitIcon = fullscreenToggleBtn?.querySelector<SVGElement>('[data-fullscreen-icon="exit"]') ?? null
@@ -888,6 +890,22 @@ async function tryLoadDefaultRom(): Promise<boolean> {
     const response = await fetch(defaultRomUrl)
     if (!response.ok) return false
     const bytes = new Uint8Array(await response.arrayBuffer())
+    // A patch served next to smb.nes (e.g. "Super Kaizo Bros.ips") is applied
+    // on top of the base ROM; a missing or invalid patch falls back to the
+    // unpatched ROM rather than blocking boot.
+    const patch = await fetchPatchBesideRom()
+    if (patch) {
+      try {
+        loadRomDataWithPatch(bytes, patch)
+        currentRomBytes = bytes
+        if (paramCacheRom?.checked) {
+          try { saveCachedRom(bytes) } catch {}
+        }
+        return true
+      } catch {
+        // Fall through to the unpatched ROM.
+      }
+    }
     loadRomData(bytes)
     currentRomBytes = bytes
     if (paramCacheRom?.checked) {
@@ -899,7 +917,42 @@ async function tryLoadDefaultRom(): Promise<boolean> {
   }
 }
 
+async function fetchPatchBesideRom(): Promise<Uint8Array | undefined> {
+  try {
+    const response = await fetch(new URL('Super Kaizo Bros.ips', scriptSrc || window.location.href).href)
+    if (!response.ok) return undefined
+    return new Uint8Array(await response.arrayBuffer())
+  } catch {
+    return undefined
+  }
+}
+
+async function handlePatchFile(file: File): Promise<void> {
+  if (!currentRomBytes) {
+    showGlobalStatus('Load a ROM first, then apply a patch on top of it.', { error: true })
+    return
+  }
+  try {
+    const patchBytes = new Uint8Array(await file.arrayBuffer())
+    loadRomDataWithPatch(currentRomBytes, patchBytes)
+    startGame(true)
+    showGlobalStatus(`Applied patch: ${file.name}`)
+  } catch (error) {
+    showGlobalStatus(error instanceof Error ? error.message : 'Failed to apply patch.', { error: true })
+  }
+}
+
+function bindPatchUpload(): void {
+  patchUploadButton?.addEventListener('click', () => patchFileInput?.click())
+  patchFileInput?.addEventListener('change', () => {
+    const file = patchFileInput.files?.[0]
+    patchFileInput.value = ''
+    if (file) void handlePatchFile(file)
+  })
+}
+
 async function bootstrap(): Promise<void> {
+  bindPatchUpload()
   const cachedRom = loadCachedRom()
   if (cachedRom) {
     try {

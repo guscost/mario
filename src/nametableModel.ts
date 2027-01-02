@@ -45,7 +45,13 @@ export class Nametable {
 
       for (let i = 0; i < count; i++, address += stride) {
         const local = address & 0x03ff
-        const pageX = ((address & 0x0400) >> 10) * NAMETABLE_WIDTH_TILES
+        // The second nametable page ($2400-$27ff) mirrors the first in a
+        // 32-wide model, so page-1 writes (e.g. the Kaizo title screen's
+        // attribute record at $2424) fold onto the same grid; a 64-wide
+        // model keeps the two pages side by side.
+        const pageX = this.widthTiles > NAMETABLE_WIDTH_TILES
+          ? ((address & 0x0400) >> 10) * NAMETABLE_WIDTH_TILES
+          : 0
         if (address < 0x2000 || address >= 0x2800 || pageX + NAMETABLE_WIDTH_TILES > this.widthTiles) {
           throw new RangeError(`VRAM update outside the mapped nametables: $${address.toString(16)}`)
         }

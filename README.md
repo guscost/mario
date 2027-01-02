@@ -47,6 +47,7 @@ Serve the `www/` directory over HTTP (for example with `npx serve www` or `pytho
 
 - If `www/smb.nes` is present, [`tryLoadDefaultRom`](./src/index.ts#L842) fetches and boots it automatically.
 - Otherwise, [`bindManualRomUpload`](./src/index.ts#L817) displays an overlay accepting a `.nes` ROM via file picker or drag-and-drop.
+- IPS patches (`.ips`) can be applied on top of the loaded base ROM with the **Load Patch (.ips)** button in the bottom config panel, or by serving a `Super Kaizo Bros.ips` next to `smb.nes` (auto-applied at boot, falling back to the unpatched ROM if missing or invalid). [`applyIpsPatch`](./src/ipsPatch.ts) applies literal and RLE records to a copy of the raw `.nes` bytes before [`loadRomDataWithPatch`](./src/romLoader.ts) parses it, so every fixed-offset table loader reads the patched bytes. This only works for patches that keep the PRG/CHR table offsets intact — `Super Kaizo Bros.ips` does (its pointer tables are byte-identical and its CHR write lands exactly on the title-screen slice).
 
 ---
 
