@@ -177,7 +177,7 @@ src/
 
 ### 1. Boot, ROM Extraction & Browser Frame Loop
 
-At startup, [`bootstrap`](./src/index.ts#L858) loads the iNES ROM via [`loadRomData`](./src/romLoader.ts#L144). Validating level streams and music headers *before* mutating any shared typed arrays guarantees that uploading an invalid file never corrupts an already-running session. Once initialized, [`loop`](./src/index.ts#L746) runs a fixed-timestep accumulator at `frameRate × playbackSpeed`, stepping either [`MoviePlayer.step`](./src/movie.ts#L79) or [`WorldOneGame.stepWithAudio`](./src/worldOneGame.ts#L372) and compositing the resulting PPU/OAM state through [`FrameRenderer.render`](./src/frameRenderer.ts#L162).
+At startup, [`bootstrap`](./src/index.ts#L858) loads the iNES ROM via [`loadRomData`](./src/romLoader.ts#L144). Validating level streams and music headers *before* mutating any shared typed arrays guarantees that uploading an invalid file never corrupts an already-running session. Once initialized, [`loop`](./src/index.ts#L746) runs a fixed-timestep accumulator at `frameRate × playbackSpeed`, stepping either [`MoviePlayer.step`](./src/movie.ts#L79) or [`WorldOneGame.stepWithAudio`](./src/worldOneGame.ts#L372) and compositing the resulting PPU/OAM state through [`FrameRenderer.renderToSink`](./src/frameRenderer.ts#L162), which uploads the frame through a WebGL texture blit (falling back to 2D `putImageData`) via [`createFrameSink`](./src/frameSink.ts).
 
 ```mermaid
 flowchart TD
@@ -200,7 +200,7 @@ flowchart TD
     LiveStep --> ConsumeTick
     ConsumeTick --> StepCheck
 
-    StepCheck -- "No" --> Render["FrameRenderer.render(ctx, game, maxSpritesPerScanline)\nupdateRegisterReadout()"]
+    StepCheck -- "No" --> Render["FrameRenderer.renderToSink(frameSink, game, maxSpritesPerScanline)\nupdateRegisterReadout()"]
     Render --> RAF
 ```
 
@@ -321,7 +321,7 @@ flowchart TD
 #### Video & OAM Compositing
 
 - **VRAM Buffer Contention**: During gameplay, [`AreaAttempt.upload`](./src/areaAttempt.ts#L760) arbitrates between **Buffer 2** (priority coin metatile erasures and [`AreaColumnStream.upload`](./src/areaScroll.ts#L41) column/attribute writes) and **Buffer 1** ([`VramBuffer1Budget`](./src/vramBuffer1Budget.ts#L6): bumped/restored block metatiles, balance-platform rope updates, HUD score/coin/timer digits, Mario's fiery palette swap, and `ColorRotation` when offset `< 0x31`).
-- **Framebuffer & HUD Split**: [`FrameRenderer`](./src/frameRenderer.ts#L82) composites background, HUD, and sprites in a reusable `ImageData` through its `Uint32Array` view, then uploads the complete frame once. [`renderBackgroundInto`](./src/backgroundRenderer.ts#L279) scrolls the 64-tile-wide dual [`Nametable`](./src/nametableModel.ts#L18) below the fixed four-row status bar, matching SMB1's Sprite-0 hit scroll split.
+- **Framebuffer & HUD Split**: [`FrameRenderer`](./src/frameRenderer.ts#L82) composites background, HUD, and sprites in a reusable `Uint8ClampedArray` framebuffer through its `Uint32Array` view, then uploads the complete frame once through a [`FrameSink`](./src/frameSink.ts): a WebGL texture + nearest-neighbor fullscreen quad by default, with a 2D `putImageData` fallback when WebGL is unavailable. The rasterizer itself is unchanged, so the upload path cannot affect TAS parity. [`renderBackgroundInto`](./src/backgroundRenderer.ts#L279) scrolls the 64-tile-wide dual [`Nametable`](./src/nametableModel.ts#L18) below the fixed four-row status bar, matching SMB1's Sprite-0 hit scroll split.
 - **OAM Scanline Limit & Priority**: [`FrameRenderer.renderPlayfield`](./src/frameRenderer.ts#L235) collects active 8×8 sprites' OAM byte offsets and Y positions in reusable buffers for [`evaluatePackedSpriteScanlines`](./src/spriteEvaluation.ts#L23), which admits at most 8 sprites per scanline by default, in ascending OAM order starting with `SPRITE_ZERO_ENTRY`. Surviving layers are painted back-to-front by [`paintSpriteLayers`](./src/spriteRenderer.ts#L34), while [`occludeFramebufferSpritePixel`](./src/backgroundRenderer.ts#L45) restores opaque background pixels when a background-priority front sprite masks a lower-priority sprite.
 
 ```mermaid

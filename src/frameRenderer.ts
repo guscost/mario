@@ -30,14 +30,17 @@ import {
   renderPodoboo, renderPowerUpStar, renderScorePopup, renderSmallMario, renderSpiny, renderSwimmingMario,
   renderVineTile, type BackgroundOccluder, type OamTile, type SpriteLayer, type SpritePalettes, type TileCanvas,
 } from './spriteRenderer'
+import type { FrameSink } from './frameSink'
 import { renderLifeScreen, renderStatusBar, renderTitleScreen, type StatusBarValues } from './statusBarRenderer'
 import type { GameScreen, WorldOneGame } from './worldOneGame'
 
 export type FrameCanvasContext = Pick<CanvasRenderingContext2D, 'createImageData' | 'putImageData'>
 
 interface Framebuffer {
-  readonly image: ImageData
   readonly framebuffer32: Uint32Array
+  readonly backing: Uint8ClampedArray
+  /** Lazily created for the 2D `putImageData` path; sinks read `framebuffer32` directly. */
+  image: ImageData | undefined
 }
 
 interface ExplosionTile {
@@ -160,10 +163,29 @@ export class FrameRenderer {
   }
 
   render(ctx: FrameCanvasContext, game: WorldOneGame, maxSpritesPerScanline = 8): void {
+    this.renderFrame(game, maxSpritesPerScanline)
+    const frame = this.frame!
+    if (frame.image === undefined) {
+      frame.image = ctx.createImageData(CANVAS_WIDTH, CANVAS_HEIGHT)
+    }
+    frame.image.data.set(frame.backing)
+    ctx.putImageData(frame.image, 0, 0)
+  }
+
+  /** Rasterizes one frame and uploads it through `sink` (WebGL or 2D). */
+  renderToSink(sink: FrameSink, game: WorldOneGame, maxSpritesPerScanline = 8): void {
+    this.renderFrame(game, maxSpritesPerScanline)
+    sink.present(this.frame!.framebuffer32)
+  }
+
+  private renderFrame(game: WorldOneGame, maxSpritesPerScanline: number): void {
     if (this.frame === undefined) {
-      const image = ctx.createImageData(CANVAS_WIDTH, CANVAS_HEIGHT)
-      const framebuffer32 = new Uint32Array(image.data.buffer, image.data.byteOffset, CANVAS_WIDTH * CANVAS_HEIGHT)
-      this.frame = { image, framebuffer32 }
+      // Sink-independent backing store: a plain Uint8ClampedArray (the same
+      // element type ImageData uses) viewed as Uint32Array. The 2D path
+      // materializes an ImageData from it lazily; sinks read the view directly.
+      const backing = new Uint8ClampedArray(CANVAS_WIDTH * CANVAS_HEIGHT * 4)
+      const framebuffer32 = new Uint32Array(backing.buffer, backing.byteOffset, CANVAS_WIDTH * CANVAS_HEIGHT)
+      this.frame = { framebuffer32, backing, image: undefined }
     }
     const frame = this.frame
     const nextHud = game.displayHud
@@ -213,7 +235,6 @@ export class FrameRenderer {
     } else {
       this.renderPlayfield(frame, game, playfield, maxSpritesPerScanline)
     }
-    ctx.putImageData(frame.image, 0, 0)
   }
 
   private readonly appendOam = (oamOffset: number | undefined, y: number): void => {

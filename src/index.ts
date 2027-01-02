@@ -28,6 +28,7 @@ import {
 import { INTERVAL_TIMER_RELOAD, NTSC_FRAME_RATE } from './constants/gameTimers'
 import { areaMusicTracks, eventMusicTracks } from './constants/musicData'
 import { FrameRenderer } from './frameRenderer'
+import { createFrameSink } from './frameSink'
 import { GameAudio } from './gameAudio'
 import { MoviePlayer, parseMovieFile, type Movie, type MoviePlaybackOptions } from './movie'
 import { InputHistory, loadQuicksaveSlot, replayQuicksave, saveQuicksaveSlot } from './quicksave'
@@ -40,7 +41,7 @@ import {
 } from './worldOneGame'
 
 const canvas = document.getElementById('game')! as HTMLCanvasElement
-const ctx = canvas.getContext('2d')!
+const frameSink = createFrameSink(canvas)
 const gameContainer = document.getElementById('game-container')
 const romOverlay = document.getElementById('rom-overlay')
 const romUploadButton = document.getElementById('rom-upload-button') as HTMLButtonElement | null
@@ -818,7 +819,7 @@ function startGame(activateAudio = false): void {
       }
       elapsed -= effectiveFrameMs
     }
-    renderer.render(ctx, game, playerConfig.maxSpritesPerScanline)
+    renderer.renderToSink(frameSink, game, playerConfig.maxSpritesPerScanline)
     updateRegisterReadout()
     requestAnimationFrame(loop)
   }
