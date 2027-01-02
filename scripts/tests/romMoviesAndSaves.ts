@@ -26,7 +26,7 @@ import { isZipArchive, parseBk2File, parseBk2Header, parseBk2InputLog } from '..
 import { isFm2Content, parseFm2File, parseFm2Header, parseFm2Text } from '../../src/fm2'
 import { MoviePlayer, movieBootFrames, parseMovieFile } from '../../src/movie'
 import { InputHistory, loadQuicksaveSlot, parseQuicksaveData, QUICKSAVE_SLOT_COUNT, quicksaveStorageKey, replayQuicksave, saveQuicksaveSlot } from '../../src/quicksave'
-import { BlockBuffer } from '../../src/blockBuffer'
+import { BlockBuffer, STRUCK_BLOCK_METATILE } from '../../src/blockBuffer'
 import { BlockObjects } from '../../src/blockObjects'
 import {
   clampFloat,
@@ -42,9 +42,10 @@ import { Goomba } from '../../src/constants/enemyIds'
 import { EnemySystem } from '../../src/enemies'
 import { FrameRenderer, paletteKeyFor, resolvePlayfieldPalettes } from '../../src/frameRenderer'
 import { DASH_TILE, SPACE_TILE } from '../../src/gameText'
+import { createGlitchToggles } from '../../src/glitches'
 import { Nametable } from '../../src/nametableModel'
 import { NES_PALETTE_RGBA32 } from '../../src/paletteModel'
-import { PlayerState, SMALL_PLAYER_SPRITE_Y_OFFSET } from '../../src/player'
+import { MarioPlayer, PlayerState, SMALL_PLAYER_SPRITE_Y_OFFSET } from '../../src/player'
 import { renderLifeScreen, renderStatusBar } from '../../src/statusBarRenderer'
 import { finishIntermission, TEST_ROM_BYTES } from './helpers'
 
@@ -942,4 +943,101 @@ test('BlockObjects and EnemySystem options constructors match positional constru
   assert.equal(enemiesOpt.sprites.length, 1)
   assert.equal(enemiesOpt.sprites[0]?.buzzy, true)
   assert.deepEqual(enemiesOpt.sprites, enemiesPos.sprites)
+})
+
+test('glitch toggles default on and gate each glitch path when disabled', async () => {
+  const defaults = createGlitchToggles()
+  assert.deepEqual(defaults, {
+    collisionProbeSpillover: true,
+    vineTeleport: true,
+    moonwalking: true,
+    minusWorld: true,
+    smallFireMario: true,
+  })
+
+  // 1. Collision probe spillover: disabling blocks cross-bank and adjacent-RAM reads/clears while keeping normal probes.
+  const spillGame = new WorldOneGame(resolveAreaData(0, 0), undefined, { collisionProbeSpillover: true })
+  const spillBlocks = spillGame.attempt['parser'].blockBuffer
+  spillBlocks.setMetatile(22, 2, STRUCK_BLOCK_METATILE)
+  spillBlocks.setMetatile(3, 5, STRUCK_BLOCK_METATILE)
+  spillGame.attempt['parser'].metatileBuffer[0] = STRUCK_BLOCK_METATILE
+  assert.equal(spillBlocks.readProbeByteAtPixel(96 + 8, 6 + 0x18), STRUCK_BLOCK_METATILE)
+  assert.equal(spillBlocks.readProbeByteAtPixel(272, 0xf0), STRUCK_BLOCK_METATILE)
+  spillGame.setGlitches({ collisionProbeSpillover: false })
+  assert.equal(spillBlocks.readProbeByteAtPixel(96 + 8, 6 + 0x18), undefined)
+  assert.equal(spillBlocks.readProbeByteAtPixel(272, 0xf0), undefined)
+  assert.equal(spillBlocks.readProbeByteAtPixel(496, 0), undefined)
+  spillBlocks.clearProbeByteAtPixel(96 + 8, 6 + 0x18)
+  spillBlocks.clearProbeByteAtPixel(272, 0xf0)
+  assert.equal(spillBlocks.getMetatile(22, 2), STRUCK_BLOCK_METATILE)
+  assert.equal(spillGame.attempt['parser'].metatileBuffer[0], STRUCK_BLOCK_METATILE)
+  assert.equal(spillBlocks.readProbeByteAtPixel(3 * 16 + 4, 5 * 16 + 0x20), STRUCK_BLOCK_METATILE)
+
+  // 2. Vine teleport: disabling uses exact 16-bit column snap instead of 8-bit wrap / even-bank page jump.
+  for (const [column, x, scroll, facingLeft, expectedX] of [
+    [16, 249, 64, true, 263],
+    [16, 263, 64, false, 249],
+    [32, 519, 513, false, 519],
+  ] as const) {
+    const blocks = new BlockBuffer()
+    blocks.setMetatile(column, 5, 0x6d)
+    const player = new MarioPlayer(x, 100, 'small', false, undefined, false, createGlitchToggles({ vineTeleport: false }))
+    player['facingDirection'] = facingLeft ? Left_Dir : Right_Dir
+    player.step(blocks, 0, () => ({ minX: scroll, maxX: scroll + 239 }))
+    assert.deepEqual([player.x, player.state], [expectedX, PlayerState.Climbing])
+  }
+
+  // 3. Moonwalking: disabling filters Left+Right and stops post-release oscillation & scroll drift.
+  const moonwalkFile = 'Super Mario Bros. Moonwalk.fm2'
+  const moonwalkMovie = await parseMovieFile(fs.readFileSync(path.resolve(__dirname, '../../movies', moonwalkFile)), moonwalkFile)
+  const noMoonwalkGame = new WorldOneGame(resolveAreaData(0, 0), undefined, { moonwalking: false })
+  noMoonwalkGame.preparePowerOnTitle()
+  const noMoonwalkPlayer = new MoviePlayer(moonwalkMovie)
+  const noMoonwalkAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (noMoonwalkPlayer.frameIndex < 400) noMoonwalkPlayer.step(noMoonwalkGame, noMoonwalkAudio)
+  const stoppedX = noMoonwalkGame.attempt.player.x
+  const stoppedScroll = noMoonwalkGame.attempt.scrollX
+  while (!noMoonwalkPlayer.finished) noMoonwalkPlayer.step(noMoonwalkGame, noMoonwalkAudio)
+  assert.deepEqual([noMoonwalkGame.attempt.player.x, noMoonwalkGame.attempt.player.xSpeed, noMoonwalkGame.attempt.scrollX],
+    [stoppedX, 0, stoppedScroll])
+
+  // Live-toggling moonwalking off mid-oscillation also stops the drift.
+  const liveMoonwalkGame = new WorldOneGame(resolveAreaData(0, 0))
+  liveMoonwalkGame.preparePowerOnTitle()
+  const liveMoonwalkPlayer = new MoviePlayer(moonwalkMovie)
+  const liveMoonwalkAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (liveMoonwalkPlayer.frameIndex < 400) liveMoonwalkPlayer.step(liveMoonwalkGame, liveMoonwalkAudio)
+  liveMoonwalkGame.setGlitches({ moonwalking: false })
+  while (!liveMoonwalkPlayer.finished) liveMoonwalkPlayer.step(liveMoonwalkGame, liveMoonwalkAudio)
+  assert.equal(liveMoonwalkGame.attempt.player.xSpeed, 0)
+
+  // 4. Minus world: disabling prevents entering the early blank 1-2 warp pipe.
+  const minusFile = 'Super Mario Bros. Minus World.fm2'
+  const minusMovie = await parseMovieFile(fs.readFileSync(path.resolve(__dirname, '../../movies', minusFile)), minusFile)
+  const noMinusGame = new WorldOneGame(resolveAreaData(0, 0), undefined, { minusWorld: false })
+  noMinusGame.preparePowerOnTitle()
+  const noMinusPlayer = new MoviePlayer(minusMovie)
+  const noMinusAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (!noMinusPlayer.finished) noMinusPlayer.step(noMinusGame, noMinusAudio)
+  assert.notEqual(noMinusGame.worldNumber, MinusWorld)
+  assert.deepEqual([noMinusGame.worldNumber, noMinusGame.levelNumber], [0, 1])
+
+  // 5. Small Fire Mario: disabling shrinks Mario during castle victory injury and avoids XOR size inversion.
+  const smallFireFile = 'Super Mario Bros. Small Fire Mario.fm2'
+  const smallFireMovie = await parseMovieFile(fs.readFileSync(path.resolve(__dirname, '../../movies', smallFireFile)), smallFireFile)
+  const noSmallFireGame = new WorldOneGame(resolveAreaData(0, 0), undefined, { smallFireMario: false })
+  noSmallFireGame.preparePowerOnTitle()
+  const noSmallFirePlayer = new MoviePlayer(smallFireMovie)
+  const noSmallFireAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
+  while (!noSmallFirePlayer.finished && noSmallFireGame.worldNumber === 0) {
+    noSmallFirePlayer.step(noSmallFireGame, noSmallFireAudio)
+  }
+  assert.deepEqual([noSmallFireGame.worldNumber, noSmallFireGame.levelNumber], [1, 0])
+  assert.deepEqual([noSmallFireGame.attempt.player.form, noSmallFireGame.attempt.player.isBig], ['small', false])
+
+  // Direct negative-mushroom check: big player with small status grows to big (does not invert to small).
+  const desynced = new MarioPlayer(40, 176, 'small', false, undefined, true, createGlitchToggles({ smallFireMario: false }))
+  desynced.growFromMushroom()
+  for (let i = 0; i < 60; i++) desynced.step(new BlockBuffer())
+  assert.deepEqual([desynced.form, desynced.isBig], ['big', true])
 })

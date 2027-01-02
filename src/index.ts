@@ -30,6 +30,7 @@ import { areaMusicTracks, eventMusicTracks } from './constants/musicData'
 import { FrameRenderer } from './frameRenderer'
 import { createFrameSink } from './frameSink'
 import { GameAudio } from './gameAudio'
+import { createGlitchToggles, type GlitchToggles } from './glitches'
 import { MoviePlayer, parseMovieFile, type Movie, type MoviePlaybackOptions } from './movie'
 import { InputHistory, loadQuicksaveSlot, replayQuicksave, saveQuicksaveSlot } from './quicksave'
 import { clearCachedRom, loadCachedRom, loadRomData, loadRomDataWithPatch, saveCachedRom } from './romLoader'
@@ -65,6 +66,18 @@ const paramPrngRandom = document.getElementById('param-prng-random') as HTMLButt
 const paramPrngShifts = document.getElementById('param-prng-shifts') as HTMLInputElement | null
 const paramWorldSelect = document.getElementById('param-world-select') as HTMLInputElement | null
 const paramCacheRom = document.getElementById('param-cache-rom') as HTMLInputElement | null
+const paramGlitchCollisionProbeSpillover = document.getElementById('param-glitch-collision-probe-spillover') as HTMLInputElement | null
+const paramGlitchVineTeleport = document.getElementById('param-glitch-vine-teleport') as HTMLInputElement | null
+const paramGlitchMoonwalking = document.getElementById('param-glitch-moonwalking') as HTMLInputElement | null
+const paramGlitchMinusWorld = document.getElementById('param-glitch-minus-world') as HTMLInputElement | null
+const paramGlitchSmallFireMario = document.getElementById('param-glitch-small-fire-mario') as HTMLInputElement | null
+const glitchToggleInputs = [
+  paramGlitchCollisionProbeSpillover,
+  paramGlitchVineTeleport,
+  paramGlitchMoonwalking,
+  paramGlitchMinusWorld,
+  paramGlitchSmallFireMario,
+]
 const paramApplyBoot = document.getElementById('param-apply-boot') as HTMLButtonElement | null
 const paramReplayMovie = document.getElementById('param-replay-movie') as HTMLButtonElement | null
 const paramResetDefaults = document.getElementById('param-reset-defaults') as HTMLButtonElement | null
@@ -356,8 +369,18 @@ function startGame(activateAudio = false): void {
   if (romOverlay) romOverlay.hidden = true
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 
+  function readGlitchToggles(): GlitchToggles {
+    return createGlitchToggles({
+      collisionProbeSpillover: paramGlitchCollisionProbeSpillover?.checked ?? true,
+      vineTeleport: paramGlitchVineTeleport?.checked ?? true,
+      moonwalking: paramGlitchMoonwalking?.checked ?? true,
+      minusWorld: paramGlitchMinusWorld?.checked ?? true,
+      smallFireMario: paramGlitchSmallFireMario?.checked ?? true,
+    })
+  }
+
   const titleArea = resolveAreaData(0, 0)
-  let game = new WorldOneGame(titleArea)
+  let game = new WorldOneGame(titleArea, undefined, readGlitchToggles())
   const renderer = new FrameRenderer(titleArea, game)
   game.screen = 'title'
   let gameAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
@@ -403,6 +426,7 @@ function startGame(activateAudio = false): void {
     playerConfig.playbackSpeed = clampFloat(paramSpeed?.value, 1, 0.1, 16)
     gameAudio.setPlaybackSpeed(playerConfig.playbackSpeed)
     playerConfig.maxSpritesPerScanline = clampInt(paramSpriteLimit?.value, 8, 0, 64)
+    game.setGlitches(readGlitchToggles())
     if (paramBootFrames && paramBootMode) {
       paramBootFrames.disabled = paramBootMode.value !== 'manual'
     }
@@ -464,7 +488,7 @@ function startGame(activateAudio = false): void {
   }
 
   function coldBootGame(bootOptions: PowerOnBootOptions = readBootOptions()): void {
-    const nextGame = new WorldOneGame(titleArea)
+    const nextGame = new WorldOneGame(titleArea, undefined, readGlitchToggles())
     nextGame.preparePowerOnTitle(bootOptions)
     const nextAudio = new GameAudio(areaMusicTracks, eventMusicTracks)
     nextAudio.setPlaybackSpeed(playerConfig.playbackSpeed)
@@ -526,7 +550,7 @@ function startGame(activateAudio = false): void {
         return
       }
       stopMovie()
-      const replayed = replayQuicksave(saved, titleArea, areaMusicTracks, eventMusicTracks)
+      const replayed = replayQuicksave(saved, titleArea, areaMusicTracks, eventMusicTracks, readGlitchToggles())
       replayed.audio.setPlaybackSpeed(playerConfig.playbackSpeed)
       replayed.audio.transferAudioContextFrom(gameAudio)
       game = replayed.game
@@ -573,6 +597,9 @@ function startGame(activateAudio = false): void {
   paramSpeed?.addEventListener('change', syncLiveConfigFromInputs)
   paramSpriteLimit?.addEventListener('change', syncLiveConfigFromInputs)
   paramBootMode?.addEventListener('change', syncLiveConfigFromInputs)
+  for (const toggle of glitchToggleInputs) {
+    toggle?.addEventListener('change', syncLiveConfigFromInputs)
+  }
   paramPrngSeed?.addEventListener('input', () => {
     const valid = parseRandomRegisterHex(paramPrngSeed.value) !== undefined
     paramPrngSeed.classList.toggle('invalid', !valid)
@@ -622,6 +649,9 @@ function startGame(activateAudio = false): void {
     }
     if (paramPrngShifts) paramPrngShifts.value = '1'
     if (paramWorldSelect) paramWorldSelect.checked = false
+    for (const toggle of glitchToggleInputs) {
+      if (toggle) toggle.checked = true
+    }
     syncLiveConfigFromInputs()
     showStatus('Restored NES hardware defaults')
   })

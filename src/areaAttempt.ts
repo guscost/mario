@@ -35,6 +35,7 @@ import { EnemySystem, fireworkSpeeds, type EnemySprite, type FireworkState } fro
 import { FireballSystem, type FireballSlotState, type FireballSprite } from './fireballs'
 import { Flagpole, type FlagpoleSprite } from './flagpole'
 import { writeWarpZone } from './gameText'
+import { DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import type { HammerSprite, JumpingCoinSprite } from './miscObjects'
 import { Nametable, NAMETABLE_WIDTH_TILES } from './nametableModel'
 import { computeNmiEstimateBreakdown, DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateBreakdown, type NmiEstimateParams } from './nmiEstimate'
@@ -137,6 +138,7 @@ export interface AreaAttemptOptions {
   deferPreload?: boolean
   fireballSlotStates?: FireballSlotState[]
   estimateParams?: NmiEstimateParams
+  glitches?: Readonly<GlitchToggles>
 }
 
 export type PlayerArtwork = Pick<MarioPlayer,
@@ -292,6 +294,7 @@ export class AreaAttempt {
     explosion: this.blockSpriteOffsets,
   }
   private spriteShufflePhase = 0
+  private readonly glitches: Readonly<GlitchToggles>
   private uploadedPlayerDraw?: {
     player: PlayerSprite
     victoryTask?: CastleEndTask
@@ -317,9 +320,11 @@ export class AreaAttempt {
       deferPreload = false,
       fireballSlotStates,
       estimateParams = DEFAULT_NMI_ESTIMATE_PARAMS,
+      glitches = DEFAULT_GLITCH_TOGGLES,
     }: AreaAttemptOptions = {},
   ) {
     this.estimateParams = estimateParams
+    this.glitches = glitches
     this.primaryHardMode = primaryHardMode
     this.secondaryHardMode = primaryHardMode || worldNumber > World5 || (worldNumber === World5 && levelNumber >= Level3)
     this.entranceSetupPending = deferPreload
@@ -360,10 +365,12 @@ export class AreaAttempt {
       area.areaType === AreaType.Water,
       fiery => this.vramBuffer1.addPlayerPaletteWrite(fiery),
       big,
+      this.glitches,
     )
     this.parser = createAreaColumnParser(area.objectData, area.header, area.areaType, worldNumber, startPage, {
       areaNumber,
       hidden1UpAvailable,
+      glitches: this.glitches,
       readProbeSpillByte: address => {
         switch (address) {
           case 0x06bc: return this.blockObjects.brickCoinTimerFlag
@@ -993,7 +1000,8 @@ export class AreaAttempt {
         && (warpGroup === 0 || warpGroup === 4 || warpGroup === 5 || warpGroup === 6)) {
         const x = this.player.x & 0xff
         const world = warpGroup === 0 ? undefined : WarpZoneDestinations[warpGroup][x < 0x60 ? 0 : x < 0xa0 ? 1 : 2]
-        const isEarlyBlankWarp = warpGroup === 5 && this.warpZoneControl === 1 && this.worldNumber === World1
+        const isEarlyBlankWarp = this.glitches.minusWorld
+          && warpGroup === 5 && this.warpZoneControl === 1 && this.worldNumber === World1
         if (warpGroup === 0 || world !== undefined || isEarlyBlankWarp) {
           this.warpDestinationWorld = world ?? (isEarlyBlankWarp ? MinusWorld : undefined)
           if (this.warpDestinationWorld !== undefined) eventMusic = Silence

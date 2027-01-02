@@ -6,6 +6,7 @@
 import type { ResolvedAreaData } from './areaPointer'
 import type { AreaMusicTrack, EventMusicTrack, Silence } from './constants/bitmasks'
 import { GameAudio } from './gameAudio'
+import type { GlitchToggles } from './glitches'
 import type { MusicData } from './musicSequencer'
 import {
   formatRandomRegisterHex,
@@ -232,8 +233,9 @@ export function replayQuicksave(
   titleArea: ResolvedAreaData,
   areaTracks?: Readonly<Partial<Record<AreaMusicTrack, MusicData>>>,
   eventTracks?: Readonly<Partial<Record<Exclude<EventMusicTrack, typeof Silence>, MusicData>>>,
+  glitches?: Partial<GlitchToggles>,
 ): { game: WorldOneGame; audio: GameAudio } {
-  const game = new WorldOneGame(titleArea)
+  const game = new WorldOneGame(titleArea, undefined, glitches)
   if (data.powerOnBoot) game.preparePowerOnTitle(deserializeBootOptions(data.bootOptions))
   else game.screen = 'title'
   const audio = new GameAudio(areaTracks, eventTracks)

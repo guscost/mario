@@ -23,6 +23,7 @@ import {
   Climb_Y_MForceData, Climb_Y_SpeedData,
   FallMForceData, FrictionData, InitMForceData, JumpMForceData, MaxLeftXSpdData, MaxRightXSpdData, PlayerYSpdData,
 } from './constants/physics'
+import { DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import { isCoinMetatile } from './metatileResolver'
 import { imposeGravity, moveObjectHorizontally, moveObjectVertically, signedByte } from './objectMotion'
 
@@ -162,6 +163,7 @@ export class MarioPlayer {
     public x: number, public y: number, form: PlayerForm = 'small', private readonly underwater = false,
     private readonly queuePlayerPalette?: (fiery: boolean) => void,
     big = form !== 'small',
+    private readonly glitches: Readonly<Pick<GlitchToggles, 'vineTeleport' | 'moonwalking' | 'smallFireMario'>> = DEFAULT_GLITCH_TOGGLES,
   ) {
     this.big = big
     this.status = form
@@ -292,7 +294,13 @@ export class MarioPlayer {
 
   tickFrameWithoutMovement(castleVictory = false): void {
     this.frame++
-    if (castleVictory && this.injuryControl !== 0) this.injuryControl--
+    if (castleVictory && this.injuryControl !== 0) {
+      this.injuryControl--
+      if (!this.glitches.smallFireMario && this.injuryControl === 0xf0) {
+        this.big = this.hasPowerUp
+        this.controlCollisionBox = undefined
+      }
+    }
     if (!this.isFrozen) this.tickWalkAndSideTimers()
   }
 
@@ -402,7 +410,11 @@ export class MarioPlayer {
   }
 
   filterControllerButtons(buttons: number): number {
-    return this.underwater && (this.y < 0 || this.y >= 0xd0) ? 0 : buttons
+    if (this.underwater && (this.y < 0 || this.y >= 0xd0)) return 0
+    if (!this.glitches.moonwalking && (buttons & HORIZONTAL_BUTTONS) === HORIZONTAL_BUTTONS) {
+      return buttons & ~HORIZONTAL_BUTTONS
+    }
+    return buttons
   }
 
   get sizePose(): SizePose {
@@ -592,6 +604,10 @@ export class MarioPlayer {
 
   private snapToClimbable(column: number, screenLeftX: number): void {
     if (((this.x - screenLeftX) & 0xff) < 0x10) this.facingDirection = Left_Dir
+    if (!this.glitches.vineTeleport) {
+      this.x = column * 16 + (this.facingDirection === Left_Dir ? 7 : -7)
+      return
+    }
     const lowX = (column * 16 + climbSnapXAdders[this.facingDirection]) & 0xff
     // Only the first column of the even block-buffer bank has a zero pointer low byte.
     const page = (column & 0x1f) === 0
@@ -691,7 +707,12 @@ export class MarioPlayer {
     let holdSizeMovement = false
     if (castleVictoryWalk && this.injuryControl !== 0) {
       // Victory walks call PlayerCtrlRoutine directly, skipping the size-change task.
-      if (--this.injuryControl === 0) this.tickFrameTimers()
+      this.injuryControl--
+      if (!this.glitches.smallFireMario && this.injuryControl === 0xf0) {
+        this.big = this.hasPowerUp
+        this.controlCollisionBox = undefined
+      }
+      if (this.injuryControl === 0) this.tickFrameTimers()
     } else if (this.injuryControl !== 0) {
       this.injuryControl--
       if (this.injuryControl === 0xf0) {
@@ -814,7 +835,7 @@ export class MarioPlayer {
   }
 
   private beginSizeChange(): void {
-    this.big = !this.big
+    this.big = this.glitches.smallFireMario ? !this.big : this.hasPowerUp
     this.controlCollisionBox = undefined
     this.walkFrame = 0
     this.growthFrame = this.big ? 0 : undefined
@@ -857,6 +878,9 @@ export class MarioPlayer {
 
     // PlayerMovementSubs checks the size flag after X_Physics can reload RunningTimer.
     if (holdSizeMovement) return
+    if (!this.glitches.moonwalking && (this.facingDirection === HORIZONTAL_BUTTONS || this.facingDirection === 0)) {
+      this.facingDirection = this.movingDirection || Right_Dir
+    }
     const friction = FrictionData[frictionIndex] * (this.facingDirection === this.movingDirection ? 1 : 2)
     if (onGround || (this.underwater && this.state === PlayerState.Jumping)) {
       // Skid reads the sampled controller even when the movement directions were masked.

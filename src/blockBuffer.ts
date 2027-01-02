@@ -12,6 +12,7 @@ import {
   STRUCK_BLOCK_METATILE,
   VINE_METATILE,
 } from './constants/metatiles'
+import { DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import { toBlockBufferMetatile } from './metatileResolver'
 
 export { AXE_METATILE, JUMPSPRING_BOTTOM, JUMPSPRING_TOP, STRUCK_BLOCK_METATILE, VINE_METATILE }
@@ -37,6 +38,7 @@ export class BlockBuffer {
     private readonly parserBytes?: Uint8Array,
     private readonly readProbeSpillByte?: (address: number) => number | undefined,
     private readonly clearProbeSpillByte?: (address: number) => boolean,
+    private readonly glitches: Readonly<Pick<GlitchToggles, 'collisionProbeSpillover'>> = DEFAULT_GLITCH_TOGGLES,
   ) {}
 
   writeColumn(column: number, metatiles: Uint8Array): void {
@@ -61,12 +63,14 @@ export class BlockBuffer {
   }
 
   readProbeByteAtPixel(worldX: number, screenY: number): number | undefined {
+    if (!this.glitches.collisionProbeSpillover && !this.isInPlayfieldY(screenY)) return undefined
     const address = this.probeAddress(worldX, screenY)
     if (address < this.metatiles.length) return this.metatiles[address]
     return this.parserBytes?.[address - this.metatiles.length] ?? this.readProbeSpillByte?.(BLOCK_BUFFER_BASE + address)
   }
 
   clearProbeByteAtPixel(worldX: number, screenY: number): void {
+    if (!this.glitches.collisionProbeSpillover && !this.isInPlayfieldY(screenY)) return
     const address = this.probeAddress(worldX, screenY)
     if (address < this.metatiles.length) {
       this.metatiles[address] = 0
@@ -80,6 +84,10 @@ export class BlockBuffer {
     if (!this.clearProbeSpillByte?.(BLOCK_BUFFER_BASE + address)) {
       throw new RangeError('Probe address outside the block buffer')
     }
+  }
+
+  private isInPlayfieldY(screenY: number): boolean {
+    return screenY >= 0x20 && screenY < 0xf0
   }
 
   private probeAddress(worldX: number, screenY: number): number {

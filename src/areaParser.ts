@@ -9,6 +9,7 @@
 
 import { AXE_METATILE, BlockBuffer, JUMPSPRING_BOTTOM, JUMPSPRING_TOP } from './blockBuffer'
 import { BBill_CCheep_Frenzy, FlyCheepCheepFrenzy, Stop_Frenzy } from './constants/enemyIds'
+import type { GlitchToggles } from './glitches'
 import {
   BRICK_WITHOUT_LINE_METATILE,
   FLAGPOLE_BALL_METATILE,
@@ -765,6 +766,7 @@ export interface ParsedArea {
 export interface AreaColumnParserOptions {
   readProbeSpillByte?: (address: number) => number | undefined
   clearProbeSpillByte?: (address: number) => boolean
+  glitches?: Readonly<Pick<GlitchToggles, 'collisionProbeSpillover'>>
   onCoinBrickParsed?: () => void
   hidden1UpAvailable?: boolean
   areaNumber?: number
@@ -829,7 +831,12 @@ export function createAreaColumnParser(
   state.onFrenzyParsed = options.onFrenzyParsed
   state.onScrollLockParsed = options.onScrollLockParsed
 
-  const blockBuffer = new BlockBuffer(state.collisionProbeTail, options.readProbeSpillByte, options.clearProbeSpillByte)
+  const blockBuffer = new BlockBuffer(
+    state.collisionProbeTail,
+    options.readProbeSpillByte,
+    options.clearProbeSpillByte,
+    options.glitches,
+  )
   return {
     blockBuffer,
     get currentColumnPos() {

@@ -33,6 +33,7 @@ import { ColorRotatePalette } from './constants/palettes'
 import { DemoEngine } from './demoScript'
 import type { FireballSlotState } from './fireballs'
 import type { GameAudio } from './gameAudio'
+import { createGlitchToggles, DEFAULT_GLITCH_TOGGLES, type GlitchToggles } from './glitches'
 import { DEFAULT_NMI_ESTIMATE_PARAMS, type NmiEstimateParams } from './nmiEstimate'
 import { createPlayerSave, transposePlayers, type PlayerSave } from './playerSave'
 import { advanceRandomRegister, createRandomRegister } from './randomRegister'
@@ -41,6 +42,8 @@ import { TopScoreStore } from './topScore'
 
 export {
   AreaAttempt,
+  createGlitchToggles,
+  DEFAULT_GLITCH_TOGGLES,
   loadWorldTablesData,
   type AreaAttemptOptions,
   type CastleEndTask,
@@ -48,6 +51,7 @@ export {
   type CastleFlagTask,
   type FireballDraw,
   type FireworkBurstDraw,
+  type GlitchToggles,
   type PlayerArtwork,
   type PlayerSprite,
 }
@@ -111,6 +115,7 @@ export class WorldOneGame {
   lives = 3
   levelNumber = Level1
   screen: GameScreen = 'playing'
+  readonly glitches: GlitchToggles
   attempt: AreaAttempt
   private scoreBeforeAttempt = 0
   private coinsBeforeAttempt = 0
@@ -166,12 +171,18 @@ export class WorldOneGame {
   constructor(
     private readonly initialArea: ResolvedAreaData,
     private readonly areaSources: AreaDataSources = availableAreaData,
+    glitches?: Partial<GlitchToggles>,
   ) {
+    this.glitches = createGlitchToggles(glitches)
     this.checkpointArea = initialArea
     this.attempt = new AreaAttempt(
       initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister,
-      { estimateParams: this.estimateParams },
+      { estimateParams: this.estimateParams, glitches: this.glitches },
     )
+  }
+
+  setGlitches(patch: Partial<GlitchToggles>): void {
+    Object.assign(this.glitches, patch)
   }
 
   /**
@@ -793,7 +804,7 @@ export class WorldOneGame {
     this.frameCounter = 0
     this.intervalControl = 0
     this.attempt = new AreaAttempt(this.initialArea, 0, true, this.worldNumber, this.areaNumber, this.randomRegister,
-      { estimateParams: this.estimateParams })
+      { estimateParams: this.estimateParams, glitches: this.glitches })
     this.screen = 'title'
     this.uploadedPlayfield = undefined
   }
@@ -906,12 +917,13 @@ export class WorldOneGame {
         levelNumber: request.levelNumber,
         primaryHardMode: newGame ? this.worldSelectUnlocked : this.attempt.primaryHardMode,
         form: newGame ? 'small' : this.attempt.player.form,
-        big: newGame ? false : this.attempt.player.isBig,
+        big: newGame ? false : (this.glitches.smallFireMario ? this.attempt.player.isBig : this.attempt.player.form !== 'small'),
         previousTime: newGame ? undefined : this.attempt.timerDigits,
         timerReloadRequested: !fromEntrance || this.attempt.timerReloadPending,
         runStandingEntrance: true,
         deferPreload: true,
         estimateParams: this.estimateParams,
+        glitches: this.glitches,
         arrival: request.vineEntrance ? { mode: 'vine' } : request.cloudReturn ? { mode: 'cloudReturn' }
           : fromEntrance ? {
           mode: riseFromPipe ? 'rise' : 'drop',
@@ -982,6 +994,7 @@ export class WorldOneGame {
       primaryHardMode: this.attempt.primaryHardMode,
       fireballSlotStates: this.fireballSlotStates,
       estimateParams: this.estimateParams,
+      glitches: this.glitches,
       ...options,
     })
   }
